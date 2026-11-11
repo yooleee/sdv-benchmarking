@@ -1,0 +1,116 @@
+diff --git a/StardojoMod/ModEntry.cs b/StardojoMod/ModEntry.cs
+index c4cafc2..6fe5c87 100644
+--- a/StardojoMod/ModEntry.cs
++++ b/StardojoMod/ModEntry.cs
+@@ -253,7 +253,7 @@ namespace observeSpaceTest
+ 
+         private async Task waitForReady(string methodName)
+         {
+-            if (methodName == "resume" || methodName == "pause" || methodName == "observe" || methodName == "get_surroundings" || methodName == "load_game_record" || methodName == "observe_v2")
++            if (methodName == "resume" || methodName == "pause" || methodName == "observe" || methodName == "get_surroundings" || methodName == "load_game_record" || methodName == "observe_v2" || methodName == "get_map_png")
+             {
+                 return;
+             }
+@@ -935,4 +935,4 @@ namespace observeSpaceTest
+             };
+         }
+     }
+-}
+\ No newline at end of file
++}
+diff --git a/StardojoMod/actions/Actions.cs b/StardojoMod/actions/Actions.cs
+index f1d6de6..6f40da3 100644
+--- a/StardojoMod/actions/Actions.cs
++++ b/StardojoMod/actions/Actions.cs
+@@ -1899,6 +1899,8 @@ namespace ActionSpace.actions
+         {
+             public string Name { get; set; }
+             public int? Quantity { get; set; }
++            [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
++            public int? WaterLeft { get; set; }
+         }
+ 
+         public class CurrentInventoryData
+@@ -2352,7 +2354,8 @@ namespace ActionSpace.actions
+                 FacingDirection = Game1.player.facingDirection.Value,
+                 Inventory = Game1.player.Items.Select(item => new InventoryItem {
+                     Name = item?.Name,
+-                    Quantity = item?.stack.Value
++                    Quantity = item?.stack.Value,
++                    WaterLeft = item is WateringCan can ? can.WaterLeft : null
+                 }).ToList(),
+                 CurrentInventory = new CurrentInventoryData
+                 {
+@@ -2920,6 +2923,8 @@ namespace ActionSpace.actions
+         private static CurrentMenuData? GetCurrentMenuData()
+         {
+             var menu = Game1.activeClickableMenu;
++            if (CurrentMap != null)
++                return new CurrentMenuData { type = "Map" };
+             List<SaleItemInfo> shopMenuData = new List<SaleItemInfo>();
+             if (menu is ShopMenu shopMenu)
+             {
+@@ -3040,6 +3045,42 @@ namespace ActionSpace.actions
+             pixelData = new byte[Game1.viewport.Width * Game1.viewport.Height * 4];
+         }
+ 
++        internal static MapPage? CurrentMap => (Game1.activeClickableMenu as GameMenu)?.GetCurrentPage() as MapPage;
++        // Draw the open page with the game's own map layers and current player marker.
++        // Reading a swapped back buffer can return the last gameplay frame on macOS.
++        internal static string CaptureMapPng()
++        {
++            var map = CurrentMap;
++            if (map == null) return "map_closed";
++            var device = Game1.graphics.GraphicsDevice;
++            var bounds = map.mapBounds;
++            // MapPage stores native texture dimensions and a screen-space top-left.
++            int width = bounds.Width * Game1.pixelZoom, height = bounds.Height * Game1.pixelZoom;
++            using var texture = new RenderTarget2D(device, width, height, false, SurfaceFormat.Color,
++                DepthFormat.None, 0, RenderTargetUsage.PreserveContents);
++            using var batch = new SpriteBatch(device);
++            var previousTargets = device.GetRenderTargets();
++            var previousViewport = device.Viewport;
++            try
++            {
++                device.SetRenderTarget(texture);
++                device.Clear(Color.Black);
++                batch.Begin(samplerState: SamplerState.PointClamp,
++                    transformMatrix: Matrix.CreateTranslation(-bounds.X, -bounds.Y, 0));
++                map.drawMap(batch, drawBorders: false);
++                map.drawMiniPortraits(batch);
++                batch.End();
++            }
++            finally
++            {
++                device.SetRenderTargets(previousTargets);
++                device.Viewport = previousViewport;
++            }
++            using var stream = new MemoryStream();
++            texture.SaveAsPng(stream, width, height);
++            return Convert.ToBase64String(stream.ToArray());
++        }
++
+         public static void initSampleRate(int rate)
+         {
+             sampleRate = rate;
+diff --git a/StardojoMod/actions/ActionsAPI.cs b/StardojoMod/actions/ActionsAPI.cs
+index bfc3478..150c32b 100644
+--- a/StardojoMod/actions/ActionsAPI.cs
++++ b/StardojoMod/actions/ActionsAPI.cs
+@@ -360,13 +360,11 @@ namespace ActionSpace.actions
+ 
+         public static void open_map(Mod mod)
+         {
+-            Game1.activeClickableMenu = new GameMenu();
+-            if (Game1.activeClickableMenu is GameMenu newMenu)
+-            {
+-                newMenu.currentTab = 3;
+-            }
++            Game1.activeClickableMenu = new GameMenu(GameMenu.mapTab);
+         }
+ 
++        public static string get_map_png(Mod mod) => Actions.CaptureMapPng();
++
+         public static async Task<bool> navigate(string name, Mod mod)
+         {
+             foreach (Warp warp in Game1.currentLocation.warps.ToList())

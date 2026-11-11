@@ -1,0 +1,12 @@
+# Local runtime, secrets, game installs, and experiment traces
+.venv/
+__pycache__/
+*.py[cod]
+.env
+.env.*
+.DS_Store
+/runs/
+/StarDojo/
+/Stardew Valley/
+/Mods/
+/Saves/

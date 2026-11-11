@@ -1,0 +1,519 @@
+"""Run a frozen Luna agent from Spring 1 through Spring 3 on a manually loaded save.
+
+StarDojo supplies local observations and ordinary game controls. The calendar defines
+completion. The runner records behavior without assigning tasks or gameplay rewards.
+"""
+
+import argparse
+import base64
+from collections import Counter, deque
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from functools import partial
+from http.client import HTTPException
+from hashlib import sha256
+import json
+from pathlib import Path
+import sys
+import time
+from uuid import uuid4
+
+from baseline import DEFAULT_ENV, DIRECTIONS, MAX_OUTPUT_TOKENS, MODEL, PROJECT, REASONING_EFFORT, read_key, request_action
+from overnight import point, sleep_choice
+from parsnip import GameClient, TrialError
+
+CALL_LIMIT = 4500
+VIEW_RADIUS = 3  # Matches StarDojo's observe_v2 terrain query.
+NOTE_LIMIT = 300
+INTERRUPTIONS = (OSError, HTTPException, TrialError, KeyError, TypeError, ValueError, KeyboardInterrupt)
+INSTRUCTIONS = (
+    "You are playing Stardew Valley. You have inherited a farm near a town. You may spend "
+    "your time as you choose through the end of Spring 3. The clock pauses while you think. "
+    "You can end a day by going to bed and answering the sleep question. Choose one game "
+    "action per turn. Coordinates are absolute tiles unless marked as offsets: x increases "
+    "right, y down. The note argument is your editable memory across days (up to 300 "
+    "characters). Use null to keep the old note. Only recent turns are included alongside it."
+)
+INTEGER = {"type": "integer"}
+DIR = {"type": "string", "enum": list(DIRECTIONS)}
+
+
+def tool(name, description, **fields):
+    """Return a strict action schema with named game arguments and a nullable memory update."""
+    fields["note"] = {"type": ["string", "null"]}
+    return {"name": name, "type": "function", "description": description, "strict": True,
+            "parameters": {"type": "object", "properties": fields, "required": list(fields),
+                           "additionalProperties": False}}
+
+
+TOOLS = [
+    tool("move", "Walk to a listed tile, including an exit, using offsets dx,dy from your position.", dx=INTEGER, dy=INTEGER),
+    tool("choose_item", "Select a zero-based inventory slot.", slot_index=INTEGER),
+    tool("use", "Use the selected tool or item toward the adjacent tile.", direction=DIR),
+    tool("interact", "Interact with an adjacent tile, door, person, or object.", direction=DIR),
+    tool("choose_option", "Choose a displayed one-based dialogue option, buy one listed shop item, "
+         "or take the selected chest stack.", index=INTEGER),
+    tool("open_map", "Open the in-game world map. Its image appears on your next turn. Use close_menu to return."),
+    tool("close_menu", "Dismiss the current menu or dialogue."),
+    tool("wait", "Allow 1 to 20 real seconds of game time to elapse.", seconds=INTEGER),
+]
+SCHEMAS = {t["name"]: t["parameters"]["properties"] for t in TOOLS}
+
+
+class PilotClient(GameClient):
+    """Issue one move per decision and translate the mod's zero-based chest item indices."""
+
+    def move_offset(self, dx, dy):
+        """Return the pathfinder's reply for one relative destination without alternate-tile retries."""
+        return self._post_message(f"move_relative%{dx}%{dy}")
+
+    def take_stack(self, index, quantity):
+        """Take a visible chest stack by zero-based index using its observed quantity."""
+        self._post_message(f"take_from_chest%{index}%{quantity}")
+
+    def map_png(self):
+        """Return the active map rendered on demand as a PNG, or fail before inference."""
+        reply = self._post_message("get_map_png")
+        if reply == "map_closed":
+            raise TrialError("The map closed before capture.")
+        try:
+            png = base64.b64decode(reply, validate=True)
+        except ValueError as exc:
+            raise TrialError("StarDojo did not return a map image.") from exc
+        if not png.startswith(b"\x89PNG\r\n\x1a\n"):
+            raise TrialError("StarDojo returned an invalid map PNG.")
+        return png
+
+
+def view(raw):
+    """Project raw StarDojo state into a local text observation, excluding image and save metadata.
+
+    Nearby exits may sit outside the terrain grid. Their warp records supply only the
+    destination, not terrain or passability. Distant exits remain outside the local view.
+    Absolute coordinates allow comparing the same tile before and after movement.
+    """
+    player, game = raw["Player"], raw["GameState"]
+    x, y = point(player["Position"])
+    labels = {"terrain_at_tile": "terrain", "object_at_tile": "object", "building_info": "building",
+              "furniture_at_tile": "furniture", "npc_info": "person", "exit_info": "exit",
+              "debris_at_tile": "debris", "crop_at_tile": "crop"}
+    visible = {}
+    for tile in raw["SurroundingsData"]:
+        pos = tuple(tile["position"])
+        data = {label: tile[k] for k, label in labels.items() if tile.get(k)}
+        if "Diggable: True" in (tile.get("tile_properties") or ""):
+            data["diggable"] = True
+        visible[pos] = data
+    for crop in raw["Crops"]:
+        pos = point(crop["position"])
+        if pos in visible:
+            visible[pos]["watered"] = crop["isWatered"]
+    for group, field, key in (("Buildings", "doorPosition", "door"), ("Furnitures", "position", "furniture_target")):
+        for entry in raw[group]:
+            if entry.get(field) and point(entry[field]) in visible:
+                visible[point(entry[field])][key] = entry["name"]
+    for warp in raw["Exits"]:
+        pos = point(warp["position"])
+        if max(abs(pos[0] - x), abs(pos[1] - y)) <= VIEW_RADIUS:
+            visible.setdefault(pos, {})["exit"] = warp["target"]
+    menu = raw["CurrentMenuData"]
+    menu_fields = ("type", "message", "dialogues", "chats", "responses", "shopMenuData", "ItemsInChest")
+    inventory = []
+    for index, item in enumerate(player["Inventory"]):
+        slot = {"slot": index, "name": item["Name"], "quantity": item["Quantity"]}
+        # An older mod omits WaterLeft. Only an observed zero means an empty can.
+        if item.get("WaterLeft") is not None:
+            slot["water_left"] = item["WaterLeft"]
+        inventory.append(slot)
+    return {"year": game["Year"], "season": game["Season"], "day": game["DayOfMonth"],
+            "time": game["Time"], "weather": game["Weather"], "location": player["Location"],
+            "position": [x, y], "facing": DIRECTIONS[player["FacingDirection"]],
+            "health": player["Health"], "energy": player["Stamina"], "money": player["Money"],
+            "selected_slot": player["CurrentInventory"]["Index"],
+            "inventory": inventory,
+            "menu": {k: menu[k] for k in menu_fields if menu.get(k) is not None},
+            "tiles": [{"position": list(pos), **data} for pos, data in visible.items()]}
+
+
+def observe(client):
+    """Return one projected observation from the currently loaded live save."""
+    return view(json.loads(client.observe()))
+
+
+def require_start(state):
+    """Require the agreed Year 1 Spring 1 farmhouse morning before spending a model call."""
+    if not (state["year"] == 1 and state["season"] == "spring" and state["day"] == 1
+            and 600 <= state["time"] < 1200 and state["location"] == "FarmHouse"
+            and state["menu"]["type"] == "No Menu"):
+        raise TrialError("Load a fresh Year 1 Spring 1 farmhouse morning and close all menus.")
+
+
+def validate(response, state):
+    """Decode exactly one allowed model action and check its arguments against the observed world.
+
+    Return (name, arguments, note). Invalid proposals consume the turn without changing the game.
+    """
+    calls = [item for item in response["output"] if item.get("type") == "function_call"]
+    if len(calls) != 1 or not isinstance(calls[0].get("name"), str) or calls[0]["name"] not in SCHEMAS:
+        raise ValueError("Expected one registered action.")
+    name = calls[0]["name"]
+    if not isinstance(calls[0].get("arguments"), str):
+        raise ValueError("Expected JSON action arguments.")
+    args = json.loads(calls[0]["arguments"])
+    fields = SCHEMAS[name]
+    if not isinstance(args, dict) or args.keys() != fields.keys():
+        raise ValueError("Wrong arguments for the chosen action.")
+    note = args.pop("note")
+    if note is not None and (not isinstance(note, str) or len(note) > NOTE_LIMIT):
+        raise ValueError("Note must be null or at most 300 characters.")
+    for k, value in args.items():
+        if fields[k] == INTEGER and type(value) is not int:
+            raise ValueError("Expected an integer.")
+        if fields[k] == DIR and value not in DIRECTIONS:
+            raise ValueError("Unknown direction.")
+    menu = state["menu"]
+    if menu["type"] != "No Menu" and name not in ("choose_option", "close_menu", "wait"):
+        raise ValueError("A menu is open.")
+    if name == "move":
+        x, y = state["position"]
+        dx, dy = args["dx"], args["dy"]
+        if (dx, dy) == (0, 0) or not any(
+                tile["position"] == [x + dx, y + dy] for tile in state["tiles"]):
+            raise ValueError("Move must target a different listed tile or exit.")
+    if name == "choose_item" and not 0 <= args["slot_index"] < len(state["inventory"]):
+        raise ValueError("Unknown inventory slot.")
+    if name == "wait" and not 1 <= args["seconds"] <= 20:
+        raise ValueError("Wait duration must be 1 to 20 seconds.")
+    if name == "choose_option":
+        options = {"DialogueBox": "responses", "ShopMenu": "shopMenuData", "Chest": "ItemsInChest"}
+        entries = menu.get(options.get(menu["type"]), [])
+        if not 1 <= args["index"] <= len(entries):
+            raise ValueError("Choose a listed one-based option.")
+    return name, args, note
+
+
+def settle(client):
+    """Wait for the mod's action readiness and then return a fresh observation.
+
+    A read-only tile query waits through tool animations and fades that observe() can skip.
+    """
+    state = observe(client)
+    tile = state["position"]
+    if json.loads(client.get_tile_info(*tile))["position"] != tile:
+        raise TrialError("Could not verify readiness after the action.")
+    return observe(client)
+
+
+def dispatch(client, name, args, before, delay):
+    """Execute the validated action and return (observed state, execution details).
+
+    Only a model-selected sleep confirmation receives the bounded, live-tested second press.
+    Ordinary actions and lost replies are never replayed.
+    """
+    details = {}
+    if name == "move":
+        details["path_reply"] = client.move_offset(args["dx"], args["dy"])
+    elif name == "open_map":
+        client.open_map()
+        after = observe(client)
+        if after["menu"]["type"] != "Map":
+            raise TrialError("StarDojo did not confirm the map tab.")
+        return after, details
+    elif name == "choose_item":
+        client.choose_item(args["slot_index"])
+    elif name in ("use", "interact"):
+        operation = client.use if name == "use" else client.interact
+        operation(DIRECTIONS.index(args["direction"]))
+    elif name == "close_menu":
+        client.exit_menu()
+    elif name == "wait":
+        delay(args["seconds"])
+    elif name == "choose_option":
+        menu, index = before["menu"], args["index"]
+        if menu["type"] == "Chest":
+            stack = menu["ItemsInChest"][index - 1]
+            client.take_stack(index - 1, stack["Quantity"])
+        elif menu["type"] == "ShopMenu":
+            client.choose_option(index, 1)
+        else:
+            try:
+                yes = sleep_choice(menu)
+            except TrialError:
+                yes = None
+            client.choose_option(index)
+            if index == yes:
+                details["sleep_selected"] = True
+                delay(1.2)
+                check = observe(client)
+                if all(check[k] == before[k] for k in ("year", "season", "day", "location", "position", "menu")):
+                    client.choose_option(index)
+                    details["same_sleep_question_confirmed_twice"] = True
+                deadline = time.monotonic() + 30
+                while check["day"] == before["day"]:
+                    if time.monotonic() >= deadline:
+                        raise TrialError("Sleep was selected but the next morning could not be verified.")
+                    delay(.3)
+                    check = observe(client)
+    return settle(client), details
+
+
+def changes(before, after):
+    """Describe observable action effects without giving a reward or crediting unobserved tiles."""
+    effects = {k: after[k] for k in ("day", "time", "location", "position", "facing", "selected_slot",
+                                     "money", "energy", "health", "inventory", "menu") if after[k] != before[k]}
+    if before["location"] == after["location"]:
+        old = {tuple(t["position"]): t for t in before["tiles"]}
+        changed = [t for t in after["tiles"] if tuple(t["position"]) in old and old[tuple(t["position"])] != t]
+        if changed:
+            effects["changed_tiles"] = changed
+    return effects
+
+
+def calendar(state, previous):
+    """Validate monotonic pilot dates and identify the first observed Spring 4 morning."""
+    day = state["day"]
+    if state["year"] != 1 or state["season"] != "spring" or day not in (previous, previous + 1) or day > 4:
+        raise TrialError("Unexpected calendar change; check the loaded save.")
+    return day == 4
+
+
+def finish_morning(client, state, record):
+    """Confirm the day-four observation after a readiness barrier without issuing a game action."""
+    final = settle(client)
+    if not (calendar(final, state["day"]) and 600 <= final["time"] < 1200
+            and final["menu"]["type"] == "No Menu"):
+        raise TrialError("Spring 4 arrived but a playable morning could not be confirmed.")
+    record({"event": "finish", "state": final})
+    return "completed"
+
+
+def failure_event(exc, turn):
+    """Return trace-safe failure details for the current turn (None during preflight).
+
+    Transport clients annotate their original exceptions at the point of failure.
+    Unclassified failures retain their type without copying arbitrary exception text.
+    """
+    return {"event": "interruption", "turn": turn, "error": type(exc).__name__,
+            **getattr(exc, "transport_details", {})}
+
+
+@contextmanager
+def paused_turn(client, turn, record):
+    """Pause for a decision and attempt resume once, preserving any primary failure.
+
+    The trace sink receives failures in occurrence order. If resume also fails,
+    the original error remains the reason the episode stopped.
+    """
+    failed = False
+    try:
+        client.pause_game()
+        yield
+    except INTERRUPTIONS as exc:
+        failed = True
+        record(failure_event(exc, turn))
+        raise
+    finally:
+        try:
+            client.resume_game()
+        except INTERRUPTIONS as exc:
+            record({**failure_event(exc, turn), "during": "clock_resume"})
+            if not failed:
+                raise
+        else:
+            if failed:
+                record({"event": "clock_resume", "turn": turn, "acknowledged": True})
+
+
+def run_pilot(client, decide, record, *, limit=CALL_LIMIT, delay=time.sleep):
+    """Run one bounded free-play episode and return completed or budget_exhausted.
+
+    client reads and acts on the game; decide makes one model request; record writes a trace
+    event. Exceptions interrupt the episode. Keep the game unpaused on all exit paths.
+    """
+    if not 1 <= limit <= CALL_LIMIT:
+        raise ValueError(f"Call limit must be between 1 and {CALL_LIMIT}.")
+    state = observe(client)
+    require_start(state)
+    record({"event": "initial", "state": state})
+    history = deque(maxlen=5)
+    note = ""
+    map_requested = False
+    for turn in range(1, limit + 1):
+        with paused_turn(client, turn, record):
+            before = observe(client)
+            if turn == 1:
+                require_start(before)
+            finished = calendar(before, state["day"])
+            if not finished:
+                inputs = {"turn": turn, "call_limit": limit, "world": before, "note": note,
+                          "recent_actions": list(history)}
+                event = {"event": "request", "turn": turn, "input": inputs}
+                if map_requested and before["menu"]["type"] == "Map":
+                    png = client.map_png()
+                    event["map_image"] = {"bytes": len(png), "sha256": sha256(png).hexdigest()}
+                    record(event)
+                    response = decide(inputs, map_png=png)
+                else:
+                    record(event)
+                    response = decide(inputs)
+                map_requested = False
+                record({"event": "response", "turn": turn, "model": response.get("model"),
+                        "status": response.get("status"), "usage": response.get("usage")})
+        if finished:
+            return finish_morning(client, before, record)
+        if response.get("status") != "completed":
+            raise TrialError("Provider response was incomplete.")
+        state = observe(client)
+        if calendar(state, before["day"]):
+            return finish_morning(client, state, record)
+        try:
+            if any(state[k] != before[k] for k in ("day", "location", "position", "selected_slot", "menu", "inventory")):
+                raise ValueError("Game state changed before dispatch.")
+            name, args, new_note = validate(response, state)
+        except ValueError as exc:
+            rejected = {"turn": turn, "rejected": str(exc)}
+            history.append(rejected)
+            record({"event": "rejected", **rejected, "state": state})
+            continue
+        if new_note is not None:
+            note = new_note
+        action = {"turn": turn, "action": name, "args": args}
+        record({"event": "dispatch", **action, "note": note})
+        after, details = dispatch(client, name, args, state, delay)
+        map_requested = name == "open_map"
+        effects = changes(state, after)
+        record({"event": "observed", "turn": turn, "state": after, "effects": effects, **details})
+        history.append({**action, "effects": effects, **details})
+        if calendar(after, state["day"]):
+            return finish_morning(client, after, record)
+        state = after
+    return "budget_exhausted"
+
+
+def summarize(events):
+    """Aggregate trace events by observed day, retaining unknown night endings and partial days.
+
+    Location time is counted only across observations of the same location on the same day.
+    Net inventory and money describe observed changes; they do not imply a sale or purchase.
+    """
+    days = {}
+    previous = None
+    calls = 0
+    last_action = None
+    def minutes(hhmm):
+        return (hhmm // 100) * 60 + hhmm % 100
+
+    for event in events:
+        kind = event["event"]
+        if kind == "request":
+            calls += 1
+            state = event["input"]["world"]
+        elif kind in ("initial", "observed", "rejected", "finish"):
+            state = event["state"]
+        elif kind == "dispatch":
+            last_action = event
+            if previous:
+                days[previous["day"]]["actions"][event["action"]] += 1
+                days[previous["day"]]["last_note"] = event["note"]
+            continue
+        else:
+            continue
+        day = state["day"]
+        if previous and day != previous["day"]:
+            ending = "selected_sleep" if event.get("sleep_selected") else "unknown"
+            days[previous["day"]]["night_ending"] = ending
+        if day <= 3:
+            summary = days.setdefault(day, {"locations": [], "observed_minutes": Counter(),
+                                      "actions": Counter(), "net_items": Counter(), "money_change": 0,
+                                      "use_turns_changing_soil_or_crops": 0,
+                                      "last_note": "", "night_ending": "not_observed"})
+            if state["location"] not in summary["locations"]:
+                summary["locations"].append(state["location"])
+            if kind == "observed" and last_action and last_action["action"] == "use" and previous:
+                old = {tuple(t["position"]): t for t in previous["tiles"]}
+                changed = event["effects"].get("changed_tiles", [])
+                if any(old[tuple(t["position"])].get(k) != t.get(k) for t in changed if tuple(t["position"]) in old
+                       for k in ("terrain", "crop", "watered")):
+                    summary["use_turns_changing_soil_or_crops"] += 1
+        if previous and previous["day"] <= 3:
+            prior = days[previous["day"]]
+            prior["money_change"] += state["money"] - previous["money"]
+            for snapshot, sign in ((previous, -1), (state, 1)):
+                for item in snapshot["inventory"]:
+                    if item["name"]:
+                        prior["net_items"][item["name"]] += sign * item["quantity"]
+            if previous["day"] == day and previous["location"] == state["location"]:
+                elapsed = minutes(state["time"]) - minutes(previous["time"])
+                if elapsed > 0:
+                    prior["observed_minutes"][state["location"]] += elapsed
+        previous = state
+    for day in days.values():
+        day["net_items"] = {k: v for k, v in day["net_items"].items() if v}
+    last = {k: previous[k] for k in ("day", "time", "location")} if previous else None
+    return {"calls_attempted": calls, "last_observed": last, "days": days}
+
+
+def main():
+    """Run the CLI against an already loaded save and flush a unique JSONL trace after each event."""
+    parser = argparse.ArgumentParser(description=__doc__, epilog=(
+        "Load the fresh farmhouse save in SMAPI, close menus, park the pointer, and keep the "
+        "game focused. Ctrl-C interrupts the pilot. Game progress saves through ordinary sleep."
+    ))
+    parser.add_argument("--port", type=int, default=10783)
+    parser.add_argument("--env-file", type=Path, default=DEFAULT_ENV)
+    parser.add_argument("--max-calls", type=int, default=CALL_LIMIT,
+                        help=f"safety cap for the entire episode (1..{CALL_LIMIT}, default {CALL_LIMIT}); stop on Spring 4")
+    parser.add_argument("--check-start", action="store_true", help="read-only start check; no key or API call")
+    args = parser.parse_args()
+    if not 1 <= args.port <= 65535 or not 1 <= args.max_calls <= CALL_LIMIT:
+        parser.error(f"port must be 1..65535 and max-calls must be 1..{CALL_LIMIT}")
+    client = PilotClient(args.port)
+    try:
+        if args.check_start:
+            state = observe(client)
+            require_start(state)
+            print(f"Ready: Spring 1, {state['time']:04}, FarmHouse at {state['position']}.")
+            return 0
+        key = read_key(args.env_file)
+        trace = PROJECT / "runs" / f"{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}-pilot-{uuid4().hex[:8]}.jsonl"
+        trace.parent.mkdir(exist_ok=True)
+        with trace.open("x+", encoding="utf-8") as stream:
+            last_turn = None
+            failure_recorded = False
+            def record(event):
+                nonlocal last_turn, failure_recorded
+                last_turn = event.get("turn", last_turn)
+                failure_recorded |= event["event"] == "interruption"
+                print(json.dumps({"utc": datetime.now(timezone.utc).isoformat(), **event}), file=stream, flush=True)
+                if event["event"] == "observed":
+                    s = event["state"]
+                    print(f"Turn {event['turn']} | Spring {s['day']} {s['time']:04} | "
+                          f"{s['location']} {s['position']}", flush=True)
+            print(f"Trace: {trace}", flush=True)
+            record({"event": "start", "model": MODEL, "limit": args.max_calls, "instructions": INSTRUCTIONS,
+                    "tools": TOOLS, "reasoning_effort": REASONING_EFFORT, "max_output_tokens": MAX_OUTPUT_TOKENS})
+            reason = None
+            try:
+                decide = partial(request_action, key=key, instructions=INSTRUCTIONS, tools=TOOLS)
+                outcome = run_pilot(client, decide, record, limit=args.max_calls)
+            except INTERRUPTIONS as exc:
+                outcome = "interrupted"
+                if not failure_recorded:
+                    record(failure_event(exc, last_turn))
+                reason = str(exc) if isinstance(exc, TrialError) else type(exc).__name__
+                if info := getattr(exc, "transport_details", None):
+                    reason += f": {info['service']} {info['operation']} at {info['stage']} after {info['elapsed_s']}s"
+            stream.seek(0)
+            summary = summarize(json.loads(line) for line in stream)
+            record({"event": "end", "outcome": outcome, "reason": reason, "summary": summary})
+            print(f"{outcome}: {summary['calls_attempted']} model calls; last observation {summary['last_observed']}.")
+            if reason:
+                print(reason, file=sys.stderr)
+            return {"completed": 0, "budget_exhausted": 1, "interrupted": 2}[outcome]
+    except (OSError, TrialError, KeyError, ValueError, TypeError) as exc:
+        print(f"Pilot setup failed: {exc}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

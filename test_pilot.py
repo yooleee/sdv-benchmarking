@@ -1,0 +1,383 @@
+"""Exercise the three-day runner at its game and model boundaries, entirely offline."""
+
+from contextlib import redirect_stderr, redirect_stdout
+import base64
+from functools import partial
+from io import StringIO
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import MagicMock, Mock, patch
+
+import pilot
+from parsnip import TrialError
+from pilot import run_pilot
+
+
+class Game:
+    """Small in-memory farmhouse. A visible sleep question advances only on an explicit Yes."""
+
+    def __init__(self):
+        self.day = 1
+        self.paused = False
+        self.menu = {"type": "No Menu"}
+        self.actions = []
+        self.location = "FarmHouse"
+
+    def pause_game(self):
+        self.paused = True
+
+    def resume_game(self):
+        self.paused = False
+
+    def observe(self):
+        return json.dumps({
+            "Player": {"Name": "private-farmer", "Location": self.location, "Position": {"X": 5, "Y": 5},
+                       "Health": 100, "Stamina": 270, "Money": 500, "FacingDirection": 1,
+                       "Inventory": [{"Name": "Hoe", "Quantity": 1}], "CurrentInventory": {"Index": 0}},
+            "GameState": {"DayOfMonth": self.day, "Year": 1, "Season": "spring", "Time": 600, "Weather": "Sunny"},
+            "CurrentMenuData": self.menu, "Exits": [], "Furnitures": [], "Buildings": [], "Crops": [],
+            "SurroundingsData": [{"position": [5, 5], "tile_properties": "", "furniture_at_tile": "Bed"}],
+            "ScreenShot": "private-pixels",
+        })
+
+    def interact(self, direction):
+        assert not self.paused
+        self.actions.append(("interact", self.day))
+        self.menu = {"type": "DialogueBox", "dialogues": ["Go to sleep for the night?"],
+                     "responses": [{"responseKey": "Yes", "responseText": "Yes"}]}
+
+    def choose_option(self, index):
+        assert not self.paused
+        self.actions.append(("choose_option", self.day))
+        self.menu = {"type": "No Menu"}
+        self.day += 1
+
+    def get_tile_info(self, x, y):
+        assert not self.paused
+        return json.dumps({"position": [x, y]})
+
+
+def response(name, **args):
+    return {"model": "gpt-6-luna", "status": "completed", "usage": {"output_tokens": 12},
+            "output": [{"type": "function_call", "name": name, "arguments": json.dumps(args)}]}
+
+
+class PilotTests(unittest.TestCase):
+    def test_interruptions_in_flushed_cli_traces(self):
+        # The model and the one failing game command exercise their real transports
+        # against fake sockets. The rest of the game is the in-memory farmhouse.
+        for scenario in ("headers", "partial_observe", "lost_move", "headers_and_resume", "resume"):
+            with self.subTest(scenario=scenario), TemporaryDirectory() as tmp:
+                game, live = Game(), pilot.PilotClient(10783)
+                private = "private-fixture-marker"
+                link = MagicMock()
+                wire = link.__enter__.return_value
+                wire.recv.side_effect = ([private.encode(), TimeoutError(private)]
+                                         if scenario == "partial_observe" else [TimeoutError(private)])
+                if scenario == "partial_observe":
+                    original = game.observe
+                    # Time out reading the post-decision world, after two good reads.
+                    reads = iter([original, original, live.observe])
+                    game.observe = lambda: next(reads)()
+                if scenario in ("headers_and_resume", "resume"):
+                    game.resume_game = live.resume_game
+                if scenario == "lost_move":
+                    raw = json.loads(game.observe())
+                    raw["SurroundingsData"].append({"position": [6, 5]})
+                    game.observe = lambda: json.dumps(raw)
+                    game.move_offset = live.move_offset
+                with (patch.object(pilot, "PROJECT", Path(tmp)),
+                      patch.object(pilot, "read_key", return_value=private),
+                      patch.object(pilot, "PilotClient", return_value=game),
+                      patch("parsnip.socket.create_connection", return_value=link),
+                      patch("baseline.HTTPSConnection") as https,
+                      patch("sys.argv", ["pilot.py", "--max-calls", "1"]),
+                      redirect_stdout(StringIO()), redirect_stderr(StringIO())):
+                    conn = https.return_value
+                    if scenario.startswith("headers"):
+                        conn.getresponse.side_effect = TimeoutError(private)
+                    else:
+                        conn.getresponse.return_value.status = 200
+                        conn.getresponse.return_value.read.return_value = json.dumps(
+                            response("move", dx=1, dy=0, note=None)).encode()
+                    self.assertEqual(pilot.main(), 2)
+                text = next((Path(tmp) / "runs").glob("*.jsonl")).read_text()
+                self.assertNotIn(private, text)
+                rows = [json.loads(line) for line in text.splitlines()]
+                failures = [r for r in rows if r["event"] == "interruption"]
+                expected = {
+                    "headers": [("OpenAI", "responses.create", "response_headers")],
+                    "partial_observe": [("StarDojo", "observe_v2", "receive")],
+                    "lost_move": [("StarDojo", "move_relative", "receive")],
+                    "resume": [("StarDojo", "resume", "receive")],
+                    "headers_and_resume": [("OpenAI", "responses.create", "response_headers"),
+                                           ("StarDojo", "resume", "receive")],
+                }
+                self.assertEqual([(r["service"], r["operation"], r["stage"]) for r in failures], expected[scenario])
+                for r in failures:
+                    self.assertEqual(r["turn"], 1)
+                    self.assertEqual(r["error"], "TimeoutError")
+                    self.assertTrue(r["utc"].endswith("+00:00"))
+                    self.assertGreaterEqual(r["elapsed_s"], 0)
+                    self.assertEqual(r["timeout_s"], 45 if r["service"] == "OpenAI" else 30)
+                self.assertEqual(rows[-1]["outcome"], "interrupted")
+                self.assertEqual(rows[-1]["summary"]["calls_attempted"], 1)
+                events = [r["event"] for r in rows]
+                if scenario == "headers":
+                    self.assertEqual(events[-3:], ["interruption", "clock_resume", "end"])
+                elif scenario == "partial_observe":
+                    self.assertEqual(failures[0]["reply_bytes"], len(private))
+                elif scenario == "lost_move":
+                    self.assertEqual(events[-3:], ["dispatch", "interruption", "end"])
+                    self.assertEqual(failures[0]["command_outcome"], "unknown")
+                    wire.sendall.assert_called_once_with(b"move_relative%1%0")
+                elif scenario == "resume":
+                    self.assertEqual(events[-3:], ["response", "interruption", "end"])
+                else:
+                    self.assertEqual(events[-3:], ["interruption", "interruption", "end"])
+                    self.assertIn("OpenAI", rows[-1]["reason"])
+                conn.request.assert_called_once()
+
+    @patch("baseline.HTTPSConnection")
+    def test_open_map_attaches_one_image_and_menu_rules_still_apply(self, connect):
+        # Inspect the serialized request at the HTTP boundary without making a paid call.
+        game, events = Game(), []
+        png = b"map image fixture"
+        game.open_map = lambda: setattr(game, "menu", {"type": "Map"})
+        game.exit_menu = lambda: setattr(game, "menu", {"type": "No Menu"})
+        game.map_png = Mock(return_value=png)
+        conn = connect.return_value
+        result = conn.getresponse.return_value
+        result.status = 200
+        actions = [response("open_map", note=None), response("move", dx=0, dy=1, note=None),
+                   response("close_menu", note=None), response("wait", seconds=1, note=None)]
+        result.read.side_effect = [json.dumps(a).encode() for a in actions]
+        run_pilot(game, partial(pilot.request_action, key="dummy", tools=pilot.TOOLS),
+                  events.append, limit=4, delay=lambda _: None)
+        inputs = [json.loads(call.args[2])["input"] for call in conn.request.call_args_list]
+        self.assertEqual([isinstance(i, str) for i in inputs], [True, False, True, True])
+        text, image = inputs[1][0]["content"]
+        self.assertEqual(json.loads(text["text"])["world"]["menu"]["type"], "Map")
+        self.assertEqual(image, {"type": "input_image", "detail": "high",
+                                 "image_url": "data:image/png;base64," + base64.b64encode(png).decode()})
+        self.assertEqual(json.loads(inputs[-1])["world"]["menu"]["type"], "No Menu")
+        self.assertEqual([e["turn"] for e in events if "map_image" in e], [2])
+        self.assertEqual([e["rejected"] for e in events if e["event"] == "rejected"], ["A menu is open."])
+        game.map_png.assert_called_once()
+
+    def test_can_level_survives_projection_even_when_unselected_and_empty(self):
+        raw = json.loads(Game().observe())
+        can = {"Name": "Watering Can", "Quantity": 1}
+        raw["Player"]["Inventory"].append(can)
+        for level in (None, 0, 40, 39):
+            if level is not None:
+                can["WaterLeft"] = level
+            slot = pilot.view(raw)["inventory"][1]
+            self.assertEqual(slot["quantity"], 1)
+            if level is None:
+                self.assertNotIn("water_left", slot)
+            else:
+                self.assertEqual(slot["water_left"], level)
+        self.assertNotIn("water_left", pilot.view(raw)["inventory"][0])
+
+    def test_voluntary_sleep_and_note_survive_to_day_four_without_a_fourth_day_action(self):
+        # The fake model decides to sleep early. A fully played date horizon requires no reward.
+        game = Game()
+        events = []
+        def decide(inputs):
+            self.assertTrue(game.paused)
+            if game.menu["type"] == "No Menu":
+                if game.day > 1:
+                    self.assertEqual(inputs["note"], "I chose an early bedtime.")
+                return response("interact", direction="right", note="I chose an early bedtime.")
+            return response("choose_option", index=1, note=None)
+        outcome = run_pilot(game, decide, events.append, limit=6, delay=lambda _: None)
+        self.assertEqual(outcome, "completed")
+        self.assertEqual(game.day, 4)
+        self.assertFalse(game.paused)
+        self.assertEqual(len(game.actions), 6)
+        self.assertFalse(any(d == 4 for _, d in game.actions))
+        totals = pilot.summarize(events)
+        self.assertEqual(totals["calls_attempted"], 6)
+        self.assertEqual(list(totals["days"]), [1, 2, 3])
+        for day in totals["days"].values():
+            self.assertEqual(day["night_ending"], "selected_sleep")
+            self.assertEqual(day["last_note"], "I chose an early bedtime.")
+
+    def test_wrong_save_spends_zero_calls(self):
+        # Spring 2 in the farmhouse looks playable but is not the requested experiment.
+        game, decide = Game(), Mock()
+        game.day = 2
+        with self.assertRaisesRegex(TrialError, "Spring 1"):
+            run_pilot(game, decide, lambda _: None)
+        decide.assert_not_called()
+        self.assertFalse(game.actions)
+
+    def test_bad_slot_consumes_budget_without_moving_or_advancing(self):
+        # A malformed integer (JSON true) must never select inventory slot 1.
+        game, events = Game(), []
+        decide = Mock(return_value=response("choose_item", slot_index=True, note=None))
+        self.assertEqual(run_pilot(game, decide, events.append, limit=121), "budget_exhausted")
+        self.assertEqual(decide.call_count, 121)
+        self.assertEqual(len([e for e in events if e["event"] == "rejected"]), 121)
+        self.assertFalse(game.actions)
+        self.assertEqual(pilot.summarize(events)["last_observed"]["day"], 1)
+
+    def test_provider_exception_or_ctrl_c_restores_clock(self):
+        # A connection failure or operator stop can happen while the game is paused.
+        for error in (TimeoutError(), KeyboardInterrupt()):
+            game = Game()
+            with self.assertRaises(type(error)):
+                run_pilot(game, Mock(side_effect=error), lambda _: None)
+            self.assertFalse(game.paused)
+            self.assertFalse(game.actions)
+
+    def test_lost_game_reply_is_logged_before_dispatch_and_never_replayed(self):
+        # The game may have applied the interaction before losing its reply.
+        game, events = Game(), []
+        game.interact = Mock(side_effect=ConnectionError())
+        with self.assertRaises(ConnectionError):
+            run_pilot(game, Mock(return_value=response("interact", direction="down", note=None)), events.append)
+        game.interact.assert_called_once_with(2)
+        self.assertEqual(events[-1]["event"], "dispatch")
+
+    def test_model_can_decline_sleep(self):
+        # The runner must respect No and cannot auto-sleep to satisfy the deadline.
+        game = Game()
+        game.menu = {"type": "DialogueBox", "dialogues": ["Go to sleep for the night?"], "responses": [
+            {"responseKey": "Yes"}, {"responseKey": "No"}]}
+        before = pilot.observe(game)
+        game.choose_option = Mock()
+        after, detail = pilot.dispatch(game, "choose_option", {"index": 2}, before, lambda _: None)
+        game.choose_option.assert_called_once_with(2)
+        self.assertEqual(after["day"], 1)
+        self.assertNotIn("sleep_selected", detail)
+
+    def test_same_sleep_prompt_is_confirmed_at_most_twice(self):
+        # Match the behavior observed live: the first press only renders the question.
+        game = Game()
+        game.interact(1)
+        before = pilot.observe(game)
+        ordinary = game.choose_option
+        game.choose_option = Mock()
+        def answer_on_second(index):
+            if game.choose_option.call_count == 2:
+                ordinary(index)
+        game.choose_option.side_effect = answer_on_second
+        after, detail = pilot.dispatch(game, "choose_option", {"index": 1}, before, lambda _: None)
+        self.assertEqual(after["day"], 2)
+        self.assertTrue(detail["same_sleep_question_confirmed_twice"])
+
+    def test_local_observation_only_and_crops_report_water(self):
+        # Nearby entities describe this world. A distant building and raw save metadata stay local.
+        raw = json.loads(Game().observe())
+        raw["Buildings"] = [{"name": "private-distant", "doorPosition": "15, 12"}]
+        raw["Exits"] = [{"target": "Farm", "position": "5, 5"}]
+        raw["Crops"] = [{"position": "5, 5", "isWatered": True}]
+        view = pilot.view(raw)
+        self.assertNotIn("private", json.dumps(view))
+        self.assertTrue(view["tiles"][0]["watered"])
+        self.assertEqual(view["tiles"][0]["exit"], "Farm")
+
+    def test_wrong_tile_is_visible_in_effects(self):
+        # Compare absolute positions so that a wrong-side hoe hit remains visible to Luna.
+        before = pilot.observe(Game())
+        after = json.loads(json.dumps(before))
+        after["tiles"][0]["terrain"] = "HoeDirt"
+        self.assertEqual(pilot.changes(before, after)["changed_tiles"], after["tiles"])
+
+    def test_nearby_exit_without_terrain_is_visible_and_selectable_on_different_maps(self):
+        # Warps can lie beyond either edge of the map's terrain grid.
+        for location, origin, offset, target in (
+                ("FarmHouse", (3, 11), (0, 1), "Farm"),
+                ("Farm", (40, 1), (0, -2), "Backwoods")):
+            with self.subTest(location=location):
+                raw = json.loads(Game().observe())
+                x, y = origin
+                dx, dy = offset
+                warp = [x + dx, y + dy]
+                raw["Player"].update(Location=location, Position={"X": x, "Y": y})
+                raw["SurroundingsData"] = [{"position": list(origin)}]
+                raw["Exits"] = [{"target": target, "position": f"{warp[0]}, {warp[1]}"},
+                               {"target": "Distant", "position": f"{x + 4}, {y}"}]
+                state = pilot.view(raw)
+                self.assertEqual(state["tiles"], [{"position": list(origin)}, {"position": warp, "exit": target}])
+                self.assertEqual(pilot.validate(response("move", dx=dx, dy=dy, note=None), state),
+                                 ("move", {"dx": dx, "dy": dy}, None))
+                for unseen in (1, 4):
+                    with self.assertRaises(ValueError):
+                        pilot.validate(response("move", dx=unseen, dy=0, note=None), state)
+
+    def test_blocked_move_reports_actual_position_and_no_fallback(self):
+        game = Game()
+        game.move_offset = Mock(return_value="False")
+        before = pilot.observe(game)
+        before["tiles"].append({"position": [6, 5]})
+        name, args, _ = pilot.validate(response("move", dx=1, dy=0, note=None), before)
+        after, details = pilot.dispatch(game, name, args, before, lambda _: None)
+        self.assertEqual(after["position"], before["position"])
+        self.assertEqual(details["path_reply"], "False")
+        game.move_offset.assert_called_once_with(1, 0)
+
+    def test_fourth_day_detected_before_dispatch(self):
+        # Day rollover between resume and dispatch discards even a valid pending action.
+        game = Game()
+        decide = Mock(return_value=response("interact", direction="right", note=None))
+        orig_resume = game.resume_game
+        def resume():
+            orig_resume()
+            game.day += 1
+        game.resume_game = resume
+        events = []
+        self.assertEqual(run_pilot(game, decide, events.append, limit=3), "completed")
+        self.assertFalse(game.actions)
+        self.assertEqual(pilot.summarize(events)["days"][3]["night_ending"], "unknown")
+
+    def test_cli_with_fake_provider_writes_parseable_trace_and_daily_summary(self):
+        # Exercise the real CLI and file writer while replacing only the game and paid endpoint.
+        game = Game()
+        with TemporaryDirectory() as temporary:
+            project = Path(temporary)
+            env = project / ".env"
+            env.write_text("OPENAI_API_KEY=dummy-test-secret\n", encoding="utf-8")
+            with (patch.object(pilot, "PROJECT", project), patch.object(pilot, "PilotClient", return_value=game),
+                  patch.object(pilot, "request_action", return_value=response("interact", direction="right",
+                                note="Explore.")) as api,
+                  patch("sys.argv", ["pilot.py", "--env-file", str(env), "--max-calls", "1"]),
+                  redirect_stdout(StringIO())):
+                self.assertEqual(pilot.main(), 1)
+            text = next((project / "runs").glob("*.jsonl")).read_text()
+            rows = [json.loads(line) for line in text.splitlines()]
+            self.assertNotIn("dummy-test-secret", text)
+            self.assertEqual(api.call_args.kwargs["tools"], pilot.TOOLS)
+            self.assertEqual(rows[-1]["summary"]["days"]["1"]["actions"], {"interact": 1})
+            self.assertEqual(rows[-1]["outcome"], "budget_exhausted")
+
+    def test_read_only_check_uses_neither_key_nor_provider(self):
+        # Check-start is usable before setting up any paid connection.
+        with (patch.object(pilot, "PilotClient", return_value=Game()), patch.object(pilot, "read_key") as key,
+              patch.object(pilot, "request_action") as api, patch("sys.argv", ["pilot.py", "--check-start"]),
+              redirect_stdout(StringIO())):
+            self.assertEqual(pilot.main(), 0)
+            key.assert_not_called()
+            api.assert_not_called()
+
+    def test_visible_menu_options_match_star_dojo_index_conventions(self):
+        # StarDojo buys with one-based options, but its chest command directly indexes the stack.
+        game = Game()
+        game.choose_option, game.take_stack = Mock(), Mock()
+        for menu in ({"type": "ShopMenu", "shopMenuData": [{"name": "Seeds", "price": 20}]},
+                     {"type": "Chest", "ItemsInChest": [{"Name": "Seeds", "Quantity": 15}]}):
+            game.menu = menu
+            before = pilot.observe(game)
+            with self.assertRaises(ValueError):
+                pilot.validate(response("choose_option", index=2, note=None), before)
+            pilot.dispatch(game, "choose_option", {"index": 1}, before, lambda _: None)
+        game.choose_option.assert_called_once_with(1, 1)
+        game.take_stack.assert_called_once_with(0, 15)
+
+
+if __name__ == "__main__":
+    unittest.main()
