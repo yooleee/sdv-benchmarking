@@ -12,6 +12,9 @@ Stardew Valley runs locally with SMAPI and the StarDojo mod. The Python pilot re
 | [baseline.py](baseline.py) | A separate 12-call task to plant and water one parsnip. |
 | [parsnip.py](parsnip.py), [overnight.py](overnight.py) | Scripted planting and overnight control checks. |
 | [water_check.py](water_check.py), [map_check.py](map_check.py) | Verify the water counter, map image, and movement after closing the map. |
+| [navigation_trial.py](navigation_trial.py) | Run four Luna-controlled trials to reach Pelican Town, with and without a current gameplay image. |
+| [navigation_score.py](navigation_score.py) | Capture a collision snapshot, walk a reference route to town, or score an existing pilot trace offline. |
+| [screenshot_benchmark.py](screenshot_benchmark.py) | Replay the same Spring 2 farmhouse route with routine screenshots on, off, off, then on. |
 
 ## Local setup
 
@@ -23,15 +26,29 @@ git -C StarDojo checkout f36b55a6be5678692daab14773554b46a31b90a3
 git -C StarDojo apply ../patches/stardojo-observations.patch
 python3.12 -m venv .venv
 source .venv/bin/activate
-python -m pip install cbor==1.0.0 msgpack==1.1.1 python-dotenv==1.1.1
+python -m pip install cbor==1.0.0 msgpack==1.1.1 python-dotenv==1.1.1 Pillow==13.0.0
 python -m unittest discover -q
 ```
 
-The [local mod patch](patches/stardojo-observations.patch) adds the live water counter and map image. The game must load a DLL built from the patched source to expose those features. The tested local build used the game’s installed assemblies and a helper bundled in the released StarDojo DLL but missing from the upstream source checkout. Applying the patch alone updates source only.
+The [local mod patch](patches/stardojo-observations.patch) adds the live water counter, on-demand map and gameplay images, routine screenshot toggle, frame timing probe and a separate navigation snapshot for the evaluator. The game must load a DLL built from the patched source to expose those features. The tested local build used the game’s installed assemblies and a helper bundled in the released StarDojo DLL but missing from the upstream source checkout. Applying the patch alone updates source only.
+
+For structured-state pilots, pass `--no-routine-screenshots` when launching the patched game through SMAPI. The default is on. The map action requests its own PNG in either mode. To repeat the timing comparison with SMAPI running and the game focused, run `python screenshot_benchmark.py --save Run_454059702` from the activated environment. The script reloads the same Spring 2 save for each leg, verifies movement after closing the map, and restores the original screenshot setting. Raw results and images are saved under `runs/`.
 
 Start the game through SMAPI and load a Spring 1 farmhouse morning with menus closed. With the environment activated, `python pilot.py --check-start` verifies the game connection without calling a model. To start a paid episode, use `python pilot.py --env-file /path/to/.env` with an `OPENAI_API_KEY`. Use `--max-calls N` for a lower ceiling and Ctrl-C to interrupt. The pilot attempts to resume the clock on interruption.
 
-Each episode writes a JSONL trace under the local `runs/` directory. For an interrupted episode, inspect the `interruption` events before the final `end` summary. Transport failures include the service, operation, stage, UTC timestamp, elapsed seconds and timeout setting. StarDojo failures also include reply bytes received and command outcome. The [progress report](PROGRESS.md) records the first pilot findings and the next experiment.
+Each episode writes a JSONL trace under the local `runs/` directory. For an interrupted episode, inspect the `interruption` events before the final `end` summary. Transport failures include the service, operation, stage, UTC timestamp, elapsed seconds and timeout setting. StarDojo failures also include reply bytes received and command outcome. The [progress report](PROGRESS.md) records the first pilot findings and the screenshot comparison.
+
+## Navigation and connection diagnostics
+
+With a save loaded, run `python navigation_score.py snapshot runs/reference.json` to capture the reference geometry without moving the farmer. To verify the route in-game, start in the farmhouse or on the farm with menus closed and run `python navigation_score.py walk`. This writes a snapshot and a log of commanded and observed steps. Score a pilot trace with `python navigation_score.py score runs/reference.json runs/PILOT.jsonl`. Each output line gives the change in remaining tile steps for one dispatched, observed move. Positive values indicate progress toward first entry into Town.
+
+The graph covers Farm, FarmCave and the BusStop approach to Town. It uses stationary obstacles and directed warps from the selected save. Mobile characters and routes through other locations fall outside this reference. Collect a snapshot from the run being evaluated. Later terrain changes can make an earlier snapshot inaccurate. The evaluator runs independently of Luna.
+
+For the model-controlled comparison, focus the game on its title screen and use a saved standard farm spring morning. With the environment activated, run `python navigation_trial.py preview --save SAVE_FOLDER --output runs/preview.png` to inspect the current outdoor image without an API call. Then run `python navigation_trial.py compare --save SAVE_FOLDER --output runs/NEW_TRIAL_DIRECTORY`. The four legs reload the same save and begin outside at (64, 15), 6:20 a.m. Luna receives the goal of reaching Pelican Town and chooses every subsequent action. The A legs use the pilot's structured state and optional map. B also supplies an on-demand gameplay frame on each decision. Both prompts include the same mechanics guide. Luna can edit a 300-character plan and four 160-character findings, which persist across turns and reset between legs. On map turns, each request trace links its attached PNGs to exact files in the run’s map image directory. The comparison stops each leg on confirmed arrival or after 300 decisions. Traces and the summary record the first observed entry to BusStop and Town.
+
+For a single 300-call B trial with episode-local spatial memory, use `python navigation_trial.py grid --save SAVE_FOLDER --output runs/NEW_DIRECTORY` with the updated mod. The current area's text grid accumulates projected observations during this episode. Each decision includes the same full gameplay frame as earlier B. Opening the in-game map supplies its regional PNG. Only locally observed structured tiles populate the exploration grid. Full-area artwork is for replay. `--port` selects a separate mod instance and `--reference-snapshot` optionally verifies the starting geometry offline from the model. The trace stores the input grid and a hash and local file for each image.
+
+The model client permits one fresh connection attempt on a transient DNS, TCP or TLS failure before sending the HTTP request. A retry writes two connection-attempt events. Failures during send or response handling terminate the run with the command outcome still unresolved where applicable. The runners record DNS, TCP and TLS durations in milliseconds for successful model calls. If setup fails, the interruption includes the failing stage, timings through that stage, and the OS error number when available. DNS uses the OS resolver. The configured socket timeout applies to each TCP candidate and to the TLS handshake.
 
 ## Third-party license: StarDojo
 

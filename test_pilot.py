@@ -60,11 +60,37 @@ class Game:
 
 
 def response(name, **args):
+    args.setdefault("finding_update", None)
     return {"model": "gpt-6-luna", "status": "completed", "usage": {"output_tokens": 12},
             "output": [{"type": "function_call", "name": name, "arguments": json.dumps(args)}]}
 
 
 class PilotTests(unittest.TestCase):
+    def test_out_of_range_slot_and_overlong_finding_are_rejected(self):
+        state = pilot.observe(Game())
+        for slot, text in ((4, "outside notebook"), (True, "not an integer slot"), (0, "x" * 161)):
+            with self.subTest(slot=slot), self.assertRaisesRegex(ValueError, "finding update"):
+                pilot.validate(response("wait", seconds=1, current_plan=None,
+                                        finding_update={"slot": slot, "text": text}), state)
+
+    def test_validated_notebook_edits_persist_independently_and_rejections_do_not_write(self):
+        game, events = Game(), []
+        decisions = [
+            response("wait", seconds=1, current_plan="Explore.", finding_update={"slot": 0, "text": "First observation."}),
+            response("wait", seconds=1, current_plan=None, finding_update={"slot": 1, "text": "Second observation."}),
+            response("wait", seconds=40, current_plan="Bad move.", finding_update={"slot": 0, "text": ""}),
+            response("wait", seconds=1, current_plan="Revise plan."),
+            response("wait", seconds=1, current_plan=None, finding_update={"slot": 0, "text": ""}),
+        ]
+        run_pilot(game, Mock(side_effect=decisions), events.append, limit=5, delay=lambda _: None)
+        requests = [e["input"]["notebook"] for e in events if e["event"] == "request"]
+        self.assertEqual(requests[0], pilot.empty_notebook())
+        self.assertEqual(requests[2], requests[3])
+        self.assertEqual(requests[4]["findings"], requests[2]["findings"])
+        last = [e["notebook"] for e in events if e["event"] == "dispatch"][-1]
+        self.assertEqual(last, {"current_plan": "Revise plan.", "findings": [
+            None, {"text": "Second observation.", "written_turn": 2}, None, None]})
+
     def test_interruptions_in_flushed_cli_traces(self):
         # The model and the one failing game command exercise their real transports
         # against fake sockets. The rest of the game is the in-memory farmhouse.
@@ -92,7 +118,7 @@ class PilotTests(unittest.TestCase):
                       patch.object(pilot, "read_key", return_value=private),
                       patch.object(pilot, "PilotClient", return_value=game),
                       patch("parsnip.socket.create_connection", return_value=link),
-                      patch("baseline.HTTPSConnection") as https,
+                      patch("baseline.TimedHTTPSConnection") as https,
                       patch("sys.argv", ["pilot.py", "--max-calls", "1"]),
                       redirect_stdout(StringIO()), redirect_stderr(StringIO())):
                     conn = https.return_value
@@ -101,7 +127,7 @@ class PilotTests(unittest.TestCase):
                     else:
                         conn.getresponse.return_value.status = 200
                         conn.getresponse.return_value.read.return_value = json.dumps(
-                            response("move", dx=1, dy=0, note=None)).encode()
+                            response("move", dx=1, dy=0, current_plan=None)).encode()
                     self.assertEqual(pilot.main(), 2)
                 text = next((Path(tmp) / "runs").glob("*.jsonl")).read_text()
                 self.assertNotIn(private, text)
@@ -140,7 +166,7 @@ class PilotTests(unittest.TestCase):
                     self.assertIn("OpenAI", rows[-1]["reason"])
                 conn.request.assert_called_once()
 
-    @patch("baseline.HTTPSConnection")
+    @patch("baseline.TimedHTTPSConnection")
     def test_open_map_attaches_one_image_and_menu_rules_still_apply(self, connect):
         # Inspect the serialized request at the HTTP boundary without making a paid call.
         game, events = Game(), []
@@ -151,11 +177,14 @@ class PilotTests(unittest.TestCase):
         conn = connect.return_value
         result = conn.getresponse.return_value
         result.status = 200
-        actions = [response("open_map", note=None), response("move", dx=0, dy=1, note=None),
-                   response("close_menu", note=None), response("wait", seconds=1, note=None)]
+        actions = [response("open_map", current_plan=None), response("move", dx=0, dy=1, current_plan=None),
+                   response("close_menu", current_plan=None), response("wait", seconds=1, current_plan=None)]
         result.read.side_effect = [json.dumps(a).encode() for a in actions]
-        run_pilot(game, partial(pilot.request_action, key="dummy", tools=pilot.TOOLS),
-                  events.append, limit=4, delay=lambda _: None)
+        with TemporaryDirectory() as directory:
+            run_pilot(game, partial(pilot.request_action, key="dummy", tools=pilot.TOOLS),
+                      events.append, limit=4, delay=lambda _: None, map_archive=Path(directory) / "map-images")
+            meta = next(e["map_image"] for e in events if "map_image" in e)
+            self.assertEqual((Path(directory) / meta["file"]).read_bytes(), png)
         inputs = [json.loads(call.args[2])["input"] for call in conn.request.call_args_list]
         self.assertEqual([isinstance(i, str) for i in inputs], [True, False, True, True])
         text, image = inputs[1][0]["content"]
@@ -190,9 +219,9 @@ class PilotTests(unittest.TestCase):
             self.assertTrue(game.paused)
             if game.menu["type"] == "No Menu":
                 if game.day > 1:
-                    self.assertEqual(inputs["note"], "I chose an early bedtime.")
-                return response("interact", direction="right", note="I chose an early bedtime.")
-            return response("choose_option", index=1, note=None)
+                    self.assertEqual(inputs["notebook"]["current_plan"], "I chose an early bedtime.")
+                return response("interact", direction="right", current_plan="I chose an early bedtime.")
+            return response("choose_option", index=1, current_plan=None)
         outcome = run_pilot(game, decide, events.append, limit=6, delay=lambda _: None)
         self.assertEqual(outcome, "completed")
         self.assertEqual(game.day, 4)
@@ -218,7 +247,7 @@ class PilotTests(unittest.TestCase):
     def test_bad_slot_consumes_budget_without_moving_or_advancing(self):
         # A malformed integer (JSON true) must never select inventory slot 1.
         game, events = Game(), []
-        decide = Mock(return_value=response("choose_item", slot_index=True, note=None))
+        decide = Mock(return_value=response("choose_item", slot_index=True, current_plan=None))
         self.assertEqual(run_pilot(game, decide, events.append, limit=121), "budget_exhausted")
         self.assertEqual(decide.call_count, 121)
         self.assertEqual(len([e for e in events if e["event"] == "rejected"]), 121)
@@ -239,7 +268,7 @@ class PilotTests(unittest.TestCase):
         game, events = Game(), []
         game.interact = Mock(side_effect=ConnectionError())
         with self.assertRaises(ConnectionError):
-            run_pilot(game, Mock(return_value=response("interact", direction="down", note=None)), events.append)
+            run_pilot(game, Mock(return_value=response("interact", direction="down", current_plan=None)), events.append)
         game.interact.assert_called_once_with(2)
         self.assertEqual(events[-1]["event"], "dispatch")
 
@@ -304,18 +333,18 @@ class PilotTests(unittest.TestCase):
                                {"target": "Distant", "position": f"{x + 4}, {y}"}]
                 state = pilot.view(raw)
                 self.assertEqual(state["tiles"], [{"position": list(origin)}, {"position": warp, "exit": target}])
-                self.assertEqual(pilot.validate(response("move", dx=dx, dy=dy, note=None), state),
+                self.assertEqual(pilot.validate(response("move", dx=dx, dy=dy, current_plan=None), state),
                                  ("move", {"dx": dx, "dy": dy}, None))
                 for unseen in (1, 4):
                     with self.assertRaises(ValueError):
-                        pilot.validate(response("move", dx=unseen, dy=0, note=None), state)
+                        pilot.validate(response("move", dx=unseen, dy=0, current_plan=None), state)
 
     def test_blocked_move_reports_actual_position_and_no_fallback(self):
         game = Game()
         game.move_offset = Mock(return_value="False")
         before = pilot.observe(game)
         before["tiles"].append({"position": [6, 5]})
-        name, args, _ = pilot.validate(response("move", dx=1, dy=0, note=None), before)
+        name, args, _ = pilot.validate(response("move", dx=1, dy=0, current_plan=None), before)
         after, details = pilot.dispatch(game, name, args, before, lambda _: None)
         self.assertEqual(after["position"], before["position"])
         self.assertEqual(details["path_reply"], "False")
@@ -324,7 +353,7 @@ class PilotTests(unittest.TestCase):
     def test_fourth_day_detected_before_dispatch(self):
         # Day rollover between resume and dispatch discards even a valid pending action.
         game = Game()
-        decide = Mock(return_value=response("interact", direction="right", note=None))
+        decide = Mock(return_value=response("interact", direction="right", current_plan=None))
         orig_resume = game.resume_game
         def resume():
             orig_resume()
@@ -344,7 +373,7 @@ class PilotTests(unittest.TestCase):
             env.write_text("OPENAI_API_KEY=dummy-test-secret\n", encoding="utf-8")
             with (patch.object(pilot, "PROJECT", project), patch.object(pilot, "PilotClient", return_value=game),
                   patch.object(pilot, "request_action", return_value=response("interact", direction="right",
-                                note="Explore.")) as api,
+                                current_plan="Explore.")) as api,
                   patch("sys.argv", ["pilot.py", "--env-file", str(env), "--max-calls", "1"]),
                   redirect_stdout(StringIO())):
                 self.assertEqual(pilot.main(), 1)
@@ -373,7 +402,7 @@ class PilotTests(unittest.TestCase):
             game.menu = menu
             before = pilot.observe(game)
             with self.assertRaises(ValueError):
-                pilot.validate(response("choose_option", index=2, note=None), before)
+                pilot.validate(response("choose_option", index=2, current_plan=None), before)
             pilot.dispatch(game, "choose_option", {"index": 1}, before, lambda _: None)
         game.choose_option.assert_called_once_with(1, 1)
         game.take_stack.assert_called_once_with(0, 15)

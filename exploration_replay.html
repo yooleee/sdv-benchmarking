@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Single-run exploration replay</title>
+<style>
+:root{font:16px/1.45 system-ui;color:#1b302a;background:#f5f5ef}
+body{max-width:960px;margin:auto;padding:1rem}h1{margin:0;font-size:1.65rem}p{margin:.45rem 0}
+.controls,.keys{display:flex;flex-wrap:wrap;gap:.7rem 1.2rem;align-items:center;margin:.8rem 0}
+select,button,input{font:inherit;accent-color:#276d55}button,select{padding:.28rem .45rem}
+canvas{display:block;width:100%;height:auto;object-fit:contain;object-position:left top}
+#changeList{margin:.2rem 0;padding-left:1.4rem} .keys span{white-space:nowrap}
+#readout{font-variant-numeric:tabular-nums}[hidden]{display:none!important}label{display:inline-flex;gap:.4rem;align-items:center}
+</style>
+<main>
+<h1>Single-run exploration replay</h1>
+<p id="source"></p>
+<div class="controls">
+<label>Observation <input type="range" id="step" min="0" value="0"></label>
+<button id="prev">Previous</button><button id="next">Next</button>
+<label>Jump to <select id="jump"><option value="">Select an event</option></select></label>
+<label>Area <select id="area"></select></label>
+<label>View <select id="mode">
+<option value="overlay">Game map + exploration</option>
+<option value="art">Game map only</option>
+<option value="grid">Detailed tile grid</option>
+</select></label>
+<label id="symbolsControl"><input type="checkbox" id="symbols"> Tile symbols</label>
+<button id="final">End of run</button>
+</div>
+<h2 id="heading"></h2><p id="readout" aria-live="polite"></p>
+<canvas id="map" role="img" aria-label="Exploration grid"></canvas>
+<p class="keys" id="key"></p><p id="coverage"></p>
+<p id="legend"></p><ul id="changeList" aria-label="Observed changes"></ul>
+</main>
+<script type="application/json" id="replay"><!-- replay-data --></script>
+<script>
+const data = JSON.parse(document.getElementById("replay").textContent);
+const el = id => document.getElementById(id);
+const slider = el("step"), jump = el("jump"), areaSelect = el("area"), canvas = el("map");
+const palette = {"?":"#eeeee7",".":"#f4f8f4",W:"#b6d198",T:"#d9c29d",S:"#c6cdd1",
+                 Y:"#87bc9f",g:"#deebcd",H:"#ead8bf",D:"#f2dcad",E:"#e5cce3",c:"#c1deaa","+":"#dfdfdf"};
+let areaChoice = "";
+const mode = el("mode"), artwork = data.artwork || {}, images = {};
+let ready = false;
+for(const [area, ref] of Object.entries(artwork)){
+    const image = new Image();
+    images[area] = image;
+    image.onload = () => { if(ready) show(Number(slider.value)); };
+    image.src = ref.url;
+}
+slider.max = data.frames.length - 1;
+el("source").textContent = data.source + " · Decision-time observations and verified outcomes";
+el("legend").textContent = Object.entries(data.legend).filter(([k]) => !["?","."].includes(k))
+    .map(([k,v]) => k + " " + v).join(" · ");
+for(const [index, frame] of data.frames.entries()){
+    if(frame.crossing || (frame.action?.name === "use" && frame.changes.some(c => c.before.object && !c.after.object))){
+        const label = frame.crossing ? frame.crossing.to[0] + " entry" : frame.changes.find(c => c.before.object && !c.after.object).before.object + " cleared";
+        jump.add(new Option("Turn " + frame.turn + " · " + label, index));
+    }
+}
+
+/** Draw a grid in absolute tile coordinates; center an inset symbol on each confirmed endpoint. */
+function drawGrid(grid, frame){
+    const [left,top] = grid.origin, rows = grid.rows, unit = 15, margin = 38;
+    const width = margin + rows[0].length * unit + 6, height = margin + rows.length * unit + 6;
+    const scale = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = width*scale; canvas.height = height*scale;
+    canvas.style.maxWidth = width+"px";
+    const ctx = canvas.getContext("2d");
+    ctx.scale(scale,scale);
+    ctx.textAlign="center";ctx.textBaseline="middle";ctx.font="11px monospace";
+    const X = x => margin + (x-left)*unit, Y = y => margin + (y-top)*unit;
+    rows.forEach((row,j) => {
+        const y = j+top;
+        if(j===0 || y%5===0){ctx.fillStyle="#394b42";ctx.fillText(y,margin/2,Y(y)+unit/2);}
+        Array.from(row).forEach((k,i) => {
+            const x = i+left;
+            if(j===0 && (i===0 || (i>1 && x%5===0))){ctx.fillStyle="#394b42";ctx.fillText(x,X(x)+unit/2,margin/2);}
+            ctx.fillStyle=palette[k];ctx.fillRect(X(x),Y(y),unit-1,unit-1);
+            if(k!=="?" && k!=="."){ctx.fillStyle="#26382d";ctx.fillText(k,X(x)+unit/2,Y(y)+unit/2);}
+        });
+    });
+    ctx.fillStyle="#175440";
+    for(const [x,y] of grid.visited){
+        ctx.beginPath();ctx.arc(X(x)+3,Y(y)+3,2.3,0,2*Math.PI);ctx.fill();
+    }
+    if(frame.location===grid.location){
+        ctx.strokeStyle="#aa421d";ctx.lineWidth=2;
+        for(const change of frame.changes){
+            const [x,y]=change.position;ctx.strokeRect(X(x)+1,Y(y)+1,unit-3,unit-3);
+        }
+        const [x,y]=frame.position;
+        ctx.strokeStyle="#58205f";ctx.beginPath();ctx.arc(X(x)+unit/2,Y(y)+unit/2,6,0,2*Math.PI);ctx.stroke();
+    }
+}
+
+
+/** Place observed cells on full-area game art at its native tile origin, including a border for off-map warps. */
+function drawArtwork(grid, frame, ref, overlay){
+    const unit=16, border=1, width=(ref.width+2*border)*unit, height=(ref.height+2*border)*unit;
+    canvas.width=width; canvas.height=height; canvas.style.maxWidth=width+"px";
+    const ctx=canvas.getContext("2d"), image=images[grid.location];
+    ctx.fillStyle="#eceee9";ctx.fillRect(0,0,width,height);
+    if(!image?.naturalWidth) return;
+    ctx.drawImage(image,border*unit,border*unit,ref.width*unit,ref.height*unit);
+    if(!overlay) return;
+    const X=x=>(x+border)*unit, Y=y=>(y+border)*unit;
+    // Unseen terrain stays legible. Observed tiles recover the artwork's full color.
+    ctx.fillStyle="rgba(239,241,233,.56)";
+    ctx.fillRect(X(0),Y(0),ref.width*unit,ref.height*unit);
+    const known=(i,j)=>grid.rows[j]?.[i]!==undefined && grid.rows[j][i]!=="?";
+    for(const [j,row] of grid.rows.entries()){
+        for(let i=0;i<row.length;i++){
+            if(!known(i,j))continue;
+            const x=grid.origin[0]+i, y=grid.origin[1]+j, l=X(x), t=Y(y);
+            if(x>=0 && y>=0 && x<ref.width && y<ref.height){
+                ctx.drawImage(image,x*unit,y*unit,unit,unit,l,t,unit,unit);
+            }
+            ctx.fillStyle="rgba(21,173,164,.16)";ctx.fillRect(l,t,unit,unit);
+            if(el("symbols").checked){
+                ctx.strokeStyle="rgba(15,49,40,.45)";ctx.lineWidth=1;ctx.strokeRect(l+.5,t+.5,unit-1,unit-1);
+                if(row[i]!=="."){
+                    ctx.fillStyle="rgba(255,255,247,.85)";ctx.fillRect(l+3,t+2,11,12);
+                    ctx.fillStyle="#162a21";ctx.font="bold 11px monospace";ctx.textAlign="center";
+                    ctx.fillText(row[i],l+8,t+12);
+                }
+            }
+            ctx.strokeStyle="#116862";ctx.lineWidth=2;ctx.beginPath();
+            if(!known(i-1,j)){ctx.moveTo(l+1,t);ctx.lineTo(l+1,t+unit);}
+            if(!known(i+1,j)){ctx.moveTo(l+unit-1,t);ctx.lineTo(l+unit-1,t+unit);}
+            if(!known(i,j-1)){ctx.moveTo(l,t+1);ctx.lineTo(l+unit,t+1);}
+            if(!known(i,j+1)){ctx.moveTo(l,t+unit-1);ctx.lineTo(l+unit,t+unit-1);}
+            ctx.stroke();
+        }
+    }
+    function dot(x,y,r,color){
+        ctx.beginPath();ctx.arc(X(x)+8,Y(y)+8,r,0,2*Math.PI);
+        ctx.fillStyle=color;ctx.fill();ctx.strokeStyle="#fff";ctx.lineWidth=1.4;ctx.stroke();
+    }
+    for(const [x,y] of grid.visited)dot(x,y,3.6,"#114038");
+    if(grid.location===frame.location){
+        for(const change of frame.changes){
+            const [x,y]=change.position;ctx.strokeStyle="#992f0d";ctx.lineWidth=3;
+            ctx.strokeRect(X(x)+1,Y(y)+1,unit-2,unit-2);
+        }
+        dot(...frame.position,7,"#982851");
+    }
+}
+
+/** Display one chronological observation, with human-readable evidence for changed tiles. */
+function show(index){
+    const frame=data.frames[index];
+    slider.value=index;
+    el("prev").disabled=index===0;el("next").disabled=index===data.frames.length-1;
+    jump.value=Array.from(jump.options).some(o=>o.value===String(index)) ? String(index) : "";
+    if(!(areaChoice in frame.areas)) areaChoice="";
+    areaSelect.replaceChildren(new Option("Farmer’s area",""),...Object.keys(frame.areas).map(a=>new Option(a,a)));
+    areaSelect.value=areaChoice;
+    const grid=data.grids[frame.areas[areaChoice || frame.location]];
+    const ref=artwork[grid.location];
+    for(const option of mode.options) option.disabled=option.value!=="grid" && !ref;
+    // A trace without artwork keeps the original detailed-grid replay.
+    if(!ref) mode.value="grid";
+    const detailed=mode.value==="grid", overlay=mode.value==="overlay";
+    if(detailed) drawGrid(grid,frame); else drawArtwork(grid,frame,ref,overlay);
+    el("key").textContent=detailed ? "? unknown · ● confirmed position · ◎ farmer · red outline = changed tile" :
+        overlay ? "Teal boundary and full color = observed · faded = unseen · small dots = recorded positions · pink marker = farmer · red square = changed tile" :
+        "Full-area reference artwork";
+    el("symbolsControl").hidden=!overlay;
+    el("legend").hidden=!(detailed || (overlay && el("symbols").checked));
+    if(ref){
+        const inside=grid.rows.reduce((n,row,j)=>n+Array.from(row).filter((k,i)=>{
+            const x=i+grid.origin[0], y=j+grid.origin[1];
+            return k!=="?" && x>=0 && x<ref.width && y>=0 && y<ref.height;
+        }).length,0);
+        const total=ref.width*ref.height;
+        el("coverage").textContent=inside.toLocaleString()+" of "+total.toLocaleString()+" map tiles observed ("+(100*inside/total).toFixed(1)+"%). Spring 1 reference artwork stays fixed as debris changes.";
+    }else el("coverage").textContent="Full-area artwork unavailable for this area.";
+    el("heading").textContent="Turn "+frame.turn+" · "+frame.phase+" · "+grid.location;
+    const action=frame.action ? " · "+frame.action.name+" "+Object.values(frame.action.args).join(", ") : "";
+    el("readout").textContent="Farmer at "+frame.location+" ("+frame.position.join(", ")+") · "+
+      grid.seen+" tiles seen · "+grid.visited.length+" distinct farmer positions"+action;
+    const messages=[];
+    if(frame.crossing) messages.push("Crossed from "+frame.crossing.from.join(" ")+" to "+frame.crossing.to.join(" "));
+    if(frame.stall) messages.push("Move ended at its origin "+frame.stall.origin.join(", ")+". Requested tile "+frame.stall.target.join(", ")+".");
+    for(const c of frame.changes){
+        const fields=new Set([...Object.keys(c.before),...Object.keys(c.after)]);
+        for(const k of fields){
+            if(JSON.stringify(c.before[k])!==JSON.stringify(c.after[k])){
+                const value = v => v===undefined ? "absent" : (typeof v==="string" ? v : JSON.stringify(v));
+                messages.push(frame.location+" ("+c.position.join(", ")+") · "+k+" · "+value(c.before[k])+" → "+value(c.after[k]));
+            }
+        }
+    }
+    for(const [x,y,label] of grid.exits) messages.push("Known exit at ("+x+", "+y+") to "+label);
+    el("changeList").replaceChildren(...messages.map(msg=>{const li=document.createElement("li");li.textContent=msg;return li;}));
+    canvas.setAttribute("aria-label",el("heading").textContent+". "+el("readout").textContent);
+}
+slider.addEventListener("input",()=>show(Number(slider.value)));
+el("prev").onclick=()=>show(Number(slider.value)-1);
+el("next").onclick=()=>show(Number(slider.value)+1);
+jump.onchange=()=>{if(jump.value){areaChoice="";show(Number(jump.value));}};
+areaSelect.onchange=()=>{areaChoice=areaSelect.value;show(Number(slider.value));};
+el("symbols").onchange=()=>show(Number(slider.value));
+mode.onchange=()=>show(Number(slider.value));
+el("final").onclick=()=>show(data.frames.length-1);
+ready=true;
+if(Object.keys(artwork).length){
+    areaChoice=Object.keys(data.frames.at(-1).areas)[0];
+    show(data.frames.length-1);
+}else show(jump.options.length>1 ? Number(jump.options[1].value) : 0);
+</script>
+</html>

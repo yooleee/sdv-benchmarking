@@ -25,14 +25,39 @@ from parsnip import GameClient, TrialError
 CALL_LIMIT = 4500
 VIEW_RADIUS = 3  # Matches StarDojo's observe_v2 terrain query.
 NOTE_LIMIT = 300
+FINDING_SLOTS = 4
+FINDING_LIMIT = 160
+NOTEBOOK_INSTRUCTIONS = (
+    "Your episode notebook has a current_plan (300 characters) and four retained findings "
+    "(slots 0–3, 160 characters each). You choose what to remember. With any action, "
+    "current_plan can replace the plan, and finding_update can write one slot with a "
+    "short observation grounded in an earlier turn. An empty string clears the field or slot. "
+    "Null keeps it unchanged. The notebook and last five action results accompany each turn."
+)
+MECHANICS_GUIDE = """Reading the game
+`location` names the current area. `position` and the positions in `tiles` are absolute tile coordinates. The tile list describes the area near the farmer. A nearby `exit` names the area it connects to. The world map shows regional geography and the player marker.
+
+Movement and interaction
+`move(dx, dy)` targets a listed tile by its offset from the farmer. A listed tile can be obstructed. The position reported after the move tells you where the farmer ended up. `interact(direction)` acts on an adjacent door, person, or object. A displayed dialogue can offer choices.
+
+Tools and terrain
+`choose_item` selects an inventory slot. `use(direction)` applies the selected tool to the adjacent tile in that direction. A pickaxe can break small stones, an axe can clear twigs or chop trees, and a scythe can cut weeds. Some objects take several hits or require an upgraded tool.
+
+Menus, journal, and mail
+The player menu opens to inventory. Your observation lists inventory slots; `choose_item` selects one. `open_map` opens the map tab and `close_menu` dismisses it. The exclamation mark beneath the clock is the quest journal. In the desktop game, E or Escape opens the player menu and F opens the journal. Your current controls expose the map tab and inventory slots, but have no action for the other tabs or the journal button.
+
+The mailbox is to the right of the farmhouse on this farm. When nearby, it appears as a tile labeled `mailbox`. From an adjacent tile, `interact(direction)` toward it checks for mail. If a letter opens, its message appears in the menu observation; `close_menu` dismisses it.
+
+Soil, water, and time
+A hoe tills diggable soil. Seeds can be planted in tilled soil. A watering can waters soil and can be refilled from an adjacent water source. Its `water_left` field gives the amount remaining when reported. A crop’s `watered` field describes its current state. Sleeping in bed advances the day."""
 INTERRUPTIONS = (OSError, HTTPException, TrialError, KeyError, TypeError, ValueError, KeyboardInterrupt)
 INSTRUCTIONS = (
     "You are playing Stardew Valley. You have inherited a farm near a town. You may spend "
     "your time as you choose through the end of Spring 3. The clock pauses while you think. "
     "You can end a day by going to bed and answering the sleep question. Choose one game "
     "action per turn. Coordinates are absolute tiles unless marked as offsets: x increases "
-    "right, y down. The note argument is your editable memory across days (up to 300 "
-    "characters). Use null to keep the old note. Only recent turns are included alongside it."
+    f"right, y down. {NOTEBOOK_INSTRUCTIONS}"
+    f"\n\n{MECHANICS_GUIDE}"
 )
 INTEGER = {"type": "integer"}
 DIR = {"type": "string", "enum": list(DIRECTIONS)}
@@ -40,7 +65,13 @@ DIR = {"type": "string", "enum": list(DIRECTIONS)}
 
 def tool(name, description, **fields):
     """Return a strict action schema with named game arguments and a nullable memory update."""
-    fields["note"] = {"type": ["string", "null"]}
+    fields["current_plan"] = {"type": ["string", "null"]}
+    fields["finding_update"] = {"anyOf": [
+        {"type": "null"},
+        {"type": "object", "properties": {"slot": {"type": "integer", "enum": list(range(FINDING_SLOTS))},
+                                          "text": {"type": "string"}},
+         "required": ["slot", "text"], "additionalProperties": False},
+    ]}
     return {"name": name, "type": "function", "description": description, "strict": True,
             "parameters": {"type": "object", "properties": fields, "required": list(fields),
                            "additionalProperties": False}}
@@ -100,6 +131,8 @@ def view(raw):
     visible = {}
     for tile in raw["SurroundingsData"]:
         pos = tuple(tile["position"])
+        if max(abs(pos[0] - x), abs(pos[1] - y)) > VIEW_RADIUS:
+            continue
         data = {label: tile[k] for k, label in labels.items() if tile.get(k)}
         if "Diggable: True" in (tile.get("tile_properties") or ""):
             data["diggable"] = True
@@ -151,7 +184,7 @@ def require_start(state):
 def validate(response, state):
     """Decode exactly one allowed model action and check its arguments against the observed world.
 
-    Return (name, arguments, note). Invalid proposals consume the turn without changing the game.
+    Return (name, arguments, notebook edit). Invalid proposals change neither game nor memory.
     """
     calls = [item for item in response["output"] if item.get("type") == "function_call"]
     if len(calls) != 1 or not isinstance(calls[0].get("name"), str) or calls[0]["name"] not in SCHEMAS:
@@ -163,9 +196,14 @@ def validate(response, state):
     fields = SCHEMAS[name]
     if not isinstance(args, dict) or args.keys() != fields.keys():
         raise ValueError("Wrong arguments for the chosen action.")
-    note = args.pop("note")
-    if note is not None and (not isinstance(note, str) or len(note) > NOTE_LIMIT):
-        raise ValueError("Note must be null or at most 300 characters.")
+    plan, finding = args.pop("current_plan"), args.pop("finding_update")
+    if plan is not None and (not isinstance(plan, str) or len(plan) > NOTE_LIMIT):
+        raise ValueError("Current plan must be null or at most 300 characters.")
+    if finding is not None:
+        if (not isinstance(finding, dict) or finding.keys() != {"slot", "text"}
+                or type(finding["slot"]) is not int or finding["slot"] not in range(FINDING_SLOTS)
+                or not isinstance(finding["text"], str) or len(finding["text"]) > FINDING_LIMIT):
+            raise ValueError("A finding update requires slot 0–3 and at most 160 characters of text.")
     for k, value in args.items():
         if fields[k] == INTEGER and type(value) is not int:
             raise ValueError("Expected an integer.")
@@ -189,7 +227,28 @@ def validate(response, state):
         entries = menu.get(options.get(menu["type"]), [])
         if not 1 <= args["index"] <= len(entries):
             raise ValueError("Choose a listed one-based option.")
-    return name, args, note
+    edit = None if plan is None and finding is None else (plan, finding)
+    return name, args, edit
+
+
+def empty_notebook():
+    """Return independent empty memory for one episode, with stable finding slots."""
+    return {"current_plan": "", "findings": [None] * FINDING_SLOTS}
+
+
+def update_notebook(notebook, edit, turn):
+    """Apply a validated edit, preserving prior snapshots for trustworthy traces.
+
+    notebook is the last accepted memory, edit contains optional plan and finding
+    replacements, and turn dates the write. Unedited slots survive across days.
+    """
+    if edit is None:
+        return notebook
+    plan, finding = edit
+    slots = notebook["findings"].copy()
+    if finding is not None:
+        slots[finding["slot"]] = {"text": finding["text"], "written_turn": turn} if finding["text"] else None
+    return {"current_plan": notebook["current_plan"] if plan is None else plan, "findings": slots}
 
 
 def settle(client):
@@ -324,68 +383,99 @@ def paused_turn(client, turn, record):
                 record({"event": "clock_resume", "turn": turn, "acknowledged": True})
 
 
-def run_pilot(client, decide, record, *, limit=CALL_LIMIT, delay=time.sleep):
+def run_pilot(client, decide, record, *, limit=CALL_LIMIT, delay=time.sleep, map_archive=None):
     """Run one bounded free-play episode and return completed or budget_exhausted.
 
     client reads and acts on the game; decide makes one model request; record writes a trace
     event. Exceptions interrupt the episode. Keep the game unpaused on all exit paths.
     """
+    return run_agent(client, decide, record, limit=limit, delay=delay, start_check=require_start,
+                     reached_goal=calendar, confirm_goal=finish_morning, map_archive=map_archive)
+
+
+def run_agent(client, decide, record, *, limit, delay, start_check, reached_goal, confirm_goal,
+              gameplay_capture=None, map_archive=None, exploration=None):
+    """Run one fresh decision history using the supplied start and completion checks.
+
+    Both experiments share one paused observe/decide/validate/dispatch cycle.
+    An optional capture returns a fresh PNG on the same paused observation.
+    The evaluator never participates in action selection.
+    """
     if not 1 <= limit <= CALL_LIMIT:
         raise ValueError(f"Call limit must be between 1 and {CALL_LIMIT}.")
     state = observe(client)
-    require_start(state)
+    start_check(state)
     record({"event": "initial", "state": state})
     history = deque(maxlen=5)
-    note = ""
+    notebook = empty_notebook()
+    if exploration is not None:
+        exploration.observe(state, 0)
     map_requested = False
     for turn in range(1, limit + 1):
         with paused_turn(client, turn, record):
             before = observe(client)
             if turn == 1:
-                require_start(before)
-            finished = calendar(before, state["day"])
+                start_check(before)
+            finished = reached_goal(before, state["day"])
             if not finished:
-                inputs = {"turn": turn, "call_limit": limit, "world": before, "note": note,
+                inputs = {"turn": turn, "call_limit": limit, "world": before, "notebook": notebook,
                           "recent_actions": list(history)}
+                if exploration is not None:
+                    exploration.observe(before, turn)
+                    inputs["exploration_grid"] = exploration.grid(before["location"])
                 event = {"event": "request", "turn": turn, "input": inputs}
+                images = {}
                 if map_requested and before["menu"]["type"] == "Map":
-                    png = client.map_png()
-                    event["map_image"] = {"bytes": len(png), "sha256": sha256(png).hexdigest()}
-                    record(event)
-                    response = decide(inputs, map_png=png)
-                else:
-                    record(event)
-                    response = decide(inputs)
+                    images["map_png"] = client.map_png()
+                if gameplay_capture is not None:
+                    images["gameplay_png"] = gameplay_capture()
+                for field, png in images.items():
+                    digest = sha256(png).hexdigest()
+                    meta = {"bytes": len(png), "sha256": digest}
+                    if map_archive is not None and (exploration is not None or before["menu"]["type"] == "Map"):
+                        map_archive.mkdir(exist_ok=True)
+                        path = map_archive / f"{digest}.png"
+                        if not path.exists():
+                            path.write_bytes(png)
+                        meta["file"] = str(Path(map_archive.name) / path.name)
+                    event[field.replace("_png", "_image")] = meta
+                record(event)
+                response = decide(inputs, **images)
                 map_requested = False
                 record({"event": "response", "turn": turn, "model": response.get("model"),
+                        "connection_ms": response.get("connection_ms"),
                         "status": response.get("status"), "usage": response.get("usage")})
         if finished:
-            return finish_morning(client, before, record)
+            return confirm_goal(client, before, record)
         if response.get("status") != "completed":
             raise TrialError("Provider response was incomplete.")
         state = observe(client)
-        if calendar(state, before["day"]):
-            return finish_morning(client, state, record)
+        if reached_goal(state, before["day"]):
+            return confirm_goal(client, state, record)
         try:
             if any(state[k] != before[k] for k in ("day", "location", "position", "selected_slot", "menu", "inventory")):
                 raise ValueError("Game state changed before dispatch.")
-            name, args, new_note = validate(response, state)
+            name, args, edit = validate(response, state)
         except ValueError as exc:
             rejected = {"turn": turn, "rejected": str(exc)}
+            if exploration is not None:
+                exploration.observe(state, turn)
             history.append(rejected)
             record({"event": "rejected", **rejected, "state": state})
             continue
-        if new_note is not None:
-            note = new_note
+        notebook = update_notebook(notebook, edit, turn)
         action = {"turn": turn, "action": name, "args": args}
-        record({"event": "dispatch", **action, "note": note})
+        record({"event": "dispatch", **action, "notebook": notebook})
         after, details = dispatch(client, name, args, state, delay)
+        if exploration is not None:
+            exploration.record_outcome(name, args, after, turn)
+            exploration.observe(after, turn)
         map_requested = name == "open_map"
         effects = changes(state, after)
         record({"event": "observed", "turn": turn, "state": after, "effects": effects, **details})
         history.append({**action, "effects": effects, **details})
-        if calendar(after, state["day"]):
-            return finish_morning(client, after, record)
+        if reached_goal(after, state["day"]):
+            return confirm_goal(client, after, record)
         state = after
     return "budget_exhausted"
 
@@ -414,7 +504,11 @@ def summarize(events):
             last_action = event
             if previous:
                 days[previous["day"]]["actions"][event["action"]] += 1
-                days[previous["day"]]["last_note"] = event["note"]
+                if "notebook" in event:
+                    days[previous["day"]]["last_notebook"] = event["notebook"]
+                    days[previous["day"]]["last_note"] = event["notebook"]["current_plan"]
+                else:
+                    days[previous["day"]]["last_note"] = event["note"]
             continue
         else:
             continue
@@ -494,8 +588,9 @@ def main():
                     "tools": TOOLS, "reasoning_effort": REASONING_EFFORT, "max_output_tokens": MAX_OUTPUT_TOKENS})
             reason = None
             try:
-                decide = partial(request_action, key=key, instructions=INSTRUCTIONS, tools=TOOLS)
-                outcome = run_pilot(client, decide, record, limit=args.max_calls)
+                decide = partial(request_action, key=key, instructions=INSTRUCTIONS, tools=TOOLS, record_connection=record)
+                outcome = run_pilot(client, decide, record, limit=args.max_calls,
+                                    map_archive=trace.with_suffix(".map-images"))
             except INTERRUPTIONS as exc:
                 outcome = "interrupted"
                 if not failure_recorded:

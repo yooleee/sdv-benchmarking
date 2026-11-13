@@ -1,13 +1,22 @@
 diff --git a/StardojoMod/ModEntry.cs b/StardojoMod/ModEntry.cs
-index c4cafc2..6fe5c87 100644
+index c4cafc2..daa54bf 100644
 --- a/StardojoMod/ModEntry.cs
 +++ b/StardojoMod/ModEntry.cs
+@@ -127,7 +127,7 @@ namespace observeSpaceTest
+             helper.ConsoleCommands.Add("energy_1", "choose in a dialogue", energy);
+ 
+ 
+-            Actions.initPixelData();
++            Actions.SetRoutineScreenshots(!args.Contains("--no-routine-screenshots"));
+         }
+ 
+         private void energy(string command, string[] args)
 @@ -253,7 +253,7 @@ namespace observeSpaceTest
  
          private async Task waitForReady(string methodName)
          {
 -            if (methodName == "resume" || methodName == "pause" || methodName == "observe" || methodName == "get_surroundings" || methodName == "load_game_record" || methodName == "observe_v2")
-+            if (methodName == "resume" || methodName == "pause" || methodName == "observe" || methodName == "get_surroundings" || methodName == "load_game_record" || methodName == "observe_v2" || methodName == "get_map_png")
++            if (methodName == "resume" || methodName == "pause" || methodName == "observe" || methodName == "get_surroundings" || methodName == "load_game_record" || methodName == "observe_v2" || methodName == "get_map_png" || methodName == "get_gameplay_png" || methodName == "get_local_gameplay_png")
              {
                  return;
              }
@@ -19,10 +28,18 @@ index c4cafc2..6fe5c87 100644
 \ No newline at end of file
 +}
 diff --git a/StardojoMod/actions/Actions.cs b/StardojoMod/actions/Actions.cs
-index f1d6de6..6f40da3 100644
+index f1d6de6..9420d4a 100644
 --- a/StardojoMod/actions/Actions.cs
 +++ b/StardojoMod/actions/Actions.cs
-@@ -1899,6 +1899,8 @@ namespace ActionSpace.actions
+@@ -81,6 +81,7 @@ namespace ActionSpace.actions
+     public static class Actions
+     {
+         static byte[]? pixelData;
++        internal static bool RoutineScreenshots { get; private set; }
+         static int[] currentViewport = new int[] {Game1.viewport.X, Game1.viewport.Y };
+         static int sampleRate = 100; //percentage
+         static int dayStartTimes = 0;
+@@ -1899,6 +1900,8 @@ namespace ActionSpace.actions
          {
              public string Name { get; set; }
              public int? Quantity { get; set; }
@@ -31,7 +48,15 @@ index f1d6de6..6f40da3 100644
          }
  
          public class CurrentInventoryData
-@@ -2352,7 +2354,8 @@ namespace ActionSpace.actions
+@@ -1952,6 +1955,7 @@ namespace ActionSpace.actions
+             public FarmData Farm { get; set; }
+             // public ProgressionData Progression { get; set; }
+             public CurrentMenuData CurrentMenuData { get; set; }
++            [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+             public byte[]? ScreenShot { get; set; }
+             public List<BuildingInfo> Buildings { get; set; }
+             public List<CropInfo> Crops { get; set; }
+@@ -2352,7 +2356,8 @@ namespace ActionSpace.actions
                  FacingDirection = Game1.player.facingDirection.Value,
                  Inventory = Game1.player.Items.Select(item => new InventoryItem {
                      Name = item?.Name,
@@ -41,7 +66,7 @@ index f1d6de6..6f40da3 100644
                  }).ToList(),
                  CurrentInventory = new CurrentInventoryData
                  {
-@@ -2920,6 +2923,8 @@ namespace ActionSpace.actions
+@@ -2920,6 +2925,8 @@ namespace ActionSpace.actions
          private static CurrentMenuData? GetCurrentMenuData()
          {
              var menu = Game1.activeClickableMenu;
@@ -50,10 +75,22 @@ index f1d6de6..6f40da3 100644
              List<SaleItemInfo> shopMenuData = new List<SaleItemInfo>();
              if (menu is ShopMenu shopMenu)
              {
-@@ -3040,6 +3045,42 @@ namespace ActionSpace.actions
-             pixelData = new byte[Game1.viewport.Width * Game1.viewport.Height * 4];
+@@ -3035,9 +3042,50 @@ namespace ActionSpace.actions
+             }
          }
  
+-        public static void initPixelData()
++        // This buffer belongs only to routine observations. CaptureMapPng draws independently.
++        internal static void SetRoutineScreenshots(bool enabled)
+         {
+-            pixelData = new byte[Game1.viewport.Width * Game1.viewport.Height * 4];
++            RoutineScreenshots = enabled;
++            if (!enabled)
++                pixelData = null;
++            else if (pixelData == null)
++                pixelData = new byte[Game1.viewport.Width * Game1.viewport.Height * 4];
++        }
++
 +        internal static MapPage? CurrentMap => (Game1.activeClickableMenu as GameMenu)?.GetCurrentPage() as MapPage;
 +        // Draw the open page with the game's own map layers and current player marker.
 +        // Reading a swapped back buffer can return the last gameplay frame on macOS.
@@ -88,28 +125,238 @@ index f1d6de6..6f40da3 100644
 +            using var stream = new MemoryStream();
 +            texture.SaveAsPng(stream, width, height);
 +            return Convert.ToBase64String(stream.ToArray());
-+        }
-+
+         }
+ 
          public static void initSampleRate(int rate)
+@@ -3047,6 +3095,7 @@ namespace ActionSpace.actions
+ 
+         public static void updatePixelData(Mod mod)
          {
-             sampleRate = rate;
++            if (!RoutineScreenshots) return;
+             try
+             {
+                 var random = new Random();
 diff --git a/StardojoMod/actions/ActionsAPI.cs b/StardojoMod/actions/ActionsAPI.cs
-index bfc3478..150c32b 100644
+index bfc3478..786aa82 100644
 --- a/StardojoMod/actions/ActionsAPI.cs
 +++ b/StardojoMod/actions/ActionsAPI.cs
-@@ -360,13 +360,11 @@ namespace ActionSpace.actions
+@@ -17,6 +17,56 @@ using StardewValley.Objects;
+ 
+ namespace ActionSpace.actions
+ {
++    // Subscribe only during measured movement blocks. Store samples in memory to
++    // avoid per-frame disk writes. Stopwatch measures wall time between rendered events.
++    internal static class MovementFrames
++    {
++        static bool active, previousMoving;
++        static long previous;
++        static int unfocused;
++        static readonly List<double> unpausedMs = new();
++        static readonly List<double> pathingMs = new();
++
++        internal static bool Start(Mod mod)
++        {
++            if (active) return false;
++            active = true;
++            previous = 0;
++            unfocused = 0;
++            unpausedMs.Clear();
++            pathingMs.Clear();
++            mod.Helper.Events.Display.Rendered += OnRendered;
++            return true;
++        }
++
++        static void OnRendered(object? sender, RenderedEventArgs e)
++        {
++            if (!Game1.game1.IsActive) unfocused++;
++            if (Game1.paused || !Context.IsWorldReady || Game1.activeClickableMenu != null)
++            {
++                previous = 0;
++                return;
++            }
++            long now = System.Diagnostics.Stopwatch.GetTimestamp();
++            bool moving = Game1.player.controller != null;
++            if (previous != 0)
++            {
++                double ms = (now - previous) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
++                unpausedMs.Add(ms);
++                if (previousMoving && moving) pathingMs.Add(ms);
++            }
++            previous = now;
++            previousMoving = moving;
++        }
++
++        internal static string Stop(Mod mod)
++        {
++            mod.Helper.Events.Display.Rendered -= OnRendered;
++            active = false;
++            return JsonConvert.SerializeObject(new { unpausedMs, pathingMs, unfocused });
++        }
++    }
++
+ 	public static class ActionsAPI
+ 	{
+         private static void LogToFile(string message, Mod mod)
+@@ -360,13 +410,160 @@ namespace ActionSpace.actions
  
          public static void open_map(Mod mod)
          {
 -            Game1.activeClickableMenu = new GameMenu();
 -            if (Game1.activeClickableMenu is GameMenu newMenu)
--            {
--                newMenu.currentTab = 3;
--            }
 +            Game1.activeClickableMenu = new GameMenu(GameMenu.mapTab);
++        }
++
++        // Evaluator-only snapshot. Mobile characters are excluded from the static
++        // walking graph; the scripted client checks live occupancy on each move.
++        public static string town_navigation(Mod mod)
++        {
++            var maps = new System.Collections.Generic.Dictionary<string, object>();
++            var mask = CollisionMask.All & ~(CollisionMask.Characters | CollisionMask.Farmers);
++            foreach (string name in new[] { "Farm", "BusStop", "FarmCave" })
++            {
++                var location = Game1.getLocationFromName(name);
++                var back = location.Map.GetLayer("Back");
++                var rows = new string[back.LayerHeight];
++                for (int y = 0; y < back.LayerHeight; y++)
++                {
++                    var row = new char[back.LayerWidth];
++                    for (int x = 0; x < row.Length; x++)
++                        row[x] = back.Tiles[x, y] != null &&
++                            !location.IsTileBlockedBy(new Vector2(x, y), mask, mask) ? '.' : '#';
++                    rows[y] = new string(row);
++                }
++                var warps = new System.Collections.Generic.List<object>();
++                foreach (Warp warp in location.warps)
++                {
++                    int x = warp.TargetX, y = warp.TargetY;
++                    // Match Game1.warpFarmer's landing adjustments for this corridor.
++                    if (warp.TargetName == "BusStop") x = Math.Max(10, x);
++                    if (warp.TargetName == "Farm")
++                    {
++                        var farm = Game1.getFarm();
++                        if (name == "BusStop" && x == 79 && y == 17 &&
++                            farm.TryGetMapPropertyAs("BusStopEntry", out Point bus, required: false))
++                            (x, y) = (bus.X, bus.Y);
++                        if (name == "FarmCave" && x == 34 && y == 6)
++                        {
++                            if (farm.TryGetMapPropertyAs("FarmCaveEntry", out Point cave, required: false))
++                                (x, y) = (cave.X, cave.Y);
++                            else if (Game1.whichFarm == 6) (x, y) = (34, 16);
++                            else if (Game1.whichFarm == 5) (x, y) = (30, 36);
++                        }
++                    }
++                    warps.Add(new { at = new[] { warp.X, warp.Y }, to = new object[] { warp.TargetName, x, y } });
++                }
++                maps[name] = new { rows, warps };
++            }
++            return JsonConvert.SerializeObject(new { maps, save = Game1.uniqueIDForThisGame.ToString(),
++                year = Game1.year, season = Game1.currentSeason, day = Game1.dayOfMonth,
++                time = Game1.timeOfDay, farmType = Game1.whichFarm });
++        }
++
++        // Read a fresh game render while the decision clock is paused. Capturing on
++        // Rendered avoids an undefined/stale back buffer after the platform swaps frames.
++        public static Task<string> get_gameplay_png(Mod mod)
++        {
++            var result = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
++            void Capture(object? sender, RenderedEventArgs e)
++            {
++                mod.Helper.Events.Display.Rendered -= Capture;
++                try
++                {
++                    var device = Game1.graphics.GraphicsDevice;
++                    var targets = device.GetRenderTargets();
++                    using var png = new MemoryStream();
++                    if (targets.Length > 0 && targets[0].RenderTarget is Microsoft.Xna.Framework.Graphics.Texture2D target)
++                        target.SaveAsPng(png, target.Width, target.Height);
++                    else
++                    {
++                        var pp = device.PresentationParameters;
++                        int w = pp.BackBufferWidth, h = pp.BackBufferHeight;
++                        var pixels = new Color[w * h];
++                        device.GetBackBufferData(pixels);
++                        using var texture = new Microsoft.Xna.Framework.Graphics.Texture2D(device, w, h);
++                        texture.SetData(pixels);
++                        texture.SaveAsPng(png, w, h);
++                    }
++                    result.SetResult(Convert.ToBase64String(png.ToArray()));
++                }
++                catch (Exception exc)
++                {
++                    mod.Monitor.Log($"Gameplay capture failed: {exc.GetType().Name}", LogLevel.Error);
++                    result.SetResult("capture_failed");
++                }
++            }
++            mod.Helper.Events.Display.Rendered += Capture;
++            return result.Task;
++        }
++
++        // One local render for the exploration condition. Pixel coordinates are world
++        // coordinates minus the camera origin only at 1:1 zoom in single-screen play.
++        public static Task<string> get_local_gameplay_png(Mod mod)
++        {
++            var result = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
++            void Capture(object? sender, RenderedEventArgs e)
+             {
+-                newMenu.currentTab = 3;
++                mod.Helper.Events.Display.Rendered -= Capture;
++                try
++                {
++                    if (Game1.activeClickableMenu != null || Game1.eventUp || Game1.currentMinigame != null ||
++                        Game1.options.zoomLevel != 1f || Context.IsSplitScreen)
++                        throw new InvalidOperationException("Local world rendering unavailable.");
++                    var device = Game1.graphics.GraphicsDevice;
++                    var pp = device.PresentationParameters;
++                    var vp = Game1.viewport;
++                    if (vp.Width != pp.BackBufferWidth || vp.Height != pp.BackBufferHeight)
++                        throw new InvalidOperationException("Unverified viewport scale.");
++                    var tile = Game1.player.TilePoint;
++                    var requested = new Microsoft.Xna.Framework.Rectangle(
++                        (tile.X - 3) * 64 - vp.X, (tile.Y - 3) * 64 - vp.Y, 448, 448);
++                    var rect = Microsoft.Xna.Framework.Rectangle.Intersect(requested,
++                        new Microsoft.Xna.Framework.Rectangle(0, 0, vp.Width, vp.Height));
++                    if (rect.IsEmpty) throw new InvalidOperationException("Farmer outside viewport.");
++                    var pixels = new Color[rect.Width * rect.Height];
++                    var targets = device.GetRenderTargets();
++                    if (targets.Length == 0)
++                        device.GetBackBufferData(rect, pixels, 0, pixels.Length);
++                    else if (targets[0].RenderTarget is Microsoft.Xna.Framework.Graphics.Texture2D target &&
++                             target.Width == vp.Width && target.Height == vp.Height)
++                        target.GetData(0, rect, pixels, 0, pixels.Length);
++                    else throw new InvalidOperationException("Unexpected render target.");
++                    using var texture = new Microsoft.Xna.Framework.Graphics.Texture2D(device, rect.Width, rect.Height);
++                    texture.SetData(pixels);
++                    using var png = new MemoryStream();
++                    texture.SaveAsPng(png, rect.Width, rect.Height);
++                    result.SetResult(JsonConvert.SerializeObject(new {
++                        location = Game1.currentLocation.Name, x = tile.X, y = tile.Y,
++                        viewport = new[] {vp.X, vp.Y, vp.Width, vp.Height},
++                        rect = new[] {rect.X, rect.Y, rect.Width, rect.Height},
++                        png = Convert.ToBase64String(png.ToArray())
++                    }));
++                }
++                catch (Exception exc)
++                {
++                    mod.Monitor.Log($"Local capture failed: {exc.Message}", LogLevel.Error);
++                    result.SetResult("local_capture_failed");
++                }
+             }
++            mod.Helper.Events.Display.Rendered += Capture;
++            return result.Task;
++        }
++
++        public static string get_map_png(Mod mod) => Actions.CaptureMapPng();
++
++        // Test client control. Return the previous mode so a comparison can restore it.
++        public static bool set_routine_screenshots(string enabled, Mod mod)
++        {
++            bool previous = Actions.RoutineScreenshots;
++            Actions.SetRoutineScreenshots(bool.Parse(enabled));
++            return previous;
          }
  
-+        public static string get_map_png(Mod mod) => Actions.CaptureMapPng();
++        public static bool start_frame_probe(Mod mod) => MovementFrames.Start(mod);
++        public static string stop_frame_probe(Mod mod) => MovementFrames.Stop(mod);
 +
          public static async Task<bool> navigate(string name, Mod mod)
          {

@@ -107,7 +107,7 @@ class BaselineTests(unittest.TestCase):
             with self.assertRaisesRegex(TrialError, "empty or missing"):
                 baseline.read_key(path)
 
-    @patch("baseline.HTTPSConnection")
+    @patch("baseline.TimedHTTPSConnection")
     def test_timeout_identifies_each_https_stage_without_request_content(self, connect):
         for method, stage in (("connect", "connect"), ("request", "send"),
                               ("getresponse", "response_headers"), ("read", "response_body")):
@@ -124,7 +124,7 @@ class BaselineTests(unittest.TestCase):
                 self.assertNotIn("private", json.dumps(details))
                 conn.close.assert_called_once()
 
-    @patch("baseline.HTTPSConnection")
+    @patch("baseline.TimedHTTPSConnection")
     def test_one_https_request_with_only_auth_header_containing_key(self, connect):
         conn = connect.return_value
         result = conn.getresponse.return_value

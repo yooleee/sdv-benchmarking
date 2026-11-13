@@ -4,8 +4,11 @@ import argparse
 import base64
 from datetime import datetime, timezone
 from functools import partial
-from http.client import HTTPSConnection, HTTPException
+from http.client import HTTPException
 import json
+import errno
+import socket
+import ssl
 from pathlib import Path
 import sys
 import time
@@ -13,6 +16,7 @@ from uuid import uuid4
 
 from dotenv import dotenv_values
 
+from provider_connection import TimedHTTPSConnection
 from parsnip import GameClient, PARSNIP_SEED_ID, TrialError, annotate_io_error, observe, starting_target, target_state
 
 PROJECT = Path(__file__).resolve().parent
@@ -60,39 +64,69 @@ def read_key(path):
     return key.strip()
 
 
-def model_input(input_state, map_png=None):
-    """Format one observation for Responses, attaching full-detail pixels on a map turn.
+def model_input(input_state, map_png=None, gameplay_png=None):
+    """Build the provider input from structured state and optional current-view PNGs.
 
-    input_state is the usual structured observation; map_png contains the rendered
-    game frame if requested. Return text or a multimodal user message so pixels
-    are interpreted as an image rather than serialized into the prompt text.
+    The dedicated map remains available to both arms. Separate image parts keep
+    the open map and the local render distinguishable if both are requested.
     """
     text = json.dumps(input_state)
-    if map_png is None:
+    if map_png is None and gameplay_png is None:
         return text
-    url = "data:image/png;base64," + base64.b64encode(map_png).decode("ascii")
-    return [{"role": "user", "content": [{"type": "input_text", "text": text},
-            {"type": "input_image", "detail": "high", "image_url": url}]}]
+    content = [{"type": "input_text", "text": text}]
+    for png in (map_png, gameplay_png):
+        if png is not None:
+            url = "data:image/png;base64," + base64.b64encode(png).decode("ascii")
+            content.append({"type": "input_image", "detail": "high", "image_url": url})
+    return [{"role": "user", "content": content}]
 
 
-def request_action(input_state, *, key, instructions=INSTRUCTIONS, tools=TOOLS, map_png=None):
-    """Request one decision and return the decoded Responses API reply.
+def transient_setup_error(exc):
+    """Identify transient OS failures during connection setup, before any POST."""
+    return (isinstance(exc, (TimeoutError, ConnectionError, ssl.SSLEOFError))
+            or exc.errno in (socket.EAI_AGAIN, errno.ENETUNREACH, errno.EHOSTUNREACH, errno.ENETDOWN))
 
-    input_state contains the projected farm, call budget and action history. key is
-    used only in the HTTPS Authorization header. A single POST without retries keeps
-    a lost response from silently consuming an extra call.
+
+def request_action(input_state, *, key, instructions=INSTRUCTIONS, tools=TOOLS, map_png=None,
+                   gameplay_png=None, record_connection=None):
+    """Send one POST for this observation, allowing one fresh pre-send connection.
+
+    The optional trace sink records both setup attempts when a transient failure
+    occurs. The same serialized body is held throughout. HTTP and game actions
+    are never replayed after a send could have occurred.
     """
-    payload = {"model": MODEL, "instructions": instructions, "input": model_input(input_state, map_png),
+    payload = {"model": MODEL, "instructions": instructions, "input": model_input(input_state, map_png, gameplay_png),
                "tools": tools, "tool_choice": "required", "parallel_tool_calls": False,
                "reasoning": {"effort": REASONING_EFFORT}, "max_output_tokens": MAX_OUTPUT_TOKENS,
                "store": False}
     timeout = 45
     body = json.dumps(payload).encode()
-    conn = HTTPSConnection("api.openai.com", timeout=timeout)
+    timings = {}
+    conn = TimedHTTPSConnection("api.openai.com", timeout=timeout, timings=timings)
     started = time.monotonic()
     stage = "connect"
     try:
-        conn.connect()
+        try:
+            conn.connect()
+        except OSError as first:
+            failed_stage = getattr(first, "connection_stage", None)
+            if failed_stage not in ("dns", "tcp", "tls") or not transient_setup_error(first):
+                raise
+            def log_attempt(attempt, outcome, **details):
+                if record_connection is not None:
+                    record_connection({"event": "connection_attempt", "turn": input_state.get("turn"),
+                                       "attempt": attempt, "outcome": outcome, **details})
+            log_attempt(1, "failed", stage=failed_stage, connection_ms=dict(timings), errno=first.errno)
+            conn.close()
+            timings = {}
+            conn = TimedHTTPSConnection("api.openai.com", timeout=timeout, timings=timings)
+            try:
+                conn.connect()
+            except OSError as last:
+                log_attempt(2, "failed", stage=getattr(last, "connection_stage", "connect"),
+                            connection_ms=dict(timings), errno=last.errno)
+                raise
+            log_attempt(2, "connected", connection_ms=dict(timings))
         stage = "send"
         conn.request("POST", "/v1/responses", body,
                      {"Authorization": "Bearer " + key, "Content-Type": "application/json"})
@@ -102,9 +136,15 @@ def request_action(input_state, *, key, instructions=INSTRUCTIONS, tools=TOOLS, 
             # Provider error bodies may echo request data. Keep only the HTTP status.
             raise TrialError(f"OpenAI returned HTTP {response.status}.")
         stage = "response_body"
-        return json.loads(response.read())
+        reply = json.loads(response.read())
+        if timings:
+            reply["connection_ms"] = timings
+        return reply
     except (OSError, HTTPException) as exc:
-        annotate_io_error(exc, "OpenAI", "responses.create", stage, started, timeout)
+        stage = getattr(exc, "connection_stage", stage)
+        annotate_io_error(exc, "OpenAI", "responses.create", stage, started,
+                          None if stage == "dns" else timeout, connection_ms=timings,
+                          errno=getattr(exc, "errno", None))
         raise
     finally:
         conn.close()
@@ -183,6 +223,7 @@ def run_episode(client, decide, record):
         record({"event": "request", "turn": turn, "input": inputs})
         response = decide(inputs)
         record({"event": "response", "turn": turn, "model": response.get("model"),
+                "connection_ms": response.get("connection_ms"),
                 "usage": response.get("usage"), "status": response.get("status")})
         if response.get("status") != "completed":
             raise TrialError("The provider did not return a completed response.")
@@ -248,10 +289,12 @@ def main():
                     "instructions": INSTRUCTIONS, "tools": TOOLS, "reasoning_effort": REASONING_EFFORT,
                     "max_output_tokens": MAX_OUTPUT_TOKENS})
             try:
-                outcome = run_episode(GameClient(args.port), partial(request_action, key=key), record)
+                outcome = run_episode(GameClient(args.port), partial(request_action, key=key, record_connection=record), record)
             except (OSError, HTTPException, ValueError, KeyError, TypeError, AttributeError,
                     TrialError, KeyboardInterrupt) as exc:
                 reason = str(exc) if isinstance(exc, TrialError) else type(exc).__name__
+                if details := getattr(exc, "transport_details", None):
+                    record({"event": "interruption", "error": type(exc).__name__, **details})
                 record({"event": "end", "outcome": "inconclusive", "reason": reason})
                 print(f"Inconclusive: {reason}", file=sys.stderr)
                 return 2

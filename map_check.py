@@ -10,13 +10,13 @@ from pathlib import Path
 
 from baseline import PROJECT, model_input
 from parsnip import TrialError
-from pilot import PilotClient, dispatch, observe, validate
+from pilot import empty_notebook, PilotClient, dispatch, observe, validate
 
 
 def scripted_action(client, state, name, **args):
     """Dispatch a prescribed decision through the pilot's validator and game controls."""
     proposal = {"output": [{"type": "function_call", "name": name,
-                            "arguments": json.dumps({**args, "note": None})}]}
+                            "arguments": json.dumps({**args, "current_plan": None, "finding_update": None})}]}
     action, arguments, _ = validate(proposal, state)
     return dispatch(client, action, arguments, state, time.sleep)
 
@@ -37,7 +37,7 @@ def check_map(client, step, output):
             world = observe(client)
             if world["menu"]["type"] != "Map":
                 raise TrialError("The map was no longer open on the observation turn.")
-            inputs = {"turn": 2, "call_limit": 3, "world": world, "note": "",
+            inputs = {"turn": 2, "call_limit": 3, "world": world, "notebook": empty_notebook(),
                       "recent_actions": [{"turn": 1, "action": "open_map", "args": {},
                                           "effects": {"menu": mapped["menu"]}}]}
             message = model_input(inputs, client.map_png())
