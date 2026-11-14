@@ -28,7 +28,7 @@ index c4cafc2..daa54bf 100644
 \ No newline at end of file
 +}
 diff --git a/StardojoMod/actions/Actions.cs b/StardojoMod/actions/Actions.cs
-index f1d6de6..9420d4a 100644
+index f1d6de6..d42d82a 100644
 --- a/StardojoMod/actions/Actions.cs
 +++ b/StardojoMod/actions/Actions.cs
 @@ -81,6 +81,7 @@ namespace ActionSpace.actions
@@ -66,7 +66,38 @@ index f1d6de6..9420d4a 100644
                  }).ToList(),
                  CurrentInventory = new CurrentInventoryData
                  {
-@@ -2920,6 +2925,8 @@ namespace ActionSpace.actions
+@@ -2690,4 +2695,22 @@ namespace ActionSpace.actions
+             public string? exit_info { get; set; }
+             public string? npc_info { get; set; }
+             public bool? placeable { get; set; }
++            public bool static_passable { get; set; }
++        }
++
++        /// <summary>Test an in-map tile against static obstacles, ignoring mobile occupants.</summary>
++        internal static bool StaticPassable(GameLocation location, int x, int y)
++        {
++            var back = location.Map.GetLayer("Back");
++            if (back == null || x < 0 || y < 0 || x >= back.LayerWidth || y >= back.LayerHeight)
++                return false;
++            var mask = CollisionMask.All & ~(CollisionMask.Characters | CollisionMask.Farmers | CollisionMask.Furniture);
++            if (back.Tiles[x, y] == null || location.IsTileBlockedBy(new Vector2(x, y), mask, mask))
++                return false;
++
++            // The occupancy check treats a whole bed as solid. Farmer pathfinding uses
++            // each item's collision shape, which leaves the bed's middle row open.
++            int size = Game1.tileSize;
++            var bounds = new Microsoft.Xna.Framework.Rectangle(x * size + 1, y * size + 1, size - 2, size - 2);
++            return !location.furniture.Any(item => item.furniture_type.Value != Furniture.rug && item.IntersectsForCollision(bounds));
+         }
+@@ -2815,6 +2838,7 @@ namespace ActionSpace.actions
+             var tile_info = new TileInfo
+             {
+                 position = position,
++                static_passable = StaticPassable(Game1.currentLocation, xI, yI),
+                 object_at_tile = object_info,
+                 terrain_at_tile = terrain_info,
+                 building_info = builing_info,
+@@ -2920,6 +2944,8 @@ namespace ActionSpace.actions
          private static CurrentMenuData? GetCurrentMenuData()
          {
              var menu = Game1.activeClickableMenu;
@@ -75,15 +106,14 @@ index f1d6de6..9420d4a 100644
              List<SaleItemInfo> shopMenuData = new List<SaleItemInfo>();
              if (menu is ShopMenu shopMenu)
              {
-@@ -3035,9 +3042,50 @@ namespace ActionSpace.actions
+@@ -3035,9 +3061,50 @@ namespace ActionSpace.actions
              }
          }
  
 -        public static void initPixelData()
 +        // This buffer belongs only to routine observations. CaptureMapPng draws independently.
 +        internal static void SetRoutineScreenshots(bool enabled)
-         {
--            pixelData = new byte[Game1.viewport.Width * Game1.viewport.Height * 4];
++        {
 +            RoutineScreenshots = enabled;
 +            if (!enabled)
 +                pixelData = null;
@@ -95,7 +125,8 @@ index f1d6de6..9420d4a 100644
 +        // Draw the open page with the game's own map layers and current player marker.
 +        // Reading a swapped back buffer can return the last gameplay frame on macOS.
 +        internal static string CaptureMapPng()
-+        {
+         {
+-            pixelData = new byte[Game1.viewport.Width * Game1.viewport.Height * 4];
 +            var map = CurrentMap;
 +            if (map == null) return "map_closed";
 +            var device = Game1.graphics.GraphicsDevice;
@@ -128,7 +159,7 @@ index f1d6de6..9420d4a 100644
          }
  
          public static void initSampleRate(int rate)
-@@ -3047,6 +3095,7 @@ namespace ActionSpace.actions
+@@ -3047,6 +3114,7 @@ namespace ActionSpace.actions
  
          public static void updatePixelData(Mod mod)
          {
@@ -137,7 +168,7 @@ index f1d6de6..9420d4a 100644
              {
                  var random = new Random();
 diff --git a/StardojoMod/actions/ActionsAPI.cs b/StardojoMod/actions/ActionsAPI.cs
-index bfc3478..786aa82 100644
+index bfc3478..5cd6b8b 100644
 --- a/StardojoMod/actions/ActionsAPI.cs
 +++ b/StardojoMod/actions/ActionsAPI.cs
 @@ -17,6 +17,56 @@ using StardewValley.Objects;
@@ -361,3 +392,11 @@ index bfc3478..786aa82 100644
          public static async Task<bool> navigate(string name, Mod mod)
          {
              foreach (Warp warp in Game1.currentLocation.warps.ToList())
+@@ -522,6 +719,7 @@ namespace ActionSpace.actions
+             var tile_info = new
+             {
+                 position = position,
++                static_passable = StaticPassable(Game1.currentLocation, xI, yI),
+                 object_at_tile = object_info,
+                 terrain_at_tile = terrain_info,
+                 building_info = builing_info,

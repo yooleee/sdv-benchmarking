@@ -2,9 +2,12 @@
 
 from contextlib import redirect_stderr, redirect_stdout
 import base64
+import errno
 from functools import partial
-from io import StringIO
+from io import BytesIO, StringIO
 import json
+import socket
+import ssl
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -84,12 +87,93 @@ class PilotTests(unittest.TestCase):
         ]
         run_pilot(game, Mock(side_effect=decisions), events.append, limit=5, delay=lambda _: None)
         requests = [e["input"]["notebook"] for e in events if e["event"] == "request"]
-        self.assertEqual(requests[0], pilot.empty_notebook())
-        self.assertEqual(requests[2], requests[3])
+        self.assertEqual(requests[0], {**pilot.empty_notebook(), "recent_actions": []})
+        self.assertEqual(requests[2]["findings"], requests[3]["findings"])
+        self.assertEqual(requests[2]["current_plan"], requests[3]["current_plan"])
+        self.assertIn("rejected", requests[3]["recent_actions"][-1])
         self.assertEqual(requests[4]["findings"], requests[2]["findings"])
         last = [e["notebook"] for e in events if e["event"] == "dispatch"][-1]
         self.assertEqual(last, {"current_plan": "Revise plan.", "findings": [
             None, {"text": "Second observation.", "written_turn": 2}, None, None]})
+
+    def test_cli_traces_each_handshake_before_retry_or_post(self):
+        # Only DNS, TCP, TLS and the game are simulated. Run the real CLI,
+        # HTTP serializer, retry loop and flushed JSONL sink for all three cases.
+        endpoints = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("192.0.2.1", 443)),
+                     (socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("2001:db8::1", 443, 0, 0))]
+        for failures in (0, 1, 2):
+            with self.subTest(failures=failures), TemporaryDirectory() as tmp:
+                game = Game()
+                project = Path(tmp)
+                streams = []
+
+                def attempts_on_disk():
+                    trace = next((project / "runs").glob("*.jsonl"))
+                    return [r for r in map(json.loads, trace.read_text().splitlines())
+                            if r["event"] == "connection_attempt"]
+
+                def resolve(*args):
+                    if streams:
+                        self.assertEqual(attempts_on_disk()[0]["outcome"], "failed")
+                    return endpoints if not streams else list(reversed(endpoints))
+
+                def wrap(context, raw, *, server_hostname, do_handshake_on_connect):
+                    self.assertEqual(server_hostname, "api.openai.com")
+                    self.assertTrue(context.check_hostname)
+                    self.assertFalse(do_handshake_on_connect)
+                    tls = Mock()
+                    streams.append(tls)
+                    def handshake():
+                        # CPython's callback receives decrypted message bytes. Only
+                        # the message type and direction may enter the JSONL file.
+                        if hasattr(context, "_msg_callback"):
+                            msg = ssl._TLSMessageType
+                            context._msg_callback(tls, "write", 0, 22, msg.CLIENT_HELLO, b"private-marker")
+                        if len(streams) <= failures:
+                            raise TimeoutError(errno.ETIMEDOUT, "private-marker")
+                        if hasattr(context, "_msg_callback"):
+                            context._msg_callback(tls, "read", 0, 22, msg.FINISHED, b"private-marker")
+                    tls.do_handshake.side_effect = handshake
+                    tls.getsockopt.side_effect = OSError(errno.ENOTCONN, "private-marker")
+                    body = json.dumps(response("interact", direction="right", current_plan=None)).encode()
+                    tls.makefile.return_value = BytesIO(
+                        f"HTTP/1.1 200 OK\r\nContent-Length: {len(body)}\r\n\r\n".encode() + body)
+                    return tls
+
+                with (patch.object(pilot, "PROJECT", project), patch.object(pilot, "PilotClient", return_value=game),
+                      patch.object(pilot, "read_key", return_value="private-marker"),
+                      patch("socket.getaddrinfo", side_effect=resolve), patch("socket.socket") as tcp,
+                      patch.object(ssl.SSLContext, "wrap_socket", autospec=True, side_effect=wrap),
+                      patch("sys.argv", ["pilot.py", "--max-calls", "1"]),
+                      redirect_stdout(StringIO()), redirect_stderr(StringIO())):
+                    tcp.return_value.gettimeout.return_value = 45.0
+                    self.assertEqual(pilot.main(), 2 if failures == 2 else 1)
+                rows = attempts_on_disk()
+                self.assertEqual([r["attempt"] for r in rows], list(range(1, len(streams) + 1)))
+                self.assertEqual(len(rows), 1 if failures == 0 else 2)
+                for i, r in enumerate(rows):
+                    self.assertEqual(r["turn"], 1)
+                    self.assertEqual(r["outcome"], "failed" if i < failures else "connected")
+                    peer = {"family": endpoints[i][0].name, "address": endpoints[i][4][0]}
+                    self.assertEqual(r["peer"], peer)
+                    self.assertIn("tls", r["connection_ms"])
+                    if failures:
+                        self.assertEqual(r["resolved"][0], peer)
+                        self.assertEqual(r["timeout_s"], 45)
+                        if hasattr(ssl.SSLContext, "_msg_callback"):
+                            messages = r["tls_messages"]
+                            self.assertEqual(messages[0]["message"], "CLIENT_HELLO")
+                            self.assertEqual(messages[-1]["message"], "CLIENT_HELLO" if i < failures else "FINISHED")
+                            self.assertGreaterEqual(messages[0]["elapsed_ms"], 0)
+                        self.assertIn(r["tcp_counters"]["status"], ("unavailable", "unsupported"))
+                    else:
+                        self.assertNotIn("tls_messages", r)
+                        self.assertNotIn("tcp_counters", r)
+                posts = [call for stream in streams for call in stream.sendall.call_args_list
+                         if call.args[0].startswith(b"POST ")]
+                self.assertEqual(len(posts), int(failures < 2))
+                self.assertEqual(len(game.actions), int(failures < 2))
+                self.assertNotIn("private-marker", next((project / "runs").glob("*.jsonl")).read_text())
 
     def test_interruptions_in_flushed_cli_traces(self):
         # The model and the one failing game command exercise their real transports
@@ -316,6 +400,17 @@ class PilotTests(unittest.TestCase):
         after = json.loads(json.dumps(before))
         after["tiles"][0]["terrain"] = "HoeDirt"
         self.assertEqual(pilot.changes(before, after)["changed_tiles"], after["tiles"])
+
+    def test_local_collision_preserves_blocked_open_and_unmeasured_tiles(self):
+        raw = json.loads(Game().observe())
+        raw["SurroundingsData"] = [
+            {"position": [5, 5], "building_info": "Farmhouse", "static_passable": True},
+            {"position": [5, 6], "static_passable": False},
+            {"position": [5, 7]}, {"position": [15, 5], "static_passable": True}]
+        tiles = pilot.view(raw)["tiles"]
+        self.assertEqual(tiles, [
+            {"position": [5, 5], "building": "Farmhouse", "static_passable": True},
+            {"position": [5, 6], "static_passable": False}, {"position": [5, 7]}])
 
     def test_nearby_exit_without_terrain_is_visible_and_selectable_on_different_maps(self):
         # Warps can lie beyond either edge of the map's terrain grid.

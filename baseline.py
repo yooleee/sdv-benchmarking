@@ -87,46 +87,65 @@ def transient_setup_error(exc):
             or exc.errno in (socket.EAI_AGAIN, errno.ENETUNREACH, errno.EHOSTUNREACH, errno.ENETDOWN))
 
 
+def action_payload(input_state, *, instructions=INSTRUCTIONS, tools=TOOLS, map_png=None,
+                   gameplay_png=None, reasoning_effort=REASONING_EFFORT, max_output_tokens=MAX_OUTPUT_TOKENS):
+    """Build the Responses body for a decision, shared by previews and actual requests.
+
+    The state and optional images form the observation. Effort and token cap are explicit
+    so paired experiments can verify their exact treatment before contacting a provider.
+    """
+    return {"model": MODEL, "instructions": instructions, "input": model_input(input_state, map_png, gameplay_png),
+            "tools": tools, "tool_choice": "required", "parallel_tool_calls": False,
+            "reasoning": {"effort": reasoning_effort}, "max_output_tokens": max_output_tokens,
+            "store": False}
+
+
 def request_action(input_state, *, key, instructions=INSTRUCTIONS, tools=TOOLS, map_png=None,
-                   gameplay_png=None, record_connection=None):
-    """Send one POST for this observation, allowing one fresh pre-send connection.
+                   gameplay_png=None, record_connection=None, trace_handshakes=False,
+                   reasoning_effort=REASONING_EFFORT, max_output_tokens=MAX_OUTPUT_TOKENS):
+    """Send one POST for this observation, allowing one fresh pre-send retry.
 
     The optional trace sink records both setup attempts when a transient failure
-    occurs. The same serialized body is held throughout. HTTP and game actions
-    are never replayed after a send could have occurred.
+    occurs. With trace_handshakes, it also receives ordinary setup successes
+    and handshake evidence for failures and retries. The serialized body is held
+    throughout. HTTP and game actions are never replayed after a possible send.
     """
-    payload = {"model": MODEL, "instructions": instructions, "input": model_input(input_state, map_png, gameplay_png),
-               "tools": tools, "tool_choice": "required", "parallel_tool_calls": False,
-               "reasoning": {"effort": REASONING_EFFORT}, "max_output_tokens": MAX_OUTPUT_TOKENS,
-               "store": False}
+    payload = action_payload(input_state, instructions=instructions, tools=tools, map_png=map_png,
+                             gameplay_png=gameplay_png, reasoning_effort=reasoning_effort,
+                             max_output_tokens=max_output_tokens)
     timeout = 45
     body = json.dumps(payload).encode()
-    timings = {}
-    conn = TimedHTTPSConnection("api.openai.com", timeout=timeout, timings=timings)
     started = time.monotonic()
     stage = "connect"
+    conn = None
     try:
-        try:
-            conn.connect()
-        except OSError as first:
-            failed_stage = getattr(first, "connection_stage", None)
-            if failed_stage not in ("dns", "tcp", "tls") or not transient_setup_error(first):
-                raise
-            def log_attempt(attempt, outcome, **details):
-                if record_connection is not None:
-                    record_connection({"event": "connection_attempt", "turn": input_state.get("turn"),
-                                       "attempt": attempt, "outcome": outcome, **details})
-            log_attempt(1, "failed", stage=failed_stage, connection_ms=dict(timings), errno=first.errno)
-            conn.close()
+        for attempt in (1, 2):
             timings = {}
-            conn = TimedHTTPSConnection("api.openai.com", timeout=timeout, timings=timings)
+            handshake = {} if trace_handshakes else None
+            conn = TimedHTTPSConnection("api.openai.com", timeout=timeout, timings=timings,
+                                        handshake_trace=handshake, is_retry=attempt == 2)
+            event = {"event": "connection_attempt", "turn": input_state.get("turn"),
+                     "attempt": attempt, "connection_ms": timings}
             try:
                 conn.connect()
-            except OSError as last:
-                log_attempt(2, "failed", stage=getattr(last, "connection_stage", "connect"),
-                            connection_ms=dict(timings), errno=last.errno)
-                raise
-            log_attempt(2, "connected", connection_ms=dict(timings))
+            except OSError as exc:
+                failed_stage = getattr(exc, "connection_stage", None)
+                retry = (attempt == 1 and failed_stage in ("dns", "tcp", "tls")
+                         and transient_setup_error(exc))
+                if record_connection is not None and (trace_handshakes or retry or attempt == 2):
+                    record_connection({**event, "outcome": "failed", "stage": failed_stage or "connect",
+                                       "errno": exc.errno, **(handshake or {})})
+                if not retry:
+                    raise
+                conn.close()
+                conn = None
+            else:
+                if record_connection is not None and (trace_handshakes or attempt == 2):
+                    details = handshake or {}
+                    if attempt == 1:
+                        details = {"peer": details.get("peer")}
+                    record_connection({**event, "outcome": "connected", **details})
+                break
         stage = "send"
         conn.request("POST", "/v1/responses", body,
                      {"Authorization": "Bearer " + key, "Content-Type": "application/json"})
@@ -147,7 +166,8 @@ def request_action(input_state, *, key, instructions=INSTRUCTIONS, tools=TOOLS, 
                           errno=getattr(exc, "errno", None))
         raise
     finally:
-        conn.close()
+        if conn is not None:
+            conn.close()
 
 
 def farm_view(state, target):

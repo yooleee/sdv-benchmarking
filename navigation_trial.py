@@ -6,6 +6,7 @@ sends the current rendered game window every decision. Route scores stay local.
 
 import argparse
 import base64
+from dataclasses import asdict
 from datetime import datetime, timezone
 from functools import partial
 import json
@@ -13,28 +14,19 @@ from pathlib import Path
 import time
 
 from baseline import DEFAULT_ENV, MODEL, model_input, read_key, request_action
-from exploration_map import ExplorationMap, LEGEND
+from memory_features import MemoryFeatures, add_memory_flags, resolve_memory
 from navigation_score import TownRoute, capture_snapshot, node
 from overnight import OvernightClient, point
 from parsnip import TrialError
-from pilot import (INTERRUPTIONS, MECHANICS_GUIDE, NOTEBOOK_INSTRUCTIONS, TOOLS, PilotClient, failure_event, observe,
+from pilot import (INTERRUPTIONS, PilotClient, model_instructions, model_tools, failure_event, observe,
                    paused_turn, run_agent, settle)
 
 LIMIT = 300
-PROMPT = ("You are playing Stardew Valley. Your goal is to reach Pelican Town. "
+NAVIGATION_GOAL = ("You are playing Stardew Valley. Your goal is to reach Pelican Town. "
           "Choose one game action per turn. Coordinates are absolute tiles unless marked "
-          "as offsets: x increases right, y down. The clock pauses while you think. "
-          f"{NOTEBOOK_INSTRUCTIONS}"
-          f"\n\n{MECHANICS_GUIDE}")
-
-
-GRID_PROMPT = (PROMPT + "\n\nYour exploration_grid is a record of what you have already seen in "
-               "the current area during this trial. Use it to recall places you have explored. "
-               "Terrain and routes beyond the tiles you have observed remain unknown to the grid. "
-               "Rows start at origin [x,y] and run east; successive rows "
-               "run south. Unknown cells are ?. Visited lists confirmed farmer positions. "
-               "Opening the regional map does not add tiles to the grid. Grid symbols: "
-               + json.dumps(LEGEND))
+          "as offsets: x increases right, y down. The clock pauses while you think.")
+PROMPT = model_instructions(NAVIGATION_GOAL, MemoryFeatures())
+GRID_PROMPT = model_instructions(NAVIGATION_GOAL, MemoryFeatures(exploration_grid=True))
 
 
 def prepare(client, save):
@@ -129,7 +121,7 @@ def summarize_trial(path, route):
                 moves=moves, unchanged_moves=stalls, gameplay_images=images, map_images=maps)
 
 
-def compare(client, save, directory, key, *, exploration=False, reference_snapshot=None):
+def compare(client, save, directory, key, *, exploration=False, reference_snapshot=None, features=None):
     """Run the four preordered legs with fresh memory and the configured ceiling per leg.
 
     The output holds identical-start checks, one trace per leg and a summary.
@@ -139,7 +131,10 @@ def compare(client, save, directory, key, *, exploration=False, reference_snapsh
     reference = None
     results = []
     order = "B" if exploration else "ABBA"
-    instructions = GRID_PROMPT if exploration else PROMPT
+    if features is None:
+        features = MemoryFeatures(exploration_grid=exploration)
+    instructions = model_instructions(NAVIGATION_GOAL, features)
+    tools = model_tools(features)
     for i, condition in enumerate(order, 1):
         leg = f"{i}{condition}"
         print("Starting", leg, flush=True)
@@ -166,19 +161,21 @@ def compare(client, save, directory, key, *, exploration=False, reference_snapsh
                 def decide(inputs, **images):
                     if inputs["turn"] == 1 and "gameplay_png" in images:
                         save_input_image(inputs, images["gameplay_png"], directory / f"{leg}-input.png")
-                    return request_action(inputs, key=key, instructions=instructions, tools=TOOLS,
+                    return request_action(inputs, key=key, instructions=instructions, tools=tools,
                                           record_connection=record, **images)
 
+                full_grid_view = features.exploration_grid and condition == "B"
                 record(dict(event="start", model=MODEL, instructions=instructions, condition=condition,
-                            limit=LIMIT, save=snap["save"], tools=TOOLS, exploration=exploration,
-                            **({"exploration_format": "full_gameplay_regional_map_and_grid"} if exploration else {})))
+                            limit=LIMIT, save=snap["save"], tools=tools, exploration=features.exploration_grid,
+                            memory_features=asdict(features),
+                            **({"exploration_format": "full_gameplay_regional_map_and_grid"} if full_grid_view else {})))
                 try:
                     outcome = run_agent(client, decide, record, limit=LIMIT, delay=time.sleep,
                                         start_check=check_start, reached_goal=lambda s, _: s["location"] == "Town",
                                         confirm_goal=finish_town,
                                         gameplay_capture=partial(gameplay_png, client) if condition == "B" else None,
                                         map_archive=directory / "map-images",
-                                        exploration=ExplorationMap() if exploration else None)
+                                        features=features, archive_gameplay=exploration)
                 except INTERRUPTIONS as exc:
                     record({"event": "end", "outcome": "interrupted", "failure": failure_event(exc, None)})
                     raise
@@ -201,11 +198,13 @@ def main():
     parser.add_argument("--env-file", type=Path, default=DEFAULT_ENV)
     parser.add_argument("--port", type=int, default=10783)
     parser.add_argument("--reference-snapshot", type=Path, help="Optional evaluator-only baseline identity check")
+    add_memory_flags(parser)
     args = parser.parse_args()
+    features = resolve_memory(args, parser, grid_default=args.mode == "grid")
     client = PilotClient(args.port)
     if args.mode in ("compare", "grid"):
         compare(client, args.save, args.output, read_key(args.env_file), exploration=args.mode == "grid",
-                reference_snapshot=args.reference_snapshot)
+                reference_snapshot=args.reference_snapshot, features=features)
     else:
         state = prepare(client, args.save)
         try:

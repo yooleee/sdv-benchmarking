@@ -1,0 +1,38 @@
+"""Shared episode-memory settings for navigation comparisons and free-play pilots."""
+import argparse
+from dataclasses import dataclass, fields
+
+
+@dataclass(frozen=True)
+class MemoryFeatures:
+    """Effective settings for one episode, independent of game controls and scoring."""
+    current_plan: bool = True
+    findings: bool = True
+    recent_actions: bool = True
+    exploration_grid: bool = False
+    tile_links: bool = True
+
+    def __post_init__(self):
+        if self.tile_links and not self.findings:
+            raise ValueError("Tile links require findings.")
+
+
+def add_memory_flags(parser):
+    """Register symmetric CLI overrides; unspecified values inherit the run mode defaults."""
+    group = parser.add_argument_group("episode memory")
+    for field in fields(MemoryFeatures):
+        group.add_argument("--" + field.name.replace("_", "-"), action=argparse.BooleanOptionalAction,
+                           default=None, help="Include " + field.name.replace("_", " ") + " in episode memory.")
+
+
+def resolve_memory(args, parser, *, grid_default=False):
+    """Resolve parsed flags for a run mode, turning links off implicitly when findings are off."""
+    defaults = MemoryFeatures(exploration_grid=grid_default)
+    values = {f.name: getattr(defaults, f.name) if getattr(args, f.name) is None else getattr(args, f.name)
+              for f in fields(defaults)}
+    if not values["findings"] and args.tile_links is None:
+        values["tile_links"] = False
+    try:
+        return MemoryFeatures(**values)
+    except ValueError as exc:
+        parser.error(str(exc))

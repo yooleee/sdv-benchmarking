@@ -36,7 +36,9 @@ class TrialTests(unittest.TestCase):
                     return b"current frame"
                 def decide(inputs, **images):
                     self.assertEqual(inputs["notebook"]["current_plan"], "")
-                    self.assertEqual(inputs["recent_actions"], [])
+                    self.assertNotIn("recent_actions", inputs)
+                    self.assertNotIn("exploration_grid", inputs["notebook"])
+                    self.assertEqual(inputs["notebook"]["recent_actions"], [])
                     msg = model_input(inputs, **images)
                     if condition == "A":
                         self.assertIsInstance(msg, str)
@@ -80,7 +82,8 @@ class TrialTests(unittest.TestCase):
             turn = inputs["turn"]
             self.assertTrue(game.paused)
             self.assertNotIn("unseen-exit", json.dumps(inputs))
-            grids.append(inputs["exploration_grid"])
+            self.assertNotIn("exploration_grid", inputs)
+            grids.append(inputs["notebook"]["exploration_grid"])
             expected = {"gameplay_png": b"full frame"}
             if turn == 2:
                 expected["map_png"] = b"regional map"

@@ -226,3 +226,54 @@ Ten independent one-decision requests replayed Run_2 full B plus grid trial 5, t
 | Inside notebook | (4, 0), (3, 0), (3, 0), (5, 0), (3, 0) | 3/5 | 0/5 | 0/5 |
 
 All ten proposed moving due east, consistent with the existing plan. All projected targets were beyond the cleared tile (74, 41) on the same row. No target was a cleared tile. None of the plans named a previously cleared coordinate, corrected the stale weed finding, or identified a historical landmark distinguishable from the current view. Five proposals matched the original live (3, 0) move, which returned false and left the farmer in place. None of the replay actions were executed. The grid describes last-seen terrain without an event record, so the replay measures spontaneous use of the available cues and cannot isolate whether Luna consulted the grid or remembered the swing. [Raw decisions](runs/20261112-run2-return-placement/responses.jsonl) and [return-visit inputs](runs/20261112-run2-return-placement/manifest.json).
+
+### Linked tile findings in the episode notebook
+
+The shared runner now presents recent actions and the optional grid inside the notebook. Luna can attach absolute coordinates from its current area and local view when it writes a finding. The runner preserves the original note and tile facts, updates last-seen facts on observation, and retains the most recent observed change for each linked tile. When a change is observed after tool use, the evidence includes the selected item. Once a slot is replaced or cleared its old links are released.
+
+An offline replay fed the recorded worlds and decision outcomes from Run_2 full B trial 5 through the shared runner up to turn 193, both with and without the grid. The old trace predates the link field. For the replay, the turn-175 finding was explicitly annotated with its two weed coordinates, Farm (72, 41) and (72, 42). At turn 176 and again at turn 193 both modes preserved the original note, the weeds seen at writing, and their observed disappearance after the turn-175 scythe use. At turn 193 the five-action window contained only turns 188–192. All shared notebook fields agreed across modes. The test used recorded outcomes and made no model calls. It verifies memory construction; whether Luna chooses useful links or acts on the evidence is still unmeasured. [Offline notebook snapshots](runs/20261112-run2-linked-findings/notebooks.json).
+
+### Five live Run_2 trials with the linked notebook
+
+Each trial reloaded the same Spring 1 save and began at Farm (64, 15) at 6:20 with an empty plan, findings and action history, plus 49 locally observed grid tiles. The cap was 300 decisions per trial. The full gameplay view and optional regional map were available throughout.
+
+| Trial | First Bus Stop turn | First Town turn | Unchanged / observed moves | Outcome |
+| --- | ---: | ---: | ---: | --- |
+| 1 | 13 | 25 | 2 / 23 | Completed |
+| 2 | 86 | 119 | 52 / 110 | Completed after a detour toward a presumed northern gate |
+| 3 | 12 | | 1 / 13 | Interrupted at decision 18 on the Bus Stop |
+| 4 | | | 245 / 276 | Used 300 calls on Farm |
+| 5 | 8 | 23 | 0 / 21 | Completed |
+
+Trial 3 received a model decision, then StarDojo returned zero bytes within 30 seconds for the movement command. Its actual outcome is unknown. The trial game was restarted before loading the same save for trial 4. Trial 4 opened the regional map six times. On turn 289 Luna wrote a finding about repeated failures moving east and explicitly linked Farm (72, 43). No later change to the linked tile's projected facts occurred. No other trial wrote a retained finding or opened the regional map. No trial used a tool. The three Town arrivals establish successful navigation with these settings, while use of linked findings to reconcile changing terrain remains untested in live play. [Per-trial catalog and trace details](runs/20261112-run2-linked-three/catalog.json).
+
+### Five live Run_2 trials with only the exploration grid disabled
+
+All five B trials reloaded Spring 1 and matched the reference opening world at Farm (64, 15), 6:20. Each trace enabled the plan, findings, recent actions and tile links, with full gameplay frames and the optional regional map. All 683 requests omitted the exploration grid. The tool definitions matched the preceding grid-enabled batch. All five first opened the regional map. No trial timed out.
+
+| Trial | First Bus Stop turn | First Town turn | Regional map views | Outcome |
+| --- | ---: | ---: | ---: | --- |
+| 1 | 9 | 23 | 1 | Town, all 19 moves changed position |
+| 2 | | | 23 | Used 300 calls on Farm after going south and clearing four weed tiles with the scythe on turn 28 |
+| 3 | 21 | 39 | 2 | Town, 6 of 32 moves left the farmer in place |
+| 4 | 8 | 21 | 1 | Town, 1 of 19 moves left the farmer in place |
+| 5 | | | 3 | Used 300 calls on Farm while trying to cross a presumed northern gate |
+
+Trial 5 wrote 30 tile-linked finding updates across two slots. The first three linked failed northward attempts to neighboring positions. The final plan still targeted a northern exit, and no linked tile showed a change in observed facts. Neither unsuccessful trial saw the local Bus Stop label. The three Town arrivals wrote no retained findings.
+
+Both batches recorded three Town arrivals among five starts. With the grid, four reached the Bus Stop, including the trial interrupted there on turn 18. Without the grid, three reached the Bus Stop and all three continued to Town. Median Town arrival among successes was turn 23 without the grid and turn 25 with it. These small, goal-directed trials establish that Luna can execute the trip in either configuration. The next free-play pilot can test whether it chooses to leave the Farm spontaneously. [Per-trial catalog](runs/20261112-run2-no-grid-five/catalog.json).
+
+### Grid-enabled free play on the original Run save
+
+The shared mechanics guide now states that a new standard farm starts with 500 gold and a farmhouse gift package containing 15 parsnip seeds. The original Run save contained those supplies. The pilot began at FarmHouse (9, 9) at 6:00 a.m. on Spring 1 with all five memory features enabled, structured observations and the on-demand regional map. Luna chose its own goals. The intended endpoint was Spring 4 with a ceiling of 4,500 decisions.
+
+Luna's first plan included collecting, planting and watering the seeds. It left the farmhouse on turn 12 without collecting them. On turns 15 and 24 it successfully re-entered from Farm (64, 15) using an upward interaction. Each time its next move stepped down from FarmHouse (3, 11) onto the labeled Farm exit. On turn 39 it retained the failed approach from (64, 17). On turn 48 it replaced that finding with advice to approach from the east, linked to (59, 17). From turn 67 onward every decision began at x=68 or x=69. The farm grid still showed (64, 15) as visited but had no entry describing the successful door interaction. Through decision 372 the only observed areas were FarmHouse and Farm. Inventory never showed parsnip seeds, no package menu opened, no planting was observed, and no regional map was requested. The last confirmed position was Farm (68, 13) at 8:10 a.m. on Spring 1.
+
+Request 373 stopped before the HTTP send. DNS and TCP succeeded twice, then both TLS handshakes timed out after about 18 seconds. The runner received a clock-resume acknowledgement and recorded an interrupted endpoint. This establishes that the gift became a self-selected objective. It leaves the three-day navigation and grid-off comparison open. [Pilot trace](runs/20261113T063052Z-pilot-8781041a.jsonl).
+
+### November 14 checkpoint
+
+- **Matched one-day free play.** Both efforts used 300 decisions on the same Spring 1 save. Medium had four planted and watered parsnips by decision 67, low by decision 228. Both ended inside the farmhouse with 11 seeds left. Medium spent most of its remaining decisions trying to activate the bed. [Matched comparison](runs/20261114-one-day-retry/pair/comparison.json)
+- **Single-decision replays.** On the turn-172 watering replay, low chose the verified direction in 8/10 samples and medium in 9/10. On the medium turn-120 bed replay, 1/10 stepped onto the bed with local passability alone and 8/10 did so with a local activation hint. Repeated rightward interactions fell from 7/10 to 0/10. The hint was tested on one archived decision. [Watering decisions](runs/20261114-turn172-low-medium/decisions.jsonl) · [Bed decisions](runs/20261114-bed-turn120-preview/decisions.jsonl)
+- **Local observations.** All 49 readings in the archived farm wall case matched the live local grid. Movement checks confirmed the open porch and the walkable middle row of the starter bed. Stepping onto the sleep tile opened the sleep question. Interacting with the TV from below opened its channel menu. [Live checks](runs/20261114-local-passability/verified.jsonl)
+- **Claude Code work.** Claude consolidated the research direction and known issues, surveyed related benchmarks and agents, and prepared a reproducible packet for blind human scoring. Three of the 35 segments have labels at this checkpoint. Its latest OpenRig design specifies a Claude Code lead and separate Claude Code and Codex workers, with queue-based coordination, cross-review, and a supervised permission policy. The team specification is a draft. [Roadmap](roadmap.md) · [Issues](issues.md) · [Related work](related_work.md) · [Label sheet](scoring/labels.csv) · [OpenRig setup](openrig/README.md)

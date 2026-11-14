@@ -1,0 +1,79 @@
+# =============================================================================
+# openrig/rig.yaml
+# -----------------------------------------------------------------------------
+# Responsible for: Declaring the SDV-run agent team for OpenRig (RigSpec 0.2).
+# Role in project: Lets Claude Code and Codex work on SDV-run in parallel. A
+#                  lead seat is the human's central point of contact: it hands
+#                  out work when asked, tracks every seat's work in OpenRig's
+#                  queue and keeps the project documents current. Two worker
+#                  seats, one per runtime, work in separate git worktrees and
+#                  review each other's changes. See openrig/README.md.
+# Assumptions: DRAFT. Not yet validated by OpenRig (it is not installed).
+#              Relative cwd values resolve against this file's directory, so
+#              ".." is the repository root. The worker worktrees must be
+#              created before launch (README.md, "Before launch").
+# =============================================================================
+version: "0.2"
+name: sdv-run
+summary: >-
+  SDV-run team. A lead seat tracks all work and keeps the project documents
+  current. Claude Code and Codex worker seats work in parallel in their own
+  worktrees and review each other's changes.
+
+culture_file: culture.md
+permission_policy: policies/sdv-supervised.policy.md
+
+docs:
+  - path: README.md
+
+pods:
+  - id: orch
+    label: Lead
+    members:
+      # The human's central point of contact. Edits only the project documents.
+      - id: lead
+        agent_ref: "local:agents/lead"
+        profile: default
+        runtime: claude-code
+        cwd: ".."
+    edges: []
+
+  - id: dev
+    label: Workers
+    members:
+      # Writes only inside its own worktree branch.
+      - id: claude
+        agent_ref: "local:agents/worker"
+        profile: default
+        runtime: claude-code
+        cwd: "../../SDV-run-worktrees/claude"
+      # Same role on the other runtime, in a separate worktree.
+      - id: codex
+        agent_ref: "local:agents/worker"
+        profile: default
+        runtime: codex
+        cwd: "../../SDV-run-worktrees/codex"
+    edges: []
+
+edges:
+  - kind: delegates_to
+    from: orch.lead
+    to: dev.claude
+  - kind: delegates_to
+    from: orch.lead
+    to: dev.codex
+  # The lead watches both workers so it can track work started directly with
+  # a worker, not only work it handed out.
+  - kind: can_observe
+    from: orch.lead
+    to: dev.claude
+  - kind: can_observe
+    from: orch.lead
+    to: dev.codex
+  # Each worker can read the other's work, so either can review the other.
+  - kind: can_observe
+    from: dev.claude
+    to: dev.codex
+  - kind: can_observe
+    from: dev.codex
+    to: dev.claude

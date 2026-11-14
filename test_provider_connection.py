@@ -2,14 +2,32 @@
 import errno
 import json
 import socket
+import struct
 import unittest
 from io import BytesIO
 from unittest.mock import Mock, patch
 
 from baseline import request_action
+from provider_connection import tcp_counters
 
 
 class ConnectionTests(unittest.TestCase):
+    def test_darwin_counters_distinguish_zero_short_result_and_os_error(self):
+        # Populate the fields at their macOS SDK offsets. Adjacent fields
+        # deliberately differ so an incorrect offset doesn't silently pass.
+        info = bytearray(112)
+        struct.pack_into("=7Q", info, 56, 1, 200, 0, 4, 350, 6, 7)
+        sock = Mock()
+        sock.getsockopt.side_effect = [bytes(info), b"", OSError(errno.ENOTCONN, "private")]
+        with patch("sys.platform", "darwin"), patch.object(socket, "TCP_CONNECTION_INFO", 262, create=True):
+            self.assertEqual(tcp_counters(sock), {"status": "available", "sent_bytes": 200,
+                                                 "received_bytes": 350, "retransmitted_bytes": 0})
+            self.assertEqual(tcp_counters(sock), {"status": "unavailable", "returned_bytes": 0})
+            self.assertEqual(tcp_counters(sock), {"status": "unavailable", "errno": errno.ENOTCONN})
+        with patch("sys.platform", "linux"):
+            self.assertEqual(tcp_counters(sock), {"status": "unsupported"})
+        self.assertEqual(sock.getsockopt.call_count, 3)
+
     def test_each_handshake_failure_has_only_attempted_timings_and_errno(self):
         # Inject at the OS boundary, letting the real request code choose and trace its stage.
         for index, stage in enumerate(("dns", "tcp", "tls")):

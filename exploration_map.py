@@ -22,28 +22,37 @@ class Area:
     tiles: dict = field(default_factory=dict)
     visited: set = field(default_factory=set)
     stalled_moves: list = field(default_factory=list)
+    successful_approaches: dict = field(default_factory=dict)
 
 
 # These describe observed features. Even a bare-looking tile may block movement.
 LEGEND = {"?": "unknown", ".": "seen", "S": "stone", "W": "weeds", "T": "twig",
           "Y": "tree", "g": "grass", "D": "dropped item", "H": "building",
-          "E": "exit", "c": "crop", "+": "other feature"}
+          "I": "interactive door", "E": "walk-on exit", "c": "dry crop", "C": "watered crop",
+          "~": "empty tilled soil (moisture unknown)", "*": "crop (moisture unknown)", "+": "other feature"}
+OFFSETS = {"up": (0, -1), "right": (1, 0), "down": (0, 1), "left": (-1, 0)}
 
 
 def symbol(facts):
     """Encode a tile's most useful visible landmark for a compact grid; retain full facts separately."""
     if facts.get("exit"):
         return "E"
+    if facts.get("door"):
+        return "I"
     if facts.get("object"):
         return {"Stone": "S", "Weeds": "W", "Twig": "T"}.get(facts["object"], "+")
     if facts.get("debris"):
         return "D"
     if facts.get("crop"):
-        return "c"
-    if facts.get("building") or facts.get("door"):
+        if facts.get("watered") is True:
+            return "C"
+        if facts.get("watered") is False:
+            return "c"
+        return "*"
+    if facts.get("building"):
         return "H"
     if facts.get("terrain"):
-        return {"Tree": "Y", "Grass": "g"}.get(facts["terrain"].split(".")[-1], "+")
+        return {"Tree": "Y", "Grass": "g", "HoeDirt": "~"}.get(facts["terrain"].split(".")[-1], "+")
     return "+" if any(k in facts for k in ("person", "furniture", "furniture_target")) else "."
 
 
@@ -54,6 +63,7 @@ class ExplorationMap:
         self.areas = {}
         self.location = None
         self.position = None
+        self.day = None
         self.crossings = []
 
     def observe(self, world, turn):
@@ -64,6 +74,7 @@ class ExplorationMap:
         """
         self.location = world["location"]
         self.position = tuple(world["position"])
+        self.day = world.get("day")
         area = self.areas.setdefault(self.location, Area())
         area.visited.add(self.position)
         changes = []
@@ -73,8 +84,37 @@ class ExplorationMap:
             old = area.tiles.get(xy)
             if old is not None and old.facts != facts:
                 changes.append({"position": xy, "before": old.facts, "after": facts})
+                if any(old.facts.get(k) != facts.get(k) for k in ("door", "exit")):
+                    area.successful_approaches.pop(xy, None)
             area.tiles[xy] = Tile(facts, turn)
         return changes
+
+    def _remember_approach(self, action, args, destination, turn):
+        """Keep the latest successful command for its observed target in the source area.
+
+        action and args are the dispatched command, destination is the observed area after
+        the crossing, and turn identifies the source observation. Updates memory in place.
+        A path can end on a warp before reaching its target, so retain the command that
+        worked rather than inferring which intermediate tiles the farmer stepped on.
+        """
+        if action == "interact":
+            dx, dy = OFFSETS[args["direction"]]
+        elif action == "move":
+            dx, dy = args["dx"], args["dy"]
+        else:
+            return
+        x, y = self.position
+        target = (x + dx, y + dy)
+        area = self.areas[self.location]
+        tile = area.tiles.get(target)
+        if tile is None or tile.last_seen != turn:
+            return
+        if action == "move" and tile.facts.get("exit") != destination:
+            return
+        if action == "interact" and not tile.facts.get("door"):
+            return
+        area.successful_approaches[target] = {"target": list(target), "from": [x, y],
+            "action": action, "args": dict(args), "to": destination, "turn": turn}
 
     def record_outcome(self, action, args, after, turn):
         """Use the pre-action origin and observed result to record crossings or unchanged moves.
@@ -84,6 +124,9 @@ class ExplorationMap:
         """
         end = tuple(after["position"])
         if self.location != after["location"]:
+            # A farmer waking up at home after midnight can also change areas.
+            if self.day == after.get("day"):
+                self._remember_approach(action, args, after["location"], turn)
             crossing = {"turn": turn, "from": (self.location, self.position),
                         "to": (after["location"], end)}
             self.crossings.append(crossing)
@@ -106,13 +149,24 @@ class ExplorationMap:
         xs, ys = zip(*points)
         left, top = min(xs), min(ys)
         rows = [["?"] * (max(xs) - left + 1) for _ in range(max(ys) - top + 1)]
+        # Keep collision separate so landmarks on open and blocked tiles remain visible.
+        passability = [["?"] * len(row) for row in rows]
+        measured = False
         exits = []
+        doors = []
         for (x, y), tile in area.tiles.items():
             rows[y-top][x-left] = symbol(tile.facts)
+            if "static_passable" in tile.facts:
+                passability[y-top][x-left] = "." if tile.facts["static_passable"] else "#"
+                measured = True
             if "exit" in tile.facts:
                 exits.append([x, y, tile.facts["exit"]])
+            if "door" in tile.facts:
+                doors.append([x, y, tile.facts["door"]])
         return {"location": location, "origin": [left, top], "rows": ["".join(r) for r in rows],
-                "visited": sorted(area.visited), "seen": len(area.tiles), "exits": exits}
+                **({"passability_rows": ["".join(r) for r in passability]} if measured else {}),
+                "visited": sorted(area.visited), "seen": len(area.tiles), "exits": exits,
+                "doors": doors, "successful_approaches": list(area.successful_approaches.values())}
 
     def diagram(self, location):
         """Render last-seen tiles and confirmed positions as a PNG, using only episode memory."""
@@ -158,15 +212,21 @@ def replay(events):
     action = None
     started = False
 
-    def frame(world, turn, phase, movement=None):
-        """Merge this observation and capture its area grid plus any previously explored areas."""
-        changes = memory.observe(world, turn)
-        grid = memory.grid(memory.location)
+    def snapshot(location):
+        """Index a copy of this area's current grid so earlier replay frames stay immutable."""
+        grid = memory.grid(location)
         key = json.dumps(grid, separators=(",", ":"))
         if key not in indices:
             indices[key] = len(grids)
             grids.append(grid)
-        current_grids[memory.location] = indices[key]
+        current_grids[location] = indices[key]
+
+    def frame(world, turn, phase, movement=None):
+        """Merge this observation and capture its area grid plus any previously explored areas."""
+        if movement and "crossing" in movement:
+            snapshot(memory.location)
+        changes = memory.observe(world, turn)
+        snapshot(memory.location)
         frames.append({"turn": turn, "phase": phase, "location": memory.location,
                        "position": memory.position, "areas": current_grids.copy(), "changes": changes,
                        **(movement or {})})

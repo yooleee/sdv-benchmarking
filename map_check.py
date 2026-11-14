@@ -37,9 +37,9 @@ def check_map(client, step, output):
             world = observe(client)
             if world["menu"]["type"] != "Map":
                 raise TrialError("The map was no longer open on the observation turn.")
-            inputs = {"turn": 2, "call_limit": 3, "world": world, "notebook": empty_notebook(),
-                      "recent_actions": [{"turn": 1, "action": "open_map", "args": {},
-                                          "effects": {"menu": mapped["menu"]}}]}
+            recent = [{"turn": 1, "action": "open_map", "args": {}, "effects": {"menu": mapped["menu"]}}]
+            inputs = {"turn": 2, "call_limit": 3, "world": world,
+                      "notebook": {**empty_notebook(), "recent_actions": recent}}
             message = model_input(inputs, client.map_png())
             part = next(p for p in message[0]["content"] if p["type"] == "input_image")
             prefix, encoded = part["image_url"].split(",", 1)

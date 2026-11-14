@@ -39,7 +39,8 @@ const data = JSON.parse(document.getElementById("replay").textContent);
 const el = id => document.getElementById(id);
 const slider = el("step"), jump = el("jump"), areaSelect = el("area"), canvas = el("map");
 const palette = {"?":"#eeeee7",".":"#f4f8f4",W:"#b6d198",T:"#d9c29d",S:"#c6cdd1",
-                 Y:"#87bc9f",g:"#deebcd",H:"#ead8bf",D:"#f2dcad",E:"#e5cce3",c:"#c1deaa","+":"#dfdfdf"};
+                 Y:"#87bc9f",g:"#deebcd",H:"#ead8bf",D:"#f2dcad",I:"#9ecde7",E:"#e5cce3",
+                 c:"#f3cf83",C:"#a4d8e1","~":"#dec4a8","*":"#c1deaa","+":"#dfdfdf"};
 let areaChoice = "";
 const mode = el("mode"), artwork = data.artwork || {}, images = {};
 let ready = false;
@@ -118,7 +119,7 @@ function drawArtwork(grid, frame, ref, overlay){
                 ctx.drawImage(image,x*unit,y*unit,unit,unit,l,t,unit,unit);
             }
             ctx.fillStyle="rgba(21,173,164,.16)";ctx.fillRect(l,t,unit,unit);
-            if(el("symbols").checked){
+            if(el("symbols").checked || "IEcC~*".includes(row[i])){
                 ctx.strokeStyle="rgba(15,49,40,.45)";ctx.lineWidth=1;ctx.strokeRect(l+.5,t+.5,unit-1,unit-1);
                 if(row[i]!=="."){
                     ctx.fillStyle="rgba(255,255,247,.85)";ctx.fillRect(l+3,t+2,11,12);
@@ -193,7 +194,14 @@ function show(index){
             }
         }
     }
-    for(const [x,y,label] of grid.exits) messages.push("Known exit at ("+x+", "+y+") to "+label);
+    for(const [x,y,label] of grid.doors) messages.push("I · Door at ("+x+", "+y+") · "+label);
+    for(const [x,y,label] of grid.exits) messages.push("E · Walk-on exit at ("+x+", "+y+") to "+label);
+    for(const approach of grid.successful_approaches){
+        const command = approach.action==="move" ? "move("+approach.args.dx+", "+approach.args.dy+")"
+                                                : "interact "+approach.args.direction;
+        messages.push("Turn "+approach.turn+" · From ("+approach.from.join(", ")+"), "+command+
+            " targeted ("+approach.target.join(", ")+") and reached "+approach.to+".");
+    }
     el("changeList").replaceChildren(...messages.map(msg=>{const li=document.createElement("li");li.textContent=msg;return li;}));
     canvas.setAttribute("aria-label",el("heading").textContent+". "+el("readout").textContent);
 }

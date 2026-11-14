@@ -8,6 +8,7 @@ import argparse
 import base64
 from collections import Counter, deque
 from contextlib import contextmanager
+from dataclasses import asdict
 from datetime import datetime, timezone
 from functools import partial
 from http.client import HTTPException
@@ -19,6 +20,9 @@ import time
 from uuid import uuid4
 
 from baseline import DEFAULT_ENV, DIRECTIONS, MAX_OUTPUT_TOKENS, MODEL, PROJECT, REASONING_EFFORT, read_key, request_action
+from exploration_map import ExplorationMap, LEGEND
+from memory_features import MemoryFeatures, add_memory_flags, resolve_memory
+from tile_findings import TILE_REFERENCE, link_tiles, observe_findings
 from overnight import point, sleep_choice
 from parsnip import GameClient, TrialError
 
@@ -27,18 +31,32 @@ VIEW_RADIUS = 3  # Matches StarDojo's observe_v2 terrain query.
 NOTE_LIMIT = 300
 FINDING_SLOTS = 4
 FINDING_LIMIT = 160
-NOTEBOOK_INSTRUCTIONS = (
-    "Your episode notebook has a current_plan (300 characters) and four retained findings "
-    "(slots 0–3, 160 characters each). You choose what to remember. With any action, "
-    "current_plan can replace the plan, and finding_update can write one slot with a "
-    "short observation grounded in an earlier turn. An empty string clears the field or slot. "
-    "Null keeps it unchanged. The notebook and last five action results accompany each turn."
+TILE_GUIDE = (
+    "For a tile finding, put the currently listed absolute {x,y} coordinates in tiles; "
+    "use an empty list for general findings. Each link keeps its area, facts at writing, latest "
+    "observed facts, and last observed change. New observations can supersede a finding."
 )
+HISTORY_GUIDE = "The notebook includes recent_actions, the last five action results."
+GRID_GUIDE = ("Your notebook.exploration_grid is a record of what you have already seen in "
+               "the current area during this trial. Use it to recall places you have explored. "
+               "Terrain and routes beyond the tiles you have observed remain unknown to the grid. "
+               "Rows start at origin [x,y] and run east; successive rows "
+               "run south. Unknown cells are ?. Visited lists confirmed farmer positions. "
+               "passability_rows share the same origin: . open, # blocked, ? unmeasured. "
+               "Doors (I) and walk-on exits (E) list observed coordinates and names. "
+               "successful_approaches records the last command targeting each entrance "
+               "that actually led to a change of area, including where you stood. "
+               "Opening the regional map does not add tiles to the grid. Grid symbols: "
+               + json.dumps(LEGEND))
+
 MECHANICS_GUIDE = """Reading the game
 `location` names the current area. `position` and the positions in `tiles` are absolute tile coordinates. The tile list describes the area near the farmer. A nearby `exit` names the area it connects to. The world map shows regional geography and the player marker.
 
+Starting supplies
+On a new standard farm, the farmer starts with 500 gold. A gift package inside the farmhouse contains 15 parsnip seeds.
+
 Movement and interaction
-`move(dx, dy)` targets a listed tile by its offset from the farmer. A listed tile can be obstructed. The position reported after the move tells you where the farmer ended up. `interact(direction)` acts on an adjacent door, person, or object. A displayed dialogue can offer choices.
+`move(dx, dy)` targets a listed tile by its offset from the farmer. When present, `static_passable` reports whether the tile is open with mobile occupants excluded. A building name describes its footprint, which can include open tiles. A route to an open tile can still be obstructed. The position reported after the move tells you where the farmer ended up. `interact(direction)` acts on an adjacent door, person, or object. A displayed dialogue can offer choices.
 
 Tools and terrain
 `choose_item` selects an inventory slot. `use(direction)` applies the selected tool to the adjacent tile in that direction. A pickaxe can break small stones, an axe can clear twigs or chop trees, and a scythe can cut weeds. Some objects take several hits or require an upgraded tool.
@@ -51,43 +69,87 @@ The mailbox is to the right of the farmhouse on this farm. When nearby, it appea
 Soil, water, and time
 A hoe tills diggable soil. Seeds can be planted in tilled soil. A watering can waters soil and can be refilled from an adjacent water source. Its `water_left` field gives the amount remaining when reported. A crop’s `watered` field describes its current state. Sleeping in bed advances the day."""
 INTERRUPTIONS = (OSError, HTTPException, TrialError, KeyError, TypeError, ValueError, KeyboardInterrupt)
-INSTRUCTIONS = (
+PILOT_GOAL = (
     "You are playing Stardew Valley. You have inherited a farm near a town. You may spend "
     "your time as you choose through the end of Spring 3. The clock pauses while you think. "
     "You can end a day by going to bed and answering the sleep question. Choose one game "
     "action per turn. Coordinates are absolute tiles unless marked as offsets: x increases "
-    f"right, y down. {NOTEBOOK_INSTRUCTIONS}"
-    f"\n\n{MECHANICS_GUIDE}"
+    "right, y down."
 )
+
+
+def notebook_instructions(features):
+    """Describe the active read/write fields, preserving shared wording across ablations."""
+    names, edits = [], []
+    if features.current_plan:
+        names.append("a current_plan (300 characters)")
+        edits.append("current_plan can replace the plan")
+    if features.findings:
+        names.append("four retained findings (slots 0–3, 160 characters each)")
+        edits.append("finding_update can write one slot with a short observation grounded in an earlier turn")
+    parts = []
+    if names:
+        parts.append("Your episode notebook has " + " and ".join(names) + ". You choose what to remember.")
+        parts.append("With any action, " + ", and ".join(edits) + ". An empty string clears the field or slot.")
+        if features.tile_links:
+            parts.append(TILE_GUIDE)
+        parts.append("Null keeps it unchanged.")
+    if features.recent_actions:
+        parts.append(HISTORY_GUIDE)
+    return " ".join(parts)
+
+
+NOTEBOOK_INSTRUCTIONS = notebook_instructions(MemoryFeatures())
+
+
+def model_instructions(goal, features):
+    """Combine the runner's goal, active memory instructions and common mechanics guide."""
+    notebook = notebook_instructions(features)
+    prompt = " ".join(filter(None, (goal, notebook))) + "\n\n" + MECHANICS_GUIDE
+    if features.exploration_grid:
+        prompt += "\n\n" + GRID_GUIDE
+    return prompt
+
+
+INSTRUCTIONS = model_instructions(PILOT_GOAL, MemoryFeatures())
 INTEGER = {"type": "integer"}
 DIR = {"type": "string", "enum": list(DIRECTIONS)}
 
 
-def tool(name, description, **fields):
+def tool(name, description, features=MemoryFeatures(), **fields):
     """Return a strict action schema with named game arguments and a nullable memory update."""
-    fields["current_plan"] = {"type": ["string", "null"]}
-    fields["finding_update"] = {"anyOf": [
-        {"type": "null"},
-        {"type": "object", "properties": {"slot": {"type": "integer", "enum": list(range(FINDING_SLOTS))},
-                                          "text": {"type": "string"}},
-         "required": ["slot", "text"], "additionalProperties": False},
-    ]}
+    if features.current_plan:
+        fields["current_plan"] = {"type": ["string", "null"]}
+    if features.findings:
+        props = {"slot": {"type": "integer", "enum": list(range(FINDING_SLOTS))}, "text": {"type": "string"}}
+        if features.tile_links:
+            props["tiles"] = {"type": "array", "items": TILE_REFERENCE}
+        fields["finding_update"] = {"anyOf": [
+            {"type": "null"},
+            {"type": "object", "properties": props, "required": list(props), "additionalProperties": False},
+        ]}
     return {"name": name, "type": "function", "description": description, "strict": True,
             "parameters": {"type": "object", "properties": fields, "required": list(fields),
                            "additionalProperties": False}}
 
 
-TOOLS = [
-    tool("move", "Walk to a listed tile, including an exit, using offsets dx,dy from your position.", dx=INTEGER, dy=INTEGER),
-    tool("choose_item", "Select a zero-based inventory slot.", slot_index=INTEGER),
-    tool("use", "Use the selected tool or item toward the adjacent tile.", direction=DIR),
-    tool("interact", "Interact with an adjacent tile, door, person, or object.", direction=DIR),
-    tool("choose_option", "Choose a displayed one-based dialogue option, buy one listed shop item, "
-         "or take the selected chest stack.", index=INTEGER),
-    tool("open_map", "Open the in-game world map. Its image appears on your next turn. Use close_menu to return."),
-    tool("close_menu", "Dismiss the current menu or dialogue."),
-    tool("wait", "Allow 1 to 20 real seconds of game time to elapse.", seconds=INTEGER),
-]
+def model_tools(features):
+    """Return the game actions with only the writable memory fields of this condition."""
+    action = partial(tool, features=features)
+    return [
+        action("move", "Walk to a listed tile, including an exit, using offsets dx,dy from your position.", dx=INTEGER, dy=INTEGER),
+        action("choose_item", "Select a zero-based inventory slot.", slot_index=INTEGER),
+        action("use", "Use the selected tool or item toward the adjacent tile.", direction=DIR),
+        action("interact", "Interact with an adjacent tile, door, person, or object.", direction=DIR),
+        action("choose_option", "Choose a displayed one-based dialogue option, buy one listed shop item, "
+             "or take the selected chest stack.", index=INTEGER),
+        action("open_map", "Open the in-game world map. Its image appears on your next turn. Use close_menu to return."),
+        action("close_menu", "Dismiss the current menu or dialogue."),
+        action("wait", "Allow 1 to 20 real seconds of game time to elapse.", seconds=INTEGER),
+    ]
+
+
+TOOLS = model_tools(MemoryFeatures())
 SCHEMAS = {t["name"]: t["parameters"]["properties"] for t in TOOLS}
 
 
@@ -134,6 +196,8 @@ def view(raw):
         if max(abs(pos[0] - x), abs(pos[1] - y)) > VIEW_RADIUS:
             continue
         data = {label: tile[k] for k, label in labels.items() if tile.get(k)}
+        if isinstance(tile.get("static_passable"), bool):
+            data["static_passable"] = tile["static_passable"]
         if "Diggable: True" in (tile.get("tile_properties") or ""):
             data["diggable"] = True
         visible[pos] = data
@@ -181,29 +245,40 @@ def require_start(state):
         raise TrialError("Load a fresh Year 1 Spring 1 farmhouse morning and close all menus.")
 
 
-def validate(response, state):
+def validate(response, state, *, decision_world=None, schemas=SCHEMAS):
     """Decode exactly one allowed model action and check its arguments against the observed world.
 
-    Return (name, arguments, notebook edit). Invalid proposals change neither game nor memory.
+    Return (name, arguments, notebook edit). Ground links in decision_world, the paused
+    observation shown to the model, while checking actions against the live state.
     """
     calls = [item for item in response["output"] if item.get("type") == "function_call"]
-    if len(calls) != 1 or not isinstance(calls[0].get("name"), str) or calls[0]["name"] not in SCHEMAS:
+    if len(calls) != 1 or not isinstance(calls[0].get("name"), str) or calls[0]["name"] not in schemas:
         raise ValueError("Expected one registered action.")
     name = calls[0]["name"]
     if not isinstance(calls[0].get("arguments"), str):
         raise ValueError("Expected JSON action arguments.")
     args = json.loads(calls[0]["arguments"])
-    fields = SCHEMAS[name]
+    fields = schemas[name]
     if not isinstance(args, dict) or args.keys() != fields.keys():
         raise ValueError("Wrong arguments for the chosen action.")
-    plan, finding = args.pop("current_plan"), args.pop("finding_update")
+    plan, finding = args.pop("current_plan", None), args.pop("finding_update", None)
     if plan is not None and (not isinstance(plan, str) or len(plan) > NOTE_LIMIT):
         raise ValueError("Current plan must be null or at most 300 characters.")
     if finding is not None:
-        if (not isinstance(finding, dict) or finding.keys() != {"slot", "text"}
+        if (not isinstance(finding, dict) or finding.keys() not in ({"slot", "text"}, {"slot", "text", "tiles"})
                 or type(finding["slot"]) is not int or finding["slot"] not in range(FINDING_SLOTS)
                 or not isinstance(finding["text"], str) or len(finding["text"]) > FINDING_LIMIT):
             raise ValueError("A finding update requires slot 0–3 and at most 160 characters of text.")
+        finding_schema = fields["finding_update"]["anyOf"][1]["properties"]
+        if "tiles" in finding and "tiles" not in finding_schema:
+            raise ValueError("Tile links are disabled.")
+        if "tiles" in finding and not isinstance(finding["tiles"], list):
+            raise ValueError("Finding tiles must be a list.")
+        if finding.get("tiles") and not finding["text"]:
+            raise ValueError("An empty finding cannot link tiles.")
+        if finding.get("tiles"):
+            world = state if decision_world is None else decision_world
+            finding["tiles"] = link_tiles(finding["tiles"], world)
     for k, value in args.items():
         if fields[k] == INTEGER and type(value) is not int:
             raise ValueError("Expected an integer.")
@@ -247,7 +322,10 @@ def update_notebook(notebook, edit, turn):
     plan, finding = edit
     slots = notebook["findings"].copy()
     if finding is not None:
-        slots[finding["slot"]] = {"text": finding["text"], "written_turn": turn} if finding["text"] else None
+        entry = {"text": finding["text"], "written_turn": turn}
+        if finding.get("tiles"):
+            entry["tiles"] = [{**tile, "last_seen_turn": turn} for tile in finding["tiles"]]
+        slots[finding["slot"]] = entry if finding["text"] else None
     return {"current_plan": notebook["current_plan"] if plan is None else plan, "findings": slots}
 
 
@@ -383,18 +461,21 @@ def paused_turn(client, turn, record):
                 record({"event": "clock_resume", "turn": turn, "acknowledged": True})
 
 
-def run_pilot(client, decide, record, *, limit=CALL_LIMIT, delay=time.sleep, map_archive=None):
+def run_pilot(client, decide, record, *, limit=CALL_LIMIT, delay=time.sleep, map_archive=None, features=MemoryFeatures(),
+              spend_limit=None, check_opening=None):
     """Run one bounded free-play episode and return completed or budget_exhausted.
 
     client reads and acts on the game; decide makes one model request; record writes a trace
     event. Exceptions interrupt the episode. Keep the game unpaused on all exit paths.
     """
     return run_agent(client, decide, record, limit=limit, delay=delay, start_check=require_start,
-                     reached_goal=calendar, confirm_goal=finish_morning, map_archive=map_archive)
+                     reached_goal=calendar, confirm_goal=finish_morning, map_archive=map_archive, features=features,
+                     spend_limit=spend_limit, check_opening=check_opening)
 
 
 def run_agent(client, decide, record, *, limit, delay, start_check, reached_goal, confirm_goal,
-              gameplay_capture=None, map_archive=None, exploration=None):
+              gameplay_capture=None, map_archive=None, exploration=None, features=None, archive_gameplay=False,
+              spend_limit=None, check_opening=None):
     """Run one fresh decision history using the supplied start and completion checks.
 
     Both experiments share one paused observe/decide/validate/dispatch cycle.
@@ -403,26 +484,47 @@ def run_agent(client, decide, record, *, limit, delay, start_check, reached_goal
     """
     if not 1 <= limit <= CALL_LIMIT:
         raise ValueError(f"Call limit must be between 1 and {CALL_LIMIT}.")
+    if spend_limit is None:
+        spend_limit = limit
+    if not 1 <= spend_limit <= limit:
+        raise ValueError("Spending limit must be positive and within the model-visible horizon.")
+    if features is None:
+        features = MemoryFeatures(exploration_grid=exploration is not None)
+    if features.exploration_grid and exploration is None:
+        exploration = ExplorationMap()
+    elif not features.exploration_grid and exploration is not None:
+        raise ValueError("Cannot supply an exploration map with exploration_grid disabled.")
+    schemas = {t["name"]: t["parameters"]["properties"] for t in model_tools(features)}
     state = observe(client)
     start_check(state)
-    record({"event": "initial", "state": state})
-    history = deque(maxlen=5)
+    has_collision = any("static_passable" in tile for tile in state["tiles"])
+    record({"event": "initial", "state": state, "observation_version": 2 if has_collision else 1})
+    history = deque(maxlen=5 if features.recent_actions else 0)
     notebook = empty_notebook()
     if exploration is not None:
         exploration.observe(state, 0)
     map_requested = False
-    for turn in range(1, limit + 1):
+    for turn in range(1, spend_limit + 1):
         with paused_turn(client, turn, record):
             before = observe(client)
             if turn == 1:
                 start_check(before)
             finished = reached_goal(before, state["day"])
             if not finished:
-                inputs = {"turn": turn, "call_limit": limit, "world": before, "notebook": notebook,
-                          "recent_actions": list(history)}
+                notebook = observe_findings(notebook, before, turn)
+                memory = {}
+                if features.current_plan:
+                    memory["current_plan"] = notebook["current_plan"]
+                if features.findings:
+                    memory["findings"] = notebook["findings"]
+                if features.recent_actions:
+                    memory["recent_actions"] = list(history)
                 if exploration is not None:
                     exploration.observe(before, turn)
-                    inputs["exploration_grid"] = exploration.grid(before["location"])
+                    memory["exploration_grid"] = exploration.grid(before["location"])
+                inputs = {"turn": turn, "call_limit": limit, "world": before}
+                if memory:
+                    inputs["notebook"] = memory
                 event = {"event": "request", "turn": turn, "input": inputs}
                 images = {}
                 if map_requested and before["menu"]["type"] == "Map":
@@ -432,13 +534,15 @@ def run_agent(client, decide, record, *, limit, delay, start_check, reached_goal
                 for field, png in images.items():
                     digest = sha256(png).hexdigest()
                     meta = {"bytes": len(png), "sha256": digest}
-                    if map_archive is not None and (exploration is not None or before["menu"]["type"] == "Map"):
+                    if map_archive is not None and (archive_gameplay or exploration is not None or before["menu"]["type"] == "Map"):
                         map_archive.mkdir(exist_ok=True)
                         path = map_archive / f"{digest}.png"
                         if not path.exists():
                             path.write_bytes(png)
                         meta["file"] = str(Path(map_archive.name) / path.name)
                     event[field.replace("_png", "_image")] = meta
+                if turn == 1 and check_opening is not None:
+                    check_opening(inputs)
                 record(event)
                 response = decide(inputs, **images)
                 map_requested = False
@@ -455,8 +559,9 @@ def run_agent(client, decide, record, *, limit, delay, start_check, reached_goal
         try:
             if any(state[k] != before[k] for k in ("day", "location", "position", "selected_slot", "menu", "inventory")):
                 raise ValueError("Game state changed before dispatch.")
-            name, args, edit = validate(response, state)
+            name, args, edit = validate(response, state, decision_world=before, schemas=schemas)
         except ValueError as exc:
+            notebook = observe_findings(notebook, state, turn)
             rejected = {"turn": turn, "rejected": str(exc)}
             if exploration is not None:
                 exploration.observe(state, turn)
@@ -464,9 +569,12 @@ def run_agent(client, decide, record, *, limit, delay, start_check, reached_goal
             record({"event": "rejected", **rejected, "state": state})
             continue
         notebook = update_notebook(notebook, edit, turn)
+        notebook = observe_findings(notebook, state, turn)
         action = {"turn": turn, "action": name, "args": args}
-        record({"event": "dispatch", **action, "notebook": notebook})
+        written_memory = {key: value for key, value in notebook.items() if getattr(features, key)}
+        record({"event": "dispatch", **action, "notebook": written_memory})
         after, details = dispatch(client, name, args, state, delay)
+        notebook = observe_findings(notebook, after, turn, before=state, action=name)
         if exploration is not None:
             exploration.record_outcome(name, args, after, turn)
             exploration.observe(after, turn)
@@ -506,7 +614,7 @@ def summarize(events):
                 days[previous["day"]]["actions"][event["action"]] += 1
                 if "notebook" in event:
                     days[previous["day"]]["last_notebook"] = event["notebook"]
-                    days[previous["day"]]["last_note"] = event["notebook"]["current_plan"]
+                    days[previous["day"]]["last_note"] = event["notebook"].get("current_plan")
                 else:
                     days[previous["day"]]["last_note"] = event["note"]
             continue
@@ -547,6 +655,57 @@ def summarize(events):
     return {"calls_attempted": calls, "last_observed": last, "days": days}
 
 
+def trace_episode(client, key, trace, *, features, horizon, spend_limit=None, check_opening=None,
+                  reasoning_effort=REASONING_EFFORT, max_output_tokens=MAX_OUTPUT_TOKENS, metadata=None):
+    """Play from the loaded save and return the outcome after flushing a new JSONL trace.
+
+    The horizon goes into model inputs. A separate spending limit can end an experiment
+    earlier. An optional opening check runs on the first paused input before inference.
+    Provider settings and experiment metadata are saved alongside the actual prompt.
+    """
+    trace.parent.mkdir(exist_ok=True)
+    with trace.open("x+", encoding="utf-8") as stream:
+        last_turn = None
+        failure_recorded = False
+        def record(event):
+            nonlocal last_turn, failure_recorded
+            last_turn = event.get("turn", last_turn)
+            failure_recorded |= event["event"] == "interruption"
+            print(json.dumps({"utc": datetime.now(timezone.utc).isoformat(), **event}), file=stream, flush=True)
+            if event["event"] == "observed":
+                s = event["state"]
+                print(f"Turn {event['turn']} | Spring {s['day']} {s['time']:04} | "
+                      f"{s['location']} {s['position']}", flush=True)
+        print(f"Trace: {trace}", flush=True)
+        instructions = model_instructions(PILOT_GOAL, features)
+        tools = model_tools(features)
+        record({"event": "start", "memory_features": asdict(features), "model": MODEL, "limit": horizon, "instructions": instructions,
+                "tools": tools, "reasoning_effort": reasoning_effort, "max_output_tokens": max_output_tokens,
+                **(metadata or {})})
+        reason = None
+        try:
+            decide = partial(request_action, key=key, instructions=instructions, tools=tools,
+                             reasoning_effort=reasoning_effort, max_output_tokens=max_output_tokens,
+                             record_connection=record, trace_handshakes=True)
+            outcome = run_pilot(client, decide, record, limit=horizon, features=features,
+                                map_archive=trace.with_suffix(".map-images"), spend_limit=spend_limit,
+                                check_opening=check_opening)
+        except INTERRUPTIONS as exc:
+            outcome = "interrupted"
+            if not failure_recorded:
+                record(failure_event(exc, last_turn))
+            reason = str(exc) if isinstance(exc, TrialError) else type(exc).__name__
+            if info := getattr(exc, "transport_details", None):
+                reason += f": {info['service']} {info['operation']} at {info['stage']} after {info['elapsed_s']}s"
+        stream.seek(0)
+        summary = summarize(json.loads(line) for line in stream)
+        record({"event": "end", "outcome": outcome, "reason": reason, "summary": summary})
+        print(f"{outcome}: {summary['calls_attempted']} model calls; last observation {summary['last_observed']}.")
+        if reason:
+            print(reason, file=sys.stderr)
+        return outcome
+
+
 def main():
     """Run the CLI against an already loaded save and flush a unique JSONL trace after each event."""
     parser = argparse.ArgumentParser(description=__doc__, epilog=(
@@ -558,7 +717,9 @@ def main():
     parser.add_argument("--max-calls", type=int, default=CALL_LIMIT,
                         help=f"safety cap for the entire episode (1..{CALL_LIMIT}, default {CALL_LIMIT}); stop on Spring 4")
     parser.add_argument("--check-start", action="store_true", help="read-only start check; no key or API call")
+    add_memory_flags(parser)
     args = parser.parse_args()
+    features = resolve_memory(args, parser)
     if not 1 <= args.port <= 65535 or not 1 <= args.max_calls <= CALL_LIMIT:
         parser.error(f"port must be 1..65535 and max-calls must be 1..{CALL_LIMIT}")
     client = PilotClient(args.port)
@@ -570,41 +731,8 @@ def main():
             return 0
         key = read_key(args.env_file)
         trace = PROJECT / "runs" / f"{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}-pilot-{uuid4().hex[:8]}.jsonl"
-        trace.parent.mkdir(exist_ok=True)
-        with trace.open("x+", encoding="utf-8") as stream:
-            last_turn = None
-            failure_recorded = False
-            def record(event):
-                nonlocal last_turn, failure_recorded
-                last_turn = event.get("turn", last_turn)
-                failure_recorded |= event["event"] == "interruption"
-                print(json.dumps({"utc": datetime.now(timezone.utc).isoformat(), **event}), file=stream, flush=True)
-                if event["event"] == "observed":
-                    s = event["state"]
-                    print(f"Turn {event['turn']} | Spring {s['day']} {s['time']:04} | "
-                          f"{s['location']} {s['position']}", flush=True)
-            print(f"Trace: {trace}", flush=True)
-            record({"event": "start", "model": MODEL, "limit": args.max_calls, "instructions": INSTRUCTIONS,
-                    "tools": TOOLS, "reasoning_effort": REASONING_EFFORT, "max_output_tokens": MAX_OUTPUT_TOKENS})
-            reason = None
-            try:
-                decide = partial(request_action, key=key, instructions=INSTRUCTIONS, tools=TOOLS, record_connection=record)
-                outcome = run_pilot(client, decide, record, limit=args.max_calls,
-                                    map_archive=trace.with_suffix(".map-images"))
-            except INTERRUPTIONS as exc:
-                outcome = "interrupted"
-                if not failure_recorded:
-                    record(failure_event(exc, last_turn))
-                reason = str(exc) if isinstance(exc, TrialError) else type(exc).__name__
-                if info := getattr(exc, "transport_details", None):
-                    reason += f": {info['service']} {info['operation']} at {info['stage']} after {info['elapsed_s']}s"
-            stream.seek(0)
-            summary = summarize(json.loads(line) for line in stream)
-            record({"event": "end", "outcome": outcome, "reason": reason, "summary": summary})
-            print(f"{outcome}: {summary['calls_attempted']} model calls; last observation {summary['last_observed']}.")
-            if reason:
-                print(reason, file=sys.stderr)
-            return {"completed": 0, "budget_exhausted": 1, "interrupted": 2}[outcome]
+        outcome = trace_episode(client, key, trace, features=features, horizon=args.max_calls)
+        return {"completed": 0, "budget_exhausted": 1, "interrupted": 2}[outcome]
     except (OSError, TrialError, KeyError, ValueError, TypeError) as exc:
         print(f"Pilot setup failed: {exc}", file=sys.stderr)
         return 2
