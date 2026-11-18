@@ -1,0 +1,231 @@
+# Optional participant guidance for the paired three-day free-play pilot.
+# The runner supplies {end_day} and enforces the spending and calendar limits.
+objective: >-
+  You have inherited a farm near a town in Stardew Valley. You may spend your
+  time as you choose through the end of {end_day}. Choose one game action per
+  turn. The game clock pauses while you think.
+
+common:
+  starting_supplies: >-
+    A gift package inside the farmhouse contains 15 parsnip seeds.
+  movement: >-
+    Tile positions are absolute. Increasing x goes right and increasing y goes
+    down. move(dx, dy) takes offsets from your current position to a different
+    listed tile. An exit names the area it connects to. After a move, position
+    and location show where you arrived.
+  passability: >-
+    When shown, static_passable describes the destination tile with mobile
+    occupants excluded. An open destination can still have an obstructed route.
+    A tile can carry a building or furniture label and still be open.
+  inventory: >-
+    choose_item selects a numbered inventory slot, starting at zero.
+    use applies the selected item toward an adjacent tile. interact acts toward
+    an adjacent person, door or object. Both take a direction.
+  tools: >-
+    A hoe tills diggable ground. Seeds can be planted in tilled soil.
+    A watering can waters soil and can be refilled from adjacent water. When
+    shown, water_left is the amount in the can. A scythe cuts weeds, a pickaxe
+    breaks small stones, and an axe cuts twigs and chops trees.
+  clock_and_map: >-
+    The observation gives the current date, time, weather, health and energy.
+    wait lets game time pass for 1 to 20 real seconds. open_map shows the
+    regional map and player marker. close_menu returns from the map.
+
+# Match only the current pilot.view observation. Each 'equals' field must match
+# exactly on one record. Each 'nonempty' field must be present and nonempty on
+# that same record. Emit each matching text once per view. Tile entries apply
+# only while menu.type is "No Menu". Otherwise match the active menu alone.
+# Only objective, common values and matching text are for the player.
+local:
+  bed:
+    tile: {equals: {furniture_target: Bed}}
+    text: >-
+      Stepping onto the tile marked furniture_target: Bed opens the sleep
+      question. Answering Yes ends the day.
+  television:
+    tile: {equals: {furniture: Budget TV}}
+    text: >-
+      From the floor just below the Budget TV, interacting upward with the TV
+      opens the channel menu.
+  farmhouse_footprint:
+    tile: {equals: {building: Farmhouse, static_passable: true}}
+    text: >-
+      The farmhouse footprint includes porch tiles. Tiles in the footprint marked
+      static_passable: true are open to stand on.
+  farmhouse_door:
+    tile: {equals: {door: Farmhouse}}
+    text: >-
+      Interacting toward the farmhouse door from an adjacent tile can take you
+      indoors.
+  mailbox:
+    tile: {equals: {building: mailbox}}
+    text: >-
+      Interacting toward the mailbox from an adjacent tile checks for mail.
+  dry_crop:
+    tile: {equals: {watered: false}, nonempty: [crop]}
+    text: >-
+      On a tile with a crop, watered: false means the soil is dry. Using a filled
+      watering can toward that tile from beside it waters the soil.
+  watered_crop:
+    tile: {equals: {watered: true}, nonempty: [crop]}
+    text: >-
+      On a tile with a crop, watered: true means the soil has water. Crops that
+      need water advance their growth overnight when in season and watered.
+  dialogue_choices:
+    menu: {equals: {type: DialogueBox}, nonempty: [responses]}
+    text: >-
+      choose_option selects a displayed response by its position, starting at one.
+  dialogue_message:
+    menu: {equals: {type: DialogueBox, responses: []}}
+    text: >-
+      close_menu dismisses the dialogue.
+  chest:
+    menu: {equals: {type: Chest}, nonempty: [ItemsInChest]}
+    text: >-
+      choose_option takes the displayed stack at that position, starting at one.
+  shop:
+    menu: {equals: {type: ShopMenu}, nonempty: [shopMenuData]}
+    text: >-
+      choose_option attempts to buy one unit of the listed item at that
+      position, starting at one.
+
+# Human-only. References to the game assembly name symbols in the installed
+# binary, so a reader can verify the rule even without the original source tree.
+# A pilot action existing in code is weaker evidence than a logged game effect.
+research:
+  sources:
+    game: >-
+      Stardew Valley 1.6.15 build 24356, macOS, with SMAPI 4.5.2. Versions
+      reported by SMAPI-latest.txt on 2026-11-14. Stardew Valley.dll SHA-256
+      8937c582cad1c1127017944778c4102467bf299aea44869491f28ab0ec84cd73.
+      Game symbols below are relative to the StardewValley namespace.
+    data: >-
+      Content/Data shipped with that build. Each .xnb asset named below identifies
+      a data table. Its presence alone does not verify any particular value.
+    pilot: "pilot.py at 7c9beaa: PILOT_GOAL, MECHANICS_GUIDE, model_tools, view, validate and dispatch."
+    movement: "runs/20261114-local-passability/verified.jsonl (one-based line numbers below)."
+    medium: "runs/20261114-one-day-retry/pair/medium.jsonl, event=observed, indexed by turn."
+    low: "runs/20261114-one-day-retry/pair/low.jsonl, event=observed, indexed by turn."
+    water: "runs/20261111T093229Z-water-check.jsonl, stages empty, refilled and watered_once."
+    tools_trace: "runs/20261112-run2-b-five/fifth-rerun/5B.jsonl, turns 51, 106, 123 and 263."
+    history: "PROGRESS.md: map check, tool effects, original free-play run and November 14 checkpoint."
+    overnight: "overnight.py: sleep_choice and run_overnight, scripted next-morning and movement checks."
+    precedent: >-
+      related_work.md and Orak Appendix J, Figure 19
+      (https://arxiv.org/pdf/2506.03610v3#page=42). The precedent is explaining
+      an action's conditions and observable effect. Its economy, fixed profit
+      objective and farming macros describe another experiment.
+
+  # These cover all player entries. 'observed' describes the scope of specific
+  # traces; 'controls' records the interface even where an effect is untested.
+  evidence:
+    objective_and_common:
+      covers: [objective, movement, passability, inventory, tools, clock_and_map]
+      sources: [pilot, movement, medium, water, tools_trace, history]
+      controls: "The eight tools in model_tools set the available actions. view projects the local world."
+      observed: >-
+        Movement lines 25–28 compare open and blocked wall tiles. The earlier
+        unlabeled 49-tile view included 29 blocked and 20 open tiles on this save.
+        The can changed from 0 to 40 to 39 during the water check. The tool trace
+        shows weed removal and breaking a stone. The regional map check returned
+        the map and player marker. The axe description comes from the guide.
+    starter_bed:
+      covers: [bed]
+      sources: [game, movement, overnight]
+      rule: "Objects.BedFurniture.GetBedSpot and DoesTileHaveProperty identify the sleep trigger."
+      controls: "move onto the visible sleep target; choose_option on the resulting question."
+      observed: >-
+        Lines 6–10 distinguish blocked bed footprint, walkable side and sleep
+        target. From (9,9), interacting right left No Menu; moving to (10,9)
+        opened the question. Line 11 identified Yes. The overnight script checks
+        the later day after confirmation; these coordinates belong only to this save.
+    budget_tv:
+      covers: [television]
+      sources: [game, movement]
+      rule: "Objects.TV.checkForAction opens channel choices; selectChannel handles an answer."
+      controls: "interact upward from below the footprint; choose_option on displayed responses."
+      observed: >-
+        Lines 15–17 show standing at (1,6), a blocked move onto (1,5), then an
+        upward interaction with that footprint tile opening Select channel.
+        This verified approach does not establish all usable sides or channel outcomes.
+    entrance:
+      covers: [farmhouse_footprint, farmhouse_door, mailbox]
+      sources: [movement, low, history]
+      controls: "move on a standable tile; interact toward an adjacent door or mailbox."
+      observed: >-
+        Lines 19–23 show the farmhouse exit and two standable exterior porch
+        tiles. PROGRESS.md records upward interactions from the porch into the
+        house on turns 15 and 24 of the original free-play run. Low turn 105
+        records the empty-mail dialogue. The mailbox label lives in building.
+    growing:
+      covers: [dry_crop, watered_crop]
+      sources: [game, medium, water]
+      rule: >-
+        TerrainFeatures.HoeDirt.dayUpdate passes the soil state into Crop.newDay.
+        Crop.newDay checks season, the crop's water requirement and growth stage.
+      controls: "choose_item selects seeds, hoe or watering can; use acts toward the adjacent tile."
+      observed: >-
+        Medium turn 32 shows one dry seed-472 crop; turn 67 shows four watered
+        crops. The water check records the same crop tile before and after watering.
+        These snapshots do not measure growth time, harvesting or yield.
+    visible_menus:
+      covers: [starting_supplies, dialogue_choices, dialogue_message, chest, shop]
+      sources: [pilot, movement, medium, low, game]
+      rule: "Menus.ShopMenu.tryToPurchaseItem checks whether a purchase can proceed."
+      controls: >-
+        validate indexes the displayed entries from one; dispatch requests an
+        entire chest stack or one shop unit, or submits a dialogue response.
+      observed: >-
+        Movement lines 10 and 17 show sleep and channel responses; low turn
+        105 shows an empty response list. Medium turns 23–24 show a starter
+        package with 15 parsnip seeds, then the stack in inventory. Shop buying
+        is supported by dispatch; no purchase is claimed from those traces.
+
+  # Broader native mechanics. Retain here until a current observable trigger
+  # and usable control are known. The gap is the next verification question.
+  coverage:
+    calendar_weather_and_energy:
+      game: "Crop.IsInSeason and Crop.newDay check location and season. Farmer tracks stamina and exhaustion."
+      controls: "view exposes date, weather, energy and health; wait and sleep can advance time."
+      gap: "Verify local weather effects, fatigue and passing out separately. No thresholds in player text."
+      sources: [game, pilot, overnight]
+    cultivation_and_resources:
+      game: "Crop.harvest and RegrowsAfterHarvest distinguish harvesting from regrowth. GameLocation.spawnObjects handles forage spawns."
+      controls: "Tools and nearby objects are visible; the tool trace verifies clearing weeds and stone."
+      gap: "Check harvest-ready state, collectable forage and action results for unchanged or mis-targeted tiles."
+      sources: [game, pilot, tools_trace]
+    animals_and_buildings:
+      game: "FarmAnimal.pet, dayUpdate and CanGetProduceWithTool handle animal care and production. FarmAnimals.xnb and Buildings.xnb define types."
+      controls: "No dedicated animal or construction action. Directional interaction or tools may apply."
+      gap: "Check how an animal, feeding point or construction menu appears and which operations finish."
+      sources: [game, data, pilot]
+    fishing:
+      game: "Tools.FishingRod handles casting and hooking; some catches open a BobberBar minigame."
+      controls: "A selected rod could receive use; the pilot exposes no press-and-hold minigame input."
+      gap: "Verify acquisition, casting, bite visibility and whether a catch can complete."
+      sources: [game, pilot]
+    mining_and_combat:
+      game: "Locations.MineShaft.createLadderDown creates a descent. Farmer.takeDamage handles monster damage."
+      controls: "Movement, tools, interaction and health exist; farm stone removal has a live trace."
+      gap: "Verify mine entry, ladder labels, weapon swings, damage feedback and descent."
+      sources: [game, pilot, tools_trace]
+    shops_shipping_and_storage:
+      game: "Menus.ShopMenu implements purchasing; Buildings.ShippingBin.shipItem accepts items for shipping."
+      controls: "Buying one displayed item and taking a listed chest stack are implemented."
+      gap: "Verify shop purchase and funds change, selling, depositing, shipping and next-day proceeds."
+      sources: [game, pilot, medium]
+    crafting_cooking_and_machines:
+      game: "CraftingRecipe checks and consumes ingredients. Object.PlaceInMachine and OutputMachine handle machine input and output."
+      controls: "Inventory is visible. There is no general crafting or cooking tab action."
+      gap: "Check machine labels, input and collection separately from recipe and kitchen interfaces."
+      sources: [game, pilot]
+    characters_relationships_and_skills:
+      game: "NPC.checkSchedule and receiveGift handle daily schedules and gifts. Farmer.gainExperience updates skill experience."
+      controls: "Visible people can be approached and interacted with; the pilot exposes no skills or social tab."
+      gap: "Verify talk versus gift with a selected item, friendship feedback and level-up menu handling."
+      sources: [game, pilot]
+    quests_events_and_progression:
+      game: "Quests.Quest defines objectives and rewards. Festivals and SpecialOrders.xnb contain events and orders. Locations.CommunityCenter.checkBundle and areaCompleteReward handle bundle progress."
+      controls: "Dialogue choices are available when listed. There is no action to open the quest journal."
+      gap: "Verify reading and accepting requests, event-specific menus, bundle donations and reward collection."
+      sources: [game, data, pilot]

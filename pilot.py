@@ -103,13 +103,36 @@ def notebook_instructions(features):
 NOTEBOOK_INSTRUCTIONS = notebook_instructions(MemoryFeatures())
 
 
-def model_instructions(goal, features):
+def model_instructions(goal, features, *, mechanics=MECHANICS_GUIDE):
     """Combine the runner's goal, active memory instructions and common mechanics guide."""
     notebook = notebook_instructions(features)
-    prompt = " ".join(filter(None, (goal, notebook))) + "\n\n" + MECHANICS_GUIDE
+    prompt = " ".join(filter(None, (goal, notebook))) + "\n\n" + mechanics
     if features.exploration_grid:
         prompt += "\n\n" + GRID_GUIDE
     return prompt
+
+
+
+def free_play_instructions(features, guidance=None):
+    """Build the static free-play prompt for the selected mechanics treatment.
+
+    Both conditions retain the exact same notebook and grid instructions.
+    """
+    if guidance is None:
+        return model_instructions(PILOT_GOAL, features)
+    return model_instructions(guidance.objective, features, mechanics=guidance.common)
+
+
+
+def apply_guidance(inputs, guidance):
+    """Attach visible hint texts to this decision and return their IDs for the trace.
+
+    The caller supplies a fresh request dict. Only the evaluator sees the IDs.
+    """
+    matches = guidance.match(inputs["world"])
+    if matches:
+        inputs["local_guidance"] = list(matches.values())
+    return list(matches)
 
 
 INSTRUCTIONS = model_instructions(PILOT_GOAL, MemoryFeatures())
@@ -463,7 +486,7 @@ def paused_turn(client, turn, record):
 
 
 def run_pilot(client, decide, record, *, limit=CALL_LIMIT, delay=time.sleep, map_archive=None, features=MemoryFeatures(),
-              spend_limit=None, check_opening=None):
+              spend_limit=None, check_opening=None, guidance=None):
     """Run one bounded free-play episode and return completed or budget_exhausted.
 
     client reads and acts on the game; decide makes one model request; record writes a trace
@@ -471,12 +494,12 @@ def run_pilot(client, decide, record, *, limit=CALL_LIMIT, delay=time.sleep, map
     """
     return run_agent(client, decide, record, limit=limit, delay=delay, start_check=require_start,
                      reached_goal=calendar, confirm_goal=finish_morning, map_archive=map_archive, features=features,
-                     spend_limit=spend_limit, check_opening=check_opening)
+                     spend_limit=spend_limit, check_opening=check_opening, guidance=guidance)
 
 
 def run_agent(client, decide, record, *, limit, delay, start_check, reached_goal, confirm_goal,
               gameplay_capture=None, map_archive=None, exploration=None, features=None, archive_gameplay=False,
-              spend_limit=None, check_opening=None):
+              spend_limit=None, check_opening=None, guidance=None):
     """Run one fresh decision history using the supplied start and completion checks.
 
     Both experiments share one paused observe/decide/validate/dispatch cycle.
@@ -527,6 +550,8 @@ def run_agent(client, decide, record, *, limit, delay, start_check, reached_goal
                 if memory:
                     inputs["notebook"] = memory
                 event = {"event": "request", "turn": turn, "input": inputs}
+                if guidance is not None:
+                    event["guidance_rules"] = apply_guidance(inputs, guidance)
                 images = {}
                 if map_requested and before["menu"]["type"] == "Map":
                     images["map_png"] = client.map_png()
@@ -657,7 +682,8 @@ def summarize(events):
 
 
 def trace_episode(client, key, trace, *, features, horizon, spend_limit=None, check_opening=None,
-                  reasoning_effort=REASONING_EFFORT, max_output_tokens=MAX_OUTPUT_TOKENS, metadata=None):
+                  reasoning_effort=REASONING_EFFORT, max_output_tokens=MAX_OUTPUT_TOKENS, metadata=None,
+                  guidance=None):
     """Play from the loaded save and return the outcome after flushing a new JSONL trace.
 
     The horizon goes into model inputs. A separate spending limit can end an experiment
@@ -678,7 +704,7 @@ def trace_episode(client, key, trace, *, features, horizon, spend_limit=None, ch
                 print(f"Turn {event['turn']} | Spring {s['day']} {s['time']:04} | "
                       f"{s['location']} {s['position']}", flush=True)
         print(f"Trace: {trace}", flush=True)
-        instructions = model_instructions(PILOT_GOAL, features)
+        instructions = free_play_instructions(features, guidance)
         tools = model_tools(features)
         record({"event": "start", "memory_features": asdict(features), "model": MODEL, "limit": horizon, "instructions": instructions,
                 "tools": tools, "provider_transport": "openai_sdk_pooled",
@@ -691,7 +717,7 @@ def trace_episode(client, key, trace, *, features, horizon, spend_limit=None, ch
                                  reasoning_effort=reasoning_effort, max_output_tokens=max_output_tokens)
                 outcome = run_pilot(client, decide, record, limit=horizon, features=features,
                                     map_archive=trace.with_suffix(".map-images"), spend_limit=spend_limit,
-                                    check_opening=check_opening)
+                                    check_opening=check_opening, guidance=guidance)
         except INTERRUPTIONS as exc:
             outcome = "interrupted"
             if not failure_recorded:

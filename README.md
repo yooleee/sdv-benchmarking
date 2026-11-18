@@ -25,7 +25,7 @@ git -C StarDojo checkout f36b55a6be5678692daab14773554b46a31b90a3
 git -C StarDojo apply ../patches/stardojo-observations.patch
 python3.12 -m venv .venv
 source .venv/bin/activate
-python -m pip install cbor==1.0.0 msgpack==1.1.1 python-dotenv==1.1.1 Pillow==13.0.0 openai==3.19.2 httpx2==2.16.2 httpcore2==2.16.2
+python -m pip install cbor==1.0.0 msgpack==1.1.1 python-dotenv==1.1.1 Pillow==13.0.0 PyYAML==6.0.2 openai==3.19.2 httpx2==2.16.2 httpcore2==2.16.2
 python -m unittest discover -q
 ```
 
@@ -34,6 +34,8 @@ The [local mod patch](patches/stardojo-observations.patch) adds local tile passa
 For structured-state pilots, pass `--no-routine-screenshots` when launching the patched game through SMAPI. The default is on. The map action requests its own PNG in either mode. The standalone screenshot benchmark and map-check scripts were retired on November 18, 2026. The [historical timing and map results](PROGRESS.md#screenshot-overhead-on-spring-2) and raw evidence under `runs/20261111T213408Z-screenshots/` remain preserved. The retired scripts remain available in Git history.
 
 Start the game through SMAPI and load a Spring 1 farmhouse morning with menus closed. With the environment activated, `python pilot.py --check-start` verifies the game connection without calling a model. To start a paid episode, use `python pilot.py --env-file /path/to/.env` with an `OPENAI_API_KEY`. Use `--max-calls N` for a lower ceiling and Ctrl-C to interrupt. The pilot attempts to resume the clock on interruption.
+
+For the earlier three-day medium-effort guidance comparison, run `python prompt_comparison.py preview runs/NEW_PAIR` with the November 14 archives present. This writes the paired example requests and a readable prompt diff for that earlier YAML-versus-current-guidance setup, not the forthcoming Radius3-versus-Viewport comparison. The live command (`python prompt_comparison.py run --help`) runs one leg at a time from the title screen, YAML first and current guidance second. Restore the preserved Spring 1 main save and SaveGameInfo into the game's working slot before each leg. Both legs verify those files before loading the slot.
 
 Each episode writes a JSONL trace under the local `runs/` directory. For an interrupted episode, inspect the `interruption` events before the final `end` summary. Transport failures include the service, operation, stage, UTC timestamp, elapsed seconds and timeout setting. StarDojo failures also include reply bytes received and command outcome. The [progress report](PROGRESS.md) records the first pilot findings and the screenshot comparison. Open questions are in the [roadmap](roadmap.md), and known problems in [issues.md](issues.md).
 
