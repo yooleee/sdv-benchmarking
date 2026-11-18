@@ -1,22 +1,22 @@
 diff --git a/StardojoMod/ModEntry.cs b/StardojoMod/ModEntry.cs
-index c4cafc2..daa54bf 100644
+index c4cafc2..292eb63 100644
 --- a/StardojoMod/ModEntry.cs
 +++ b/StardojoMod/ModEntry.cs
 @@ -127,7 +127,7 @@ namespace observeSpaceTest
              helper.ConsoleCommands.Add("energy_1", "choose in a dialogue", energy);
- 
- 
+
+
 -            Actions.initPixelData();
 +            Actions.SetRoutineScreenshots(!args.Contains("--no-routine-screenshots"));
          }
- 
+
          private void energy(string command, string[] args)
 @@ -253,7 +253,7 @@ namespace observeSpaceTest
- 
+
          private async Task waitForReady(string methodName)
          {
 -            if (methodName == "resume" || methodName == "pause" || methodName == "observe" || methodName == "get_surroundings" || methodName == "load_game_record" || methodName == "observe_v2")
-+            if (methodName == "resume" || methodName == "pause" || methodName == "observe" || methodName == "get_surroundings" || methodName == "load_game_record" || methodName == "observe_v2" || methodName == "get_map_png" || methodName == "get_gameplay_png" || methodName == "get_local_gameplay_png")
++            if (methodName == "resume" || methodName == "pause" || methodName == "observe" || methodName == "get_surroundings" || methodName == "load_game_record" || methodName == "observe_v2" || methodName == "observe_v3" || methodName == "capture_viewport" || methodName == "get_map_png" || methodName == "get_gameplay_png" || methodName == "get_local_gameplay_png")
              {
                  return;
              }
@@ -28,7 +28,7 @@ index c4cafc2..daa54bf 100644
 \ No newline at end of file
 +}
 diff --git a/StardojoMod/actions/Actions.cs b/StardojoMod/actions/Actions.cs
-index f1d6de6..d42d82a 100644
+index f1d6de6..2a55781 100644
 --- a/StardojoMod/actions/Actions.cs
 +++ b/StardojoMod/actions/Actions.cs
 @@ -81,6 +81,7 @@ namespace ActionSpace.actions
@@ -46,7 +46,7 @@ index f1d6de6..d42d82a 100644
 +            [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
 +            public int? WaterLeft { get; set; }
          }
- 
+
          public class CurrentInventoryData
 @@ -1952,6 +1955,7 @@ namespace ActionSpace.actions
              public FarmData Farm { get; set; }
@@ -56,7 +56,105 @@ index f1d6de6..d42d82a 100644
              public byte[]? ScreenShot { get; set; }
              public List<BuildingInfo> Buildings { get; set; }
              public List<CropInfo> Crops { get; set; }
-@@ -2352,7 +2356,8 @@ namespace ActionSpace.actions
+@@ -1961,6 +1965,8 @@ namespace ActionSpace.actions
+             public CallBackData CallBackData { get; set; }
+             public List<TileInfo> SurroundingsData { get; set; }
+             public List<FurnitureInfo> Furnitures { get; set; }
++            [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
++            public object? Observation { get; set; }
+         }
+
+         public class CallBackData
+@@ -2063,7 +2069,78 @@ namespace ActionSpace.actions
+             return j_info;
+         }
+
+-        private static GameData GatherGameData(int size, Mod mod)
++        /// <summary>Export one atomic update-thread observation with explicit spatial coverage.</summary>
++        /// <param name="mode">radius3 for the control, or viewport for the camera treatment.</param>
++        /// <param name="mod">The active SMAPI mod used by existing state extractors.</param>
++        /// <returns>JSON with v3 metadata, or an explicit unavailable status without world facts.</returns>
++        /// <remarks>
++        /// This captures state on the command's update tick, not a synchronized screenshot.
++        /// It never waits while paused; the client resumes before retrying a transition.
++        /// </remarks>
++        public static string ExportGameData_v3(string mode, Mod mod)
++        {
++            string captureId = Guid.NewGuid().ToString("N");
++            string Unavailable(string status, string reason) => JsonConvert.SerializeObject(new {
++                Observation = new { version = 3, mode, status, reason,
++                    capture_id = captureId, capture_phase = "update" }
++            });
++            if (mode != "radius3" && mode != "viewport")
++                return Unavailable("unsupported", "unknown_mode");
++            if (!Context.IsWorldReady || Game1.currentLocation?.Map == null)
++                return Unavailable("transition", "world_not_ready");
++            if (Context.IsSplitScreen || Game1.eventUp || Game1.currentMinigame != null)
++                return Unavailable("unsupported", "split_screen_event_or_minigame");
++            if (Game1.currentLocation != Game1.player.currentLocation || Game1.IsFading() || Game1.fadeToBlack ||
++                Game1.activeClickableMenu is SaveGameMenu || Game1.player.UsingTool || Game1.player.isEating ||
++                Game1.player.FarmerSprite.isUsingWeapon() || Game1.player.FarmerSprite.isOnToolAnimation() ||
++                Game1.player.FarmerSprite.isPassingOut())
++                return Unavailable("transition", "fade_or_action_in_progress");
++
++            var location = Game1.currentLocation;
++            var layer = location.Map.GetLayer("Back");
++            if (layer == null)
++                return Unavailable("unsupported", "missing_ground_layer");
++            var camera = Game1.viewport;
++            var viewport = new[] { camera.X, camera.Y, camera.Width, camera.Height };
++            var mapSize = new[] { layer.LayerWidth, layer.LayerHeight };
++            int tileSize = Game1.tileSize;
++            var player = Game1.player.TilePoint;
++            bool menuOpen = Game1.activeClickableMenu != null;
++            var bounds = menuOpen ? new[] { 0, 0, 0, 0 } : mode == "viewport"
++                ? ObservationGeometry.ViewportBounds(viewport, mapSize, tileSize)
++                : ObservationGeometry.RadiusBounds(player.X, player.Y, mapSize);
++            var data = GatherGameData(3, mod, GetSurroundings(3, bounds));
++            // Unknown menus must not masquerade as an unobstructed world.
++            if (menuOpen && data.CurrentMenuData.type == "No Menu")
++                data.CurrentMenuData = new CurrentMenuData { type = Game1.activeClickableMenu.GetType().Name };
++            var exitViewport = mode == "viewport" ? viewport : new[] {
++                (player.X - 3) * tileSize, (player.Y - 3) * tileSize, 7 * tileSize, 7 * tileSize
++            };
++            data.Exits = data.Exits.Where(exit => {
++                if (exit.position is not Vector2 position) return false;
++                int x = (int)position.X, y = (int)position.Y;
++                if (menuOpen || (mode == "radius3" && Math.Max(Math.Abs(x - player.X), Math.Abs(y - player.Y)) > 3))
++                    return false;
++                if (ObservationGeometry.Includes(bounds, x, y)) return true;
++                var anchor = ObservationGeometry.BoundaryAnchor(exitViewport, mapSize, tileSize, x, y);
++                return anchor != null && ObservationGeometry.Includes(bounds, anchor[0], anchor[1]);
++            }).ToList();
++            var framebuffer = Game1.graphics.GraphicsDevice.PresentationParameters;
++            data.Observation = new {
++                version = 3, mode, status = menuOpen ? "menu" : "ready",
++                capture_id = captureId, capture_phase = "update", location = location.Name,
++                viewport, map_size = mapSize, tile_size = tileSize, tile_bounds = bounds,
++                zoom = Game1.options.zoomLevel, ui_scale = Game1.options.uiScale,
++                framebuffer_size = new[] { framebuffer.BackBufferWidth, framebuffer.BackBufferHeight }
++            };
++            // The routine buffer is unsynchronized and is never part of v3.
++            data.ScreenShot = null;
++            return JsonConvert.SerializeObject(data, new JsonSerializerSettings {
++                ReferenceLoopHandling = ReferenceLoopHandling.Ignore
++            });
++        }
++
++        private static GameData GatherGameData(int size, Mod mod, List<TileInfo>? observedTiles = null)
+         {
+             Console.WriteLine("time_point_0: "+ DateTime.Now.ToString("HH:mm:ss.fff"));
+             var playerData = GetPlayerData();
+@@ -2080,7 +2157,7 @@ namespace ActionSpace.actions
+             Console.WriteLine("time_point_6: " + DateTime.Now.ToString("HH:mm:ss.fff"));
+             var gameMetaData = GetGameMetaData();
+             Console.WriteLine("time_point_7: " + DateTime.Now.ToString("HH:mm:ss.fff"));
+-            var surroundingsData = GetSurroundings(size);
++            var surroundingsData = observedTiles ?? GetSurroundings(size);
+             Console.WriteLine("time_point_8: " + DateTime.Now.ToString("HH:mm:ss.fff"));
+
+
+@@ -2352,7 +2429,8 @@ namespace ActionSpace.actions
                  FacingDirection = Game1.player.facingDirection.Value,
                  Inventory = Game1.player.Items.Select(item => new InventoryItem {
                      Name = item?.Name,
@@ -66,7 +164,7 @@ index f1d6de6..d42d82a 100644
                  }).ToList(),
                  CurrentInventory = new CurrentInventoryData
                  {
-@@ -2690,4 +2695,22 @@ namespace ActionSpace.actions
+@@ -2690,6 +2768,24 @@ namespace ActionSpace.actions
              public string? exit_info { get; set; }
              public string? npc_info { get; set; }
              public bool? placeable { get; set; }
@@ -89,7 +187,9 @@ index f1d6de6..d42d82a 100644
 +            var bounds = new Microsoft.Xna.Framework.Rectangle(x * size + 1, y * size + 1, size - 2, size - 2);
 +            return !location.furniture.Any(item => item.furniture_type.Value != Furniture.rug && item.IntersectsForCollision(bounds));
          }
-@@ -2815,6 +2838,7 @@ namespace ActionSpace.actions
+
+         public static TileInfo GetTileInfo(string x, string y)
+@@ -2815,6 +2911,7 @@ namespace ActionSpace.actions
              var tile_info = new TileInfo
              {
                  position = position,
@@ -97,7 +197,33 @@ index f1d6de6..d42d82a 100644
                  object_at_tile = object_info,
                  terrain_at_tile = terrain_info,
                  building_info = builing_info,
-@@ -2920,6 +2944,8 @@ namespace ActionSpace.actions
+@@ -2830,7 +2927,12 @@ namespace ActionSpace.actions
+             return tile_info;
+         }
+
+-        public static List<TileInfo> GetSurroundings(int size)
++        /// <summary>Gather existing tile semantics within a radius or explicit clipped rectangle.</summary>
++        /// <param name="size">Legacy radius used when no rectangle is supplied.</param>
++        /// <param name="bounds">Optional half-open in-map tile bounds from ObservationGeometry.</param>
++        /// <returns>Measured tile records, including the existing shop-counter annotations.</returns>
++        /// <remarks>Sharing the extractor keeps semantic content identical between spatial treatments.</remarks>
++        public static List<TileInfo> GetSurroundings(int size, int[]? bounds = null)
+         {
+             var playPoint = Game1.player.TilePoint;
+             int xI = playPoint.X;
+@@ -2844,6 +2946,11 @@ namespace ActionSpace.actions
+             int maxX = Math.Min(mapWidth - 1, xI + size);
+             int minY = Math.Max(0, yI - size);
+             int maxY = Math.Min(mapHeight - 1, yI + size);
++            if (bounds != null)
++            {
++                minX = bounds[0]; minY = bounds[1];
++                maxX = bounds[2] - 1; maxY = bounds[3] - 1;
++            }
+
+             var tileInfoList = new List<TileInfo>();
+
+@@ -2920,6 +3027,8 @@ namespace ActionSpace.actions
          private static CurrentMenuData? GetCurrentMenuData()
          {
              var menu = Game1.activeClickableMenu;
@@ -106,10 +232,10 @@ index f1d6de6..d42d82a 100644
              List<SaleItemInfo> shopMenuData = new List<SaleItemInfo>();
              if (menu is ShopMenu shopMenu)
              {
-@@ -3035,9 +3061,50 @@ namespace ActionSpace.actions
+@@ -3035,9 +3144,50 @@ namespace ActionSpace.actions
              }
          }
- 
+
 -        public static void initPixelData()
 +        // This buffer belongs only to routine observations. CaptureMapPng draws independently.
 +        internal static void SetRoutineScreenshots(bool enabled)
@@ -157,10 +283,10 @@ index f1d6de6..d42d82a 100644
 +            texture.SaveAsPng(stream, width, height);
 +            return Convert.ToBase64String(stream.ToArray());
          }
- 
+
          public static void initSampleRate(int rate)
-@@ -3047,6 +3114,7 @@ namespace ActionSpace.actions
- 
+@@ -3047,6 +3197,7 @@ namespace ActionSpace.actions
+
          public static void updatePixelData(Mod mod)
          {
 +            if (!RoutineScreenshots) return;
@@ -168,11 +294,11 @@ index f1d6de6..d42d82a 100644
              {
                  var random = new Random();
 diff --git a/StardojoMod/actions/ActionsAPI.cs b/StardojoMod/actions/ActionsAPI.cs
-index bfc3478..5cd6b8b 100644
+index bfc3478..a5d6b20 100644
 --- a/StardojoMod/actions/ActionsAPI.cs
 +++ b/StardojoMod/actions/ActionsAPI.cs
 @@ -17,6 +17,56 @@ using StardewValley.Objects;
- 
+
  namespace ActionSpace.actions
  {
 +    // Subscribe only during measured movement blocks. Store samples in memory to
@@ -228,8 +354,28 @@ index bfc3478..5cd6b8b 100644
  	public static class ActionsAPI
  	{
          private static void LogToFile(string message, Mod mod)
-@@ -360,13 +410,160 @@ namespace ActionSpace.actions
- 
+@@ -257,6 +307,19 @@ namespace ActionSpace.actions
+             return data;
+         }
+
++        /// <summary>Return versioned camera or radius-three state without waiting through a paused fade.</summary>
++        /// <param name="mode">viewport or radius3.</param>
++        /// <param name="mod">Active SMAPI mod.</param>
++        /// <returns>JSON state with coverage, or an explicit unavailable status for client handling.</returns>
++        public static string observe_v3(string mode, Mod mod) => Actions.ExportGameData_v3(mode, mod);
++
++        /// <summary>Pair a paused observation with the final composited game frame for validation.</summary>
++        /// <param name="mode">viewport or radius3.</param>
++        /// <param name="mod">Active SMAPI mod.</param>
++        /// <returns>A JSON bundle with matching observation/image identifiers, or an explicit error.</returns>
++        public static Task<string> capture_viewport(string mode, Mod mod) =>
++            ActionSpace.patches.ViewportCapturePatch.Request(mode, mod);
++
+         public static byte[]? observe(string sizeS, Mod mod)
+         {
+             var size = int.Parse(sizeS);
+@@ -360,13 +423,160 @@ namespace ActionSpace.actions
+
          public static void open_map(Mod mod)
          {
 -            Game1.activeClickableMenu = new GameMenu();
@@ -291,7 +437,8 @@ index bfc3478..5cd6b8b 100644
 +        {
 +            var result = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
 +            void Capture(object? sender, RenderedEventArgs e)
-+            {
+             {
+-                newMenu.currentTab = 3;
 +                mod.Helper.Events.Display.Rendered -= Capture;
 +                try
 +                {
@@ -317,19 +464,18 @@ index bfc3478..5cd6b8b 100644
 +                    mod.Monitor.Log($"Gameplay capture failed: {exc.GetType().Name}", LogLevel.Error);
 +                    result.SetResult("capture_failed");
 +                }
-+            }
+             }
 +            mod.Helper.Events.Display.Rendered += Capture;
 +            return result.Task;
-+        }
-+
+         }
+
 +        // One local render for the exploration condition. Pixel coordinates are world
 +        // coordinates minus the camera origin only at 1:1 zoom in single-screen play.
 +        public static Task<string> get_local_gameplay_png(Mod mod)
 +        {
 +            var result = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
 +            void Capture(object? sender, RenderedEventArgs e)
-             {
--                newMenu.currentTab = 3;
++            {
 +                mod.Helper.Events.Display.Rendered -= Capture;
 +                try
 +                {
@@ -371,7 +517,7 @@ index bfc3478..5cd6b8b 100644
 +                    mod.Monitor.Log($"Local capture failed: {exc.Message}", LogLevel.Error);
 +                    result.SetResult("local_capture_failed");
 +                }
-             }
++            }
 +            mod.Helper.Events.Display.Rendered += Capture;
 +            return result.Task;
 +        }
@@ -384,15 +530,15 @@ index bfc3478..5cd6b8b 100644
 +            bool previous = Actions.RoutineScreenshots;
 +            Actions.SetRoutineScreenshots(bool.Parse(enabled));
 +            return previous;
-         }
- 
++        }
++
 +        public static bool start_frame_probe(Mod mod) => MovementFrames.Start(mod);
 +        public static string stop_frame_probe(Mod mod) => MovementFrames.Stop(mod);
 +
          public static async Task<bool> navigate(string name, Mod mod)
          {
              foreach (Warp warp in Game1.currentLocation.warps.ToList())
-@@ -522,6 +719,7 @@ namespace ActionSpace.actions
+@@ -522,6 +732,7 @@ namespace ActionSpace.actions
              var tile_info = new
              {
                  position = position,
@@ -400,3 +546,264 @@ index bfc3478..5cd6b8b 100644
                  object_at_tile = object_info,
                  terrain_at_tile = terrain_info,
                  building_info = builing_info,
+diff --git a/StardojoMod/actions/ObservationGeometry.cs b/StardojoMod/actions/ObservationGeometry.cs
+new file mode 100644
+index 0000000..55be166
+--- /dev/null
++++ b/StardojoMod/actions/ObservationGeometry.cs
+@@ -0,0 +1,79 @@
++using System;
++
++namespace ActionSpace.actions
++{
++    /// <summary>
++    /// Pure world-pixel and tile geometry for versioned observations. No game runtime
++    /// is required, so the exact clipping used by the mod can be checked offline.
++    /// Bounds are [left, top, right-exclusive, bottom-exclusive] in absolute tiles.
++    /// </summary>
++    public static class ObservationGeometry
++    {
++        /// <summary>Return in-map ground tiles with positive-area camera intersection.</summary>
++        /// <param name="viewport">World pixels: left, top, width, height, already adjusted for zoom.</param>
++        /// <param name="mapSize">Map width and height in tiles.</param>
++        /// <param name="tileSize">World pixels per tile.</param>
++        /// <returns>Half-open tile bounds, possibly empty.</returns>
++        /// <remarks>Floor handles negative camera origins. Ceiling includes partially visible edge tiles.</remarks>
++        public static int[] ViewportBounds(int[] viewport, int[] mapSize, int tileSize)
++        {
++            if (viewport.Length != 4 || mapSize.Length != 2 || tileSize <= 0 ||
++                viewport[2] <= 0 || viewport[3] <= 0 || mapSize[0] <= 0 || mapSize[1] <= 0)
++                throw new ArgumentException("Invalid observation dimensions.");
++            return new[] {
++                (int)Math.Clamp(Math.Floor((double)viewport[0] / tileSize), 0, mapSize[0]),
++                (int)Math.Clamp(Math.Floor((double)viewport[1] / tileSize), 0, mapSize[1]),
++                (int)Math.Clamp(Math.Ceiling(((double)viewport[0] + viewport[2]) / tileSize), 0, mapSize[0]),
++                (int)Math.Clamp(Math.Ceiling(((double)viewport[1] + viewport[3]) / tileSize), 0, mapSize[1])
++            };
++        }
++
++        /// <summary>Return the radius-three control's in-map tile rectangle.</summary>
++        /// <param name="x">Farmer's absolute tile X.</param>
++        /// <param name="y">Farmer's absolute tile Y.</param>
++        /// <param name="mapSize">Map width and height in tiles.</param>
++        /// <returns>Half-open bounds clipped to the map, without assuming a centered camera.</returns>
++        /// <remarks>This is the legacy spatial treatment, independent of the viewport treatment.</remarks>
++        public static int[] RadiusBounds(int x, int y, int[] mapSize) => new[] {
++            Math.Clamp(x - 3, 0, mapSize[0]), Math.Clamp(y - 3, 0, mapSize[1]),
++            Math.Clamp(x + 4, 0, mapSize[0]), Math.Clamp(y + 4, 0, mapSize[1])
++        };
++
++        /// <summary>Return whether an absolute tile lies inside half-open tile bounds.</summary>
++        public static bool Includes(int[] bounds, int x, int y) =>
++            bounds[0] <= x && x < bounds[2] && bounds[1] <= y && y < bounds[3];
++
++        /// <summary>Locate a visible map-edge entrance whose warp trigger is one tile outside.</summary>
++        /// <param name="viewport">World-pixel coverage rectangle, or the control's radius rectangle.</param>
++        /// <param name="mapSize">Map width and height in tiles.</param>
++        /// <param name="tileSize">World pixels per tile.</param>
++        /// <param name="x">Original trigger tile X, retained for movement.</param>
++        /// <param name="y">Original trigger tile Y, retained for movement.</param>
++        /// <returns>The in-map anchor, or null for a hidden, distant, or corner trigger.</returns>
++        /// <remarks>
++        /// A boundary line may coincide with a screen edge, but its along-edge span
++        /// must overlap positively. This labels an entrance, not off-map terrain.
++        /// </remarks>
++        public static int[]? BoundaryAnchor(int[] viewport, int[] mapSize, int tileSize, int x, int y)
++        {
++            double left = viewport[0], top = viewport[1];
++            double right = left + viewport[2], bottom = top + viewport[3];
++            int width = mapSize[0], height = mapSize[1];
++            if ((x == -1 || x == width) && y >= 0 && y < height)
++            {
++                double edge = x == -1 ? 0 : (double)width * tileSize;
++                if (left <= edge && edge <= right &&
++                    Math.Max(top, (double)y * tileSize) < Math.Min(bottom, ((double)y + 1) * tileSize))
++                    return new[] { x == -1 ? 0 : width - 1, y };
++            }
++            if ((y == -1 || y == height) && x >= 0 && x < width)
++            {
++                double edge = y == -1 ? 0 : (double)height * tileSize;
++                if (top <= edge && edge <= bottom &&
++                    Math.Max(left, (double)x * tileSize) < Math.Min(right, ((double)x + 1) * tileSize))
++                    return new[] { x, y == -1 ? 0 : height - 1 };
++            }
++            return null;
++        }
++    }
++}
+diff --git a/StardojoMod/patches/ViewportCapturePatch.cs b/StardojoMod/patches/ViewportCapturePatch.cs
+new file mode 100644
+index 0000000..7b19a06
+--- /dev/null
++++ b/StardojoMod/patches/ViewportCapturePatch.cs
+@@ -0,0 +1,170 @@
++using System;
++using System.IO;
++using System.Threading;
++using System.Threading.Tasks;
++using ActionSpace.actions;
++using HarmonyLib;
++using Microsoft.Xna.Framework;
++using Microsoft.Xna.Framework.Graphics;
++using Newtonsoft.Json;
++using Newtonsoft.Json.Linq;
++using StardewModdingAPI;
++using StardewValley;
++
++namespace ActionSpace.patches
++{
++    /// <summary>
++    /// Capture the final composited frame before presentation, paired with unchanged
++    /// paused game state. SMAPI's Rendered event precedes world/UI composition.
++    /// The hook is inert unless the diagnostic capture_viewport command is pending.
++    /// </summary>
++    [HarmonyPatch(typeof(Game1), "Draw", new Type[] { typeof(GameTime) })]
++    public static class ViewportCapturePatch
++    {
++        private sealed class Pending
++        {
++            internal readonly string Mode;
++            internal readonly Mod Mod;
++            internal readonly TaskCompletionSource<string> Result = new(TaskCreationOptions.RunContinuationsAsynchronously);
++            internal JObject? Before;
++            internal bool Composed;
++            internal Pending(string mode, Mod mod) { Mode = mode; Mod = mod; }
++        }
++
++        private static Pending? pending;
++
++        /// <summary>Request one paused frame, refusing overlap and expiring after five seconds.</summary>
++        /// <param name="mode">viewport or radius3, as used by observe_v3.</param>
++        /// <param name="mod">Active mod supplying the existing state extractors.</param>
++        /// <returns>A JSON capture bundle, or an explicit capture error.</returns>
++        /// <remarks>Timeout cleanup does not depend on another draw or update tick arriving.</remarks>
++        public static async Task<string> Request(string mode, Mod mod)
++        {
++            if (!Game1.paused) return Error("not_paused");
++            if (mode != "viewport" && mode != "radius3") return Error("unknown_mode");
++            var request = new Pending(mode, mod);
++            if (Interlocked.CompareExchange(ref pending, request, null) != null)
++                return Error("capture_busy");
++            if (await Task.WhenAny(request.Result.Task, Task.Delay(5000)) != request.Result.Task)
++                Complete(request, Error("capture_timeout"));
++            return await request.Result.Task;
++        }
++
++        private static string Error(string reason) => JsonConvert.SerializeObject(new { error = reason });
++
++        /// <summary>Finish only this request, so a late frame cannot overwrite a later capture.</summary>
++        private static void Complete(Pending request, string result)
++        {
++            if (Interlocked.CompareExchange(ref pending, null, request) == request)
++                request.Result.TrySetResult(result);
++        }
++
++        /// <summary>Witness successful world/UI composition rather than infer it from the final target.</summary>
++        /// <remarks>renderScreenBuffer resets the target even when it skips composition.</remarks>
++        [HarmonyPatch(typeof(Game1), "renderScreenBuffer")]
++        private static class Composition
++        {
++            private static void Prefix(Game1 __instance, RenderTarget2D target_screen, out Pending? __state)
++            {
++                __state = null;
++                var request = Volatile.Read(ref pending);
++                if (request?.Before == null || __instance != Game1.game1) return;
++                if (__instance.takingMapScreenshot || LocalMultiplayer.IsLocalMultiplayer() ||
++                    !__instance.ShouldDrawOnBuffer() || target_screen == null ||
++                    target_screen.IsDisposed || target_screen.IsContentLost ||
++                    __instance.uiScreen == null || __instance.uiScreen.IsDisposed ||
++                    __instance.uiScreen.IsContentLost)
++                    return;
++                __state = request;
++            }
++
++            private static void Postfix(Pending? __state)
++            {
++                // Harmony postfixes run after a normal return, not after a rendering exception.
++                if (__state != null && Volatile.Read(ref pending) == __state)
++                    __state.Composed = true;
++            }
++        }
++
++        /// <summary>Freeze the raw observation at the start of the requested main-game frame.</summary>
++        public static void Prefix(Game1 __instance)
++        {
++            var request = Volatile.Read(ref pending);
++            if (request == null || __instance != Game1.game1) return;
++            // A previous Draw can throw after composition and never reach our postfix.
++            // The next frame must establish its own composition evidence.
++            request.Composed = false;
++            try
++            {
++                if (!Game1.paused) { Complete(request, Error("not_paused")); return; }
++                var raw = JObject.Parse(Actions.ExportGameData_v3(request.Mode, request.Mod));
++                string? status = (string?)raw["Observation"]?["status"];
++                if (status != "ready" && status != "menu")
++                {
++                    Complete(request, JsonConvert.SerializeObject(new { error = "world_unavailable", observation = raw }));
++                    return;
++                }
++                request.Before = raw;
++            }
++            catch (Exception exc)
++            {
++                request.Mod.Monitor.Log($"Viewport capture preparation failed: {exc.GetType().Name}", LogLevel.Error);
++                Complete(request, Error("capture_failed"));
++            }
++        }
++
++        /// <summary>Read the composed backbuffer only if the same paused world survived the draw.</summary>
++        /// <remarks>
++        /// Compare all inputs used by pilot.view, including geometry and supplemental
++        /// crop/door/exit records. Ignore only the per-observation generated identifier.
++        /// </remarks>
++        public static void Postfix(Game1 __instance)
++        {
++            var request = Volatile.Read(ref pending);
++            if (request?.Before == null || __instance != Game1.game1) return;
++            try
++            {
++                if (!Game1.paused) { Complete(request, Error("not_paused")); return; }
++                var before = request.Before;
++                var after = JObject.Parse(Actions.ExportGameData_v3(request.Mode, request.Mod));
++                after["Observation"]!["capture_id"] = before["Observation"]!["capture_id"];
++                foreach (string field in new[] { "Observation", "Player", "GameState", "CurrentMenuData",
++                    "SurroundingsData", "Crops", "Buildings", "Furnitures", "Exits" })
++                {
++                    if (!JToken.DeepEquals(before[field], after[field]))
++                    { Complete(request, Error("frame_changed")); return; }
++                }
++                var device = Game1.graphics.GraphicsDevice;
++                var pp = device.PresentationParameters;
++                int width = pp.BackBufferWidth, height = pp.BackBufferHeight;
++                if (!request.Composed || device.GetRenderTargets().Length != 0 || Game1.uiMode ||
++                    device.Viewport.X != 0 || device.Viewport.Y != 0 ||
++                    device.Viewport.Width != width || device.Viewport.Height != height)
++                { Complete(request, Error("unverified_render_surface")); return; }
++                var pixels = new Color[width * height];
++                device.GetBackBufferData(pixels);
++                using var texture = new Texture2D(device, width, height);
++                texture.SetData(pixels);
++                using var stream = new MemoryStream();
++                texture.SaveAsPng(stream, width, height);
++                byte[] png = stream.ToArray();
++                using var hash = System.Security.Cryptography.SHA256.Create();
++                before["Observation"]!["capture_phase"] = "rendered";
++                Complete(request, JsonConvert.SerializeObject(new {
++                    observation = before,
++                    image = new {
++                        capture_id = (string?)before["Observation"]!["capture_id"],
++                        phase = "rendered", width, height,
++                        sha256 = Convert.ToHexString(hash.ComputeHash(png)).ToLowerInvariant(),
++                        png = Convert.ToBase64String(png)
++                    }
++                }));
++            }
++            catch (Exception exc)
++            {
++                request.Mod.Monitor.Log($"Viewport capture failed: {exc.GetType().Name}", LogLevel.Error);
++                Complete(request, Error("capture_failed"));
++            }
++        }
++    }
++}

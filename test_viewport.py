@@ -1,0 +1,530 @@
+"""Check viewport observations at the mod/client, memory, and decision boundaries offline."""
+
+import json
+from itertools import chain, cycle
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+import pilot
+from baseline import action_payload
+from exploration_map import ExplorationMap, replay
+from memory_features import MemoryFeatures
+from stardew_guidance import StardewGuidance
+from test_pilot import Game, response
+from tile_findings import link_tiles, observe_findings
+
+
+def viewport_raw(*, mode="viewport", status="ready"):
+    """Return a complete synthetic capture with a clamped camera east of the farmer.
+
+    Args:
+        mode: Version-three coverage treatment.
+        status: Whether the world is available or covered by a menu.
+
+    Returns:
+        Raw mod-shaped data containing six measured ground tiles.
+
+    Why:
+        The camera is deliberately not centered on the farmer, so a radius-based
+        implementation cannot accidentally satisfy the viewport contract.
+    """
+    raw = json.loads(Game().observe())
+    raw["Observation"] = {
+        "version": 3, "mode": mode, "status": status,
+        "capture_id": "fixture-1", "capture_phase": "update",
+        "location": "FarmHouse", "viewport": [512, 256, 128, 129],
+        "map_size": [12, 12], "tile_size": 64,
+        "tile_bounds": [8, 4, 10, 7], "zoom": 1.0, "ui_scale": 1.0,
+        "framebuffer_size": [128, 129],
+    }
+    raw["SurroundingsData"] = [
+        {"position": [x, y], "static_passable": (x, y) != (9, 5)}
+        for y in (4, 5, 6) for x in (8, 9)
+    ]
+    return raw
+
+
+class ProjectionTests(unittest.TestCase):
+    def test_camera_bounds_include_partial_tiles_and_exclude_offscreen_facts(self):
+        # The eastern column is four tiles from the farmer. Its last row is one
+        # pixel tall onscreen; the next column merely touches the camera boundary.
+        raw = viewport_raw()
+        raw["SurroundingsData"] += [
+            {"position": [10, 4], "object_at_tile": "offscreen"},
+            {"position": [5, 5], "object_at_tile": "near-but-offscreen"},
+        ]
+        raw["Crops"] = [{"position": "10, 4", "isWatered": True}]
+        raw["Buildings"] = [{"name": "offscreen", "doorPosition": "10, 4"}]
+        raw["Exits"] = [{"position": "10, 4", "target": "offscreen"}]
+        world = pilot.view(raw)
+        self.assertEqual([t["position"] for t in world["tiles"]],
+                         [[8, 4], [9, 4], [8, 5], [9, 5], [8, 6], [9, 6]])
+        self.assertEqual(world["coverage"], raw["Observation"])
+        self.assertFalse(world["tiles"][3]["static_passable"])
+        self.assertNotIn("offscreen", json.dumps(world))
+
+    def test_boundary_exit_has_anchor_but_no_fabricated_terrain(self):
+        # The right edge of a 12-tile map is visible exactly at the screen edge.
+        # Another exit one row below the screen must not be discovered.
+        raw = viewport_raw()
+        raw["Observation"].update(viewport=[640, 256, 128, 128], tile_bounds=[10, 4, 12, 6])
+        raw["SurroundingsData"] = [{"position": [x, y], "static_passable": True}
+                                   for y in (4, 5) for x in (10, 11)]
+        raw["Exits"] = [{"position": f"12, {y}", "target": name}
+                        for y, name in ((5, "Town"), (6, "Offscreen"))]
+        world = pilot.view(raw)
+        exits = [t for t in world["tiles"] if "exit" in t]
+        self.assertEqual(exits, [{"position": [12, 5], "exit": "Town",
+                                 "visibility_basis": "boundary_entrance", "anchor": [11, 5]}])
+
+    def test_menu_does_not_reveal_tiles_behind_it(self):
+        # The raw response can carry broad game state. A menu observation must
+        # never turn those records into newly seen terrain or entrance labels.
+        raw = viewport_raw(status="menu")
+        raw["Observation"]["tile_bounds"] = [0, 0, 0, 0]
+        raw["CurrentMenuData"] = {"type": "Map"}
+        raw["Exits"] = [{"position": "8, 4", "target": "Town"}]
+        self.assertEqual(pilot.view(raw)["tiles"], [])
+
+    def test_missing_or_inconsistent_geometry_fails_instead_of_falling_back(self):
+        # Versioned captures are complete rectangles. Missing cells, mismatched
+        # locations, and an unknown version are not equivalent to empty terrain.
+        for field, value in (("tile_bounds", [8, 4, 11, 7]), ("location", "Town"), ("version", 4)):
+            raw = viewport_raw()
+            raw["Observation"][field] = value
+            with self.subTest(field=field), self.assertRaises(pilot.TrialError):
+                pilot.view(raw)
+        raw = viewport_raw()
+        raw["SurroundingsData"].pop()
+        with self.assertRaisesRegex(pilot.TrialError, "missing ground"):
+            pilot.view(raw)
+
+    def test_malformed_ground_coordinates_cannot_hide_a_missing_tile(self):
+        # Counting records only proves completeness when each unique coordinate
+        # is an integer pair. Fractional and extra-dimensional positions break it.
+        for position in ([8.5, 4], [8, 4, 99], [True, 4], "8,4", None):
+            raw = viewport_raw()
+            raw["SurroundingsData"][0]["position"] = position
+            with self.subTest(position=position), self.assertRaisesRegex(pilot.TrialError, "coordinate"):
+                pilot.view(raw)
+
+    def test_radius_control_remains_clipped_to_the_map(self):
+        # The v3 control keeps the old radius geometry, including map clipping,
+        # rather than accidentally using the camera rectangle from the treatment.
+        raw = viewport_raw(mode="radius3")
+        raw["Player"]["Position"] = {"X": 0, "Y": 11}
+        raw["Observation"]["tile_bounds"] = [0, 8, 4, 12]
+        raw["SurroundingsData"] = [{"position": [x, y], "static_passable": True}
+                                   for y in range(8, 12) for x in range(4)]
+        raw["Exits"] = [{"position": "-1, 10", "target": "Farm"},
+                        {"position": "-2, 10", "target": "TooFarOutsideMap"}]
+        world = pilot.view(raw)
+        self.assertEqual(len(world["tiles"]), 17)
+        self.assertEqual([t["position"] for t in world["tiles"] if "exit" in t], [[-1, 10]])
+
+
+class MovementTests(unittest.TestCase):
+    def test_wider_visibility_does_not_allow_longer_moves(self):
+        # [9,5] is onscreen but four tiles east of the farmer. [8,5] is legal.
+        world = pilot.view(viewport_raw())
+        with self.assertRaisesRegex(ValueError, "three"):
+            pilot.validate(response("move", dx=4, dy=0, current_plan=None), world)
+        name, args, _ = pilot.validate(response("move", dx=3, dy=0, current_plan=None), world)
+        self.assertEqual((name, args), ("move", {"dx": 3, "dy": 0}))
+
+    def test_target_must_have_been_in_the_decision_observation(self):
+        # A camera change after inference must not legitimize an invented target.
+        world = pilot.view(viewport_raw())
+        decision = {**world, "tiles": []}
+        with self.assertRaisesRegex(ValueError, "decision"):
+            pilot.validate(response("move", dx=3, dy=0, current_plan=None), world, decision_world=decision)
+
+
+class ClientTests(unittest.TestCase):
+    def test_versioned_mode_is_explicit_and_never_silently_downgrades(self):
+        # Fake only the game transport. An old installed DLL must fail before a
+        # paid request, while existing callers still use the legacy command.
+        with patch.object(pilot.PilotClient, "_post_message", return_value=json.dumps(viewport_raw())) as post:
+            client = pilot.PilotClient(10783, observation_mode="viewport")
+            self.assertEqual(pilot.observe(client)["coverage"]["mode"], "viewport")
+            post.assert_called_once_with("observe_v3%viewport")
+            post.return_value = Game().observe()
+            with self.assertRaisesRegex(pilot.TrialError, "version-three"):
+                client.observe()
+            legacy = pilot.PilotClient(10783)
+            legacy.observe()
+            self.assertEqual(post.call_args.args, ("observe_v2%3",))
+
+
+class CameraGame(Game):
+    """Emulate the local game boundary and clock while a camera finishes scrolling.
+
+    The first two reads serve the existing action-readiness check. Subsequent
+    reads follow the supplied camera samples, holding the last sample afterward.
+    """
+
+    def __init__(self, offsets, *, mode="viewport"):
+        super().__init__()
+        self.offsets = iter(chain((0, 0), offsets))
+        self.offset = 0
+        self.now = 0.0
+        self.mode = mode
+        self.reads = 0
+
+    def delay(self, seconds):
+        assert not self.paused
+        self.now += seconds
+
+    def move_offset(self, dx, dy):
+        assert not self.paused
+        self.actions.append((dx, dy))
+        return "True"
+
+    def exit_menu(self):
+        assert not self.paused
+        self.actions.append("close_menu")
+
+    def observe(self):
+        self.reads += 1
+        self.offset = next(self.offsets, self.offset)
+        raw = viewport_raw()
+        raw["Observation"]["capture_id"] = f"capture-{self.reads}"
+        if self.mode == "legacy":
+            raw.pop("Observation")
+        else:
+            raw["Observation"]["mode"] = self.mode
+            raw["Observation"]["viewport"][0] += self.offset
+            if self.mode == "radius3":
+                raw["Observation"]["tile_bounds"] = [2, 2, 9, 9]
+            else:
+                raw["Observation"]["tile_bounds"] = [8, 4, 11 if self.offset else 10, 7]
+            l, t, r, b = raw["Observation"]["tile_bounds"]
+            raw["SurroundingsData"] = [{"position": [x, y]} for y in range(t, b) for x in range(l, r)]
+        return json.dumps(raw)
+
+
+class CameraSettlingTests(unittest.TestCase):
+    def test_closing_menu_waits_for_visible_camera_in_both_versioned_modes(self):
+        # The live map round-trip can reveal an easing camera as the menu closes.
+        # Simulate only game reads and time, exercising the real action dispatcher.
+        for mode in ("radius3", "viewport"):
+            game = CameraGame([1, 2, 3], mode=mode)
+            with self.subTest(mode=mode), patch("pilot.time.monotonic", side_effect=lambda: game.now):
+                world, details = pilot.dispatch(game, "close_menu", {}, {}, game.delay)
+            self.assertEqual(world["coverage"]["viewport"][0], 515)
+            self.assertEqual(details["camera_settle"]["status"], "stable")
+            self.assertGreaterEqual(game.now, .45)
+            self.assertLess(game.now, 1)
+            self.assertEqual(game.actions, ["close_menu"])
+
+    def test_closing_menu_camera_timeout_does_not_repeat_the_action(self):
+        # Closing the menu must earn stability within the same two-second bound
+        # as movement, and a timeout must never send another close command.
+        game = CameraGame(cycle((1, 2)))
+        with patch("pilot.time.monotonic", side_effect=lambda: game.now):
+            with self.assertRaisesRegex(pilot.TrialError, "Camera settling deadline"):
+                pilot.dispatch(game, "close_menu", {}, {}, game.delay)
+        self.assertAlmostEqual(game.now, 2)
+        self.assertEqual(game.actions, ["close_menu"])
+        self.assertFalse(game.paused)
+
+    def test_legacy_menu_close_has_no_added_camera_wait(self):
+        # The legacy treatment retains its original action timing.
+        game = CameraGame([], mode="legacy")
+        _, details = pilot.dispatch(game, "close_menu", {}, {}, game.delay)
+        self.assertNotIn("camera_settle", details)
+        self.assertEqual(game.now, 0)
+        self.assertEqual(game.actions, ["close_menu"])
+
+    def test_both_versioned_move_modes_wait_for_last_camera_change(self):
+        # A radius-three control must pay the same settling cost as the viewport
+        # treatment. Movement is issued once, while polling only reads state.
+        for mode in ("viewport", "radius3"):
+            game = CameraGame([1, 2, 3], mode=mode)
+            with self.subTest(mode=mode), patch("pilot.time.monotonic", side_effect=lambda: game.now):
+                world, details = pilot.dispatch(game, "move", {"dx": 1, "dy": 0}, {}, game.delay)
+            self.assertEqual(world["coverage"]["viewport"][0], 515)
+            self.assertGreaterEqual(game.now, .45)
+            self.assertLess(game.now, 1)
+            self.assertEqual(game.actions, [(1, 0)])
+            self.assertEqual(details["camera_settle"]["status"], "stable")
+            self.assertFalse(game.paused)
+
+    def test_continuing_camera_motion_times_out_without_replaying_movement(self):
+        # A permanently changing camera must not produce a decision observation.
+        game = CameraGame(cycle((1, 2)))
+        with patch("pilot.time.monotonic", side_effect=lambda: game.now):
+            with self.assertRaisesRegex(pilot.TrialError, "Camera settling deadline") as caught:
+                pilot.dispatch(game, "move", {"dx": 1, "dy": 0}, {}, game.delay)
+        self.assertAlmostEqual(game.now, 2)
+        self.assertEqual(game.actions, [(1, 0)])
+        self.assertFalse(game.paused)
+        self.assertEqual(pilot.failure_event(caught.exception, 1)["camera_settle"]["status"], "timeout")
+
+    def test_transition_resets_stability_without_extending_deadline(self):
+        # A fade between equal camera positions breaks continuity. The resumed
+        # scene must earn its own stable interval, with no nested readiness wait.
+        game = CameraGame([])
+        original = game.observe
+        def fading_observation():
+            raw = json.loads(original())
+            if .1 <= game.now < .2:
+                raw = {"Observation": {**raw["Observation"], "status": "transition"}}
+            return json.dumps(raw)
+        with patch.object(game, "observe", side_effect=fading_observation), patch(
+                "pilot.time.monotonic", side_effect=lambda: game.now):
+            _, details = pilot.dispatch(game, "move", {"dx": 1, "dy": 0}, {}, game.delay)
+        self.assertGreaterEqual(game.now, .5)
+        self.assertEqual(details["camera_settle"]["status"], "stable")
+
+    def test_permanent_transition_uses_the_camera_deadline(self):
+        # Readiness initially succeeds, then every settling sample is unavailable.
+        # Retrying must not reset the overall deadline or introduce a 30-second wait.
+        game = CameraGame([])
+        original = game.observe
+        def unavailable_observation():
+            raw = json.loads(original())
+            if game.reads > 2:
+                raw = {"Observation": {**raw["Observation"], "status": "transition"}}
+            return json.dumps(raw)
+        with patch.object(game, "observe", side_effect=unavailable_observation), patch(
+                "pilot.time.monotonic", side_effect=lambda: game.now):
+            with self.assertRaisesRegex(pilot.TrialError, "Camera settling deadline"):
+                pilot.dispatch(game, "move", {"dx": 1, "dy": 0}, {}, game.delay)
+        self.assertAlmostEqual(game.now, 2)
+
+    def test_player_location_and_display_changes_restart_stable_interval(self):
+        # Stable camera coordinates alone are insufficient after a warp, player
+        # motion, or a display change. Capture IDs change on every read and are ignored.
+        for change in ("position", "location", "ui_scale", "zoom", "framebuffer_size"):
+            game = CameraGame([])
+            original = game.observe
+            def changed_observation():
+                raw = json.loads(original())
+                if game.now >= .2:
+                    if change == "position":
+                        raw["Player"]["Position"]["X"] = 6
+                    elif change == "location":
+                        raw["Player"]["Location"] = raw["Observation"]["location"] = "Town"
+                    else:
+                        raw["Observation"][change] = [256, 258] if change == "framebuffer_size" else 1.25
+                return json.dumps(raw)
+            with self.subTest(change=change), patch.object(game, "observe", side_effect=changed_observation), patch(
+                    "pilot.time.monotonic", side_effect=lambda: game.now):
+                pilot.dispatch(game, "move", {"dx": 1, "dy": 0}, {}, game.delay)
+            self.assertGreaterEqual(game.now, .5)
+
+    def test_menu_does_not_wait_for_hidden_ground_and_legacy_has_no_new_delay(self):
+        # A menu can stop camera updates. Its empty ground coverage is safe to
+        # return immediately. Legacy callers preserve their previous timing.
+        game = CameraGame([])
+        original = game.observe
+        def menu_observation():
+            raw = json.loads(original())
+            raw["Observation"].update(status="menu", tile_bounds=[0, 0, 0, 0])
+            raw["CurrentMenuData"] = {"type": "Map"}
+            return json.dumps(raw)
+        with patch.object(game, "observe", side_effect=menu_observation), patch(
+                "pilot.time.monotonic", side_effect=lambda: game.now):
+            world, details = pilot.dispatch(game, "move", {"dx": 1, "dy": 0}, {}, game.delay)
+        self.assertEqual(world["tiles"], [])
+        self.assertEqual(details["camera_settle"]["status"], "menu")
+        self.assertEqual(game.now, 0)
+        legacy = CameraGame([], mode="legacy")
+        _, details = pilot.dispatch(legacy, "move", {"dx": 1, "dy": 0}, {}, legacy.delay)
+        self.assertNotIn("camera_settle", details)
+        self.assertEqual(legacy.now, 0)
+
+    def test_late_transport_response_cannot_be_accepted_as_stable(self):
+        # Transport has its own timeout. If it returns after the settling budget,
+        # identical geometry is still too late to certify a successful wait.
+        game = CameraGame([])
+        original = game.observe
+        def slow_observation():
+            if game.reads >= 2:
+                game.now += 3
+            return original()
+        with patch.object(game, "observe", side_effect=slow_observation), patch(
+                "pilot.time.monotonic", side_effect=lambda: game.now):
+            with self.assertRaisesRegex(pilot.TrialError, "Camera settling deadline"):
+                pilot.dispatch(game, "move", {"dx": 1, "dy": 0}, {}, game.delay)
+
+    def test_wait_diagnostics_are_traced_but_not_added_to_model_history(self):
+        # Exercise the runner with a fake model. Only one move is chosen, then a
+        # wait lets the following model request expose its recent-action history.
+        game, events, inputs = CameraGame([]), [], []
+        def decide(request, **images):
+            inputs.append(request)
+            return response("move", dx=3, dy=0, current_plan=None) if len(inputs) == 1 else response(
+                "wait", seconds=1, current_plan=None)
+        with patch("pilot.time.monotonic", side_effect=lambda: game.now):
+            pilot.run_pilot(game, decide, events.append, limit=2, delay=game.delay)
+        moved = next(e for e in events if e["event"] == "observed" and "camera_settle" in e)
+        self.assertEqual(moved["camera_settle"]["status"], "stable")
+        self.assertNotIn("camera_settle", json.dumps(inputs[1]))
+
+    def test_timeout_does_not_request_another_model_decision(self):
+        # A failed settling check stops the runner before another decision or a
+        # successful observed-action record can consume the unstable world.
+        game, events, calls = CameraGame(cycle((1, 2))), [], []
+        def decide(request, **images):
+            calls.append(request)
+            return response("move", dx=3, dy=0, current_plan=None)
+        with patch("pilot.time.monotonic", side_effect=lambda: game.now):
+            with self.assertRaisesRegex(pilot.TrialError, "Camera settling deadline"):
+                pilot.run_pilot(game, decide, events.append, limit=2, delay=game.delay)
+        self.assertEqual(len(calls), 1)
+        self.assertFalse(any(e["event"] == "observed" for e in events))
+
+
+class TransitionGame(Game):
+    """Simulate a fade discovered after pausing, followed by a complete loaded world."""
+
+    observation_mode = "viewport"
+
+    def __init__(self):
+        super().__init__()
+        self.fades = 1
+        self.resumes = 0
+
+    def observe(self):
+        raw = viewport_raw()
+        if self.paused and self.fades:
+            self.fades -= 1
+            raw["Observation"].update(status="transition", reason="fade_or_action_in_progress")
+            return json.dumps({"Observation": raw["Observation"]})
+        return json.dumps(raw)
+
+    def resume_game(self):
+        self.resumes += 1
+        super().resume_game()
+
+
+class AvailabilityTests(unittest.TestCase):
+    def test_paused_transition_resumes_before_retry_and_spends_no_model_call(self):
+        # A fading world must not enter memory or a model request. The fake game
+        # only becomes ready after the first paused attempt has been resumed.
+        game, events, calls = TransitionGame(), [], []
+        def decide(inputs, **images):
+            self.assertTrue(game.paused)
+            self.assertGreaterEqual(game.resumes, 1)
+            calls.append(inputs)
+            return response("wait", seconds=1, current_plan=None)
+        outcome = pilot.run_pilot(game, decide, events.append, limit=1, delay=lambda _: None)
+        self.assertEqual(outcome, "budget_exhausted")
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0]["world"]["coverage"]["status"], "ready")
+        self.assertFalse(game.paused)
+        self.assertTrue(any(e["event"] == "observation_wait" for e in events))
+        self.assertFalse(any(e["event"] == "interruption" for e in events))
+        self.assertEqual(next(e for e in events if e["event"] == "initial")["observation_version"], 3)
+
+    def test_unavailable_capture_cannot_be_projected_as_an_empty_world(self):
+        # An unavailable envelope intentionally lacks Player/GameState. It must
+        # yield a typed availability failure, not fabricate a playable world.
+        raw = viewport_raw()
+        raw["Observation"].update(status="transition", reason="world_not_ready")
+        with self.assertRaises(pilot.ObservationUnavailable):
+            pilot.view({"Observation": raw["Observation"]})
+
+    def test_readiness_wait_has_a_deadline(self):
+        # Permanent fades are bounded and never request model inference.
+        raw = viewport_raw()
+        raw["Observation"].update(status="transition", reason="world_not_ready")
+        game = Game()
+        with patch.object(game, "observe", return_value=json.dumps(raw)):
+            with self.assertRaisesRegex(pilot.TrialError, "deadline"):
+                pilot.observe_ready(game, timeout=0)
+
+    def test_paused_deadline_and_unsupported_state_leave_game_resumed(self):
+        # Both retry exhaustion and a non-retryable rendering state must release
+        # the decision pause. Neither condition should yield a world to inference.
+        game, events = TransitionGame(), []
+        with self.assertRaisesRegex(pilot.TrialError, "deadline"):
+            with pilot.paused_observation(game, 1, events.append, lambda _: None, timeout=0):
+                self.fail("Unavailable world was yielded")
+        self.assertFalse(game.paused)
+        raw = viewport_raw()
+        raw["Observation"].update(status="unsupported", reason="split_screen_event_or_minigame")
+        with patch.object(game, "observe", return_value=json.dumps(raw)):
+            with self.assertRaisesRegex(pilot.TrialError, "Unsupported"):
+                with pilot.paused_observation(game, 1, events.append, lambda _: None):
+                    self.fail("Unsupported world was yielded")
+        self.assertFalse(game.paused)
+
+
+class ConsumerTests(unittest.TestCase):
+    def test_memory_and_links_update_only_reobserved_facts(self):
+        # A distant visible crop can be linked. Closing coverage with a menu
+        # preserves its last-seen facts, while an actual later removal updates it.
+        raw = viewport_raw()
+        raw["SurroundingsData"][3]["object_at_tile"] = "Stone"
+        before = pilot.view(raw)
+        memory = ExplorationMap()
+        memory.observe(before, 1)
+        links = link_tiles([{"x": 9, "y": 5}], before)
+        notebook = {"current_plan": "", "findings": [{"text": "Stone", "tiles": links}, None, None, None]}
+        raw["Observation"].update(status="menu", tile_bounds=[0, 0, 0, 0])
+        raw["CurrentMenuData"] = {"type": "Map"}
+        menu = pilot.view(raw)
+        self.assertEqual(memory.observe(menu, 2), [])
+        self.assertEqual(observe_findings(notebook, menu, 2), notebook)
+        self.assertEqual(memory.areas["FarmHouse"].tiles[(9, 5)].last_seen, 1)
+        after = pilot.view(viewport_raw())
+        changes = memory.observe(after, 3)
+        self.assertEqual([c["position"] for c in changes], [(9, 5)])
+        refreshed = observe_findings(notebook, after, 3)
+        self.assertNotIn("object", refreshed["findings"][0]["tiles"][0]["latest"])
+        self.assertEqual(notebook["findings"][0]["tiles"][0]["latest"]["object"], "Stone")
+
+    def test_hints_use_current_coverage_not_raw_state_or_memory(self):
+        # The YAML is read without modification. Only a currently covered crop
+        # can trigger its hint, even if offscreen crop metadata is in the reply.
+        guidance = StardewGuidance.load()
+        raw = viewport_raw()
+        raw["SurroundingsData"].append({"position": [10, 5], "crop_at_tile": {"seed_id": "472"}})
+        raw["Crops"] = [{"position": "10, 5", "isWatered": False}]
+        self.assertNotIn("dry_crop", guidance.match(pilot.view(raw)))
+        raw["SurroundingsData"][3]["crop_at_tile"] = {"seed_id": "472"}
+        raw["Crops"].append({"position": "9, 5", "isWatered": False})
+        self.assertIn("dry_crop", guidance.match(pilot.view(raw)))
+        raw["Observation"].update(status="menu", tile_bounds=[0, 0, 0, 0])
+        raw["CurrentMenuData"] = {"type": "Map"}
+        self.assertNotIn("dry_crop", guidance.match(pilot.view(raw)))
+
+    def test_replay_accepts_legacy_and_versioned_worlds_without_inventing_cells(self):
+        # Coverage is metadata, not another map layer. Old traces without it and
+        # v3 traces with the same tile facts must produce identical spatial memory.
+        world = pilot.view(viewport_raw())
+        old_world = {key: value for key, value in world.items() if key != "coverage"}
+        new = replay([{"event": "initial", "state": world, "observation_version": 3}])
+        old = replay([{"event": "initial", "state": old_world, "observation_version": 2}])
+        self.assertEqual(new, old)
+        self.assertEqual(new["grids"][0]["seen"], 6)
+
+    def test_trace_records_the_actual_provider_input_and_observation_treatment(self):
+        # Substitute only the provider boundary and game. Build its actual request
+        # payload to check that coverage, memory, and prompt metadata survive intact.
+        game, payloads = TransitionGame(), []
+        def request(inputs, **options):
+            payloads.append(action_payload(inputs, **options))
+            return response("wait", seconds=1, current_plan=None)
+        with TemporaryDirectory() as directory, patch("pilot.PilotProvider") as provider:
+            provider.return_value.__enter__.return_value.request_action.side_effect = request
+            trace = Path(directory) / "viewport.jsonl"
+            pilot.trace_episode(game, "fake-key", trace, features=MemoryFeatures(exploration_grid=True), horizon=1)
+            events = [json.loads(line) for line in trace.read_text().splitlines()]
+        self.assertEqual(events[0]["observation_mode"], "viewport")
+        self.assertEqual(events[0]["move_radius"], 3)
+        self.assertIn(pilot.OBSERVATION_GUIDE, events[0]["instructions"])
+        recorded = next(e["input"] for e in events if e["event"] == "request")
+        self.assertEqual(json.loads(payloads[0]["input"]), recorded)
+        self.assertEqual(recorded["world"]["coverage"]["capture_phase"], "update")
+        self.assertNotIn("private", payloads[0]["input"])
+        self.assertEqual(events[-1]["outcome"], "budget_exhausted")
+
+
+if __name__ == "__main__":
+    unittest.main()

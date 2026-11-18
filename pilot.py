@@ -28,7 +28,8 @@ from overnight import point, sleep_choice
 from parsnip import GameClient, TrialError
 
 CALL_LIMIT = 4500
-VIEW_RADIUS = 3  # Matches StarDojo's observe_v2 terrain query.
+VIEW_RADIUS = 3  # Legacy observe_v2 projection only; independent of movement.
+MOVE_RADIUS = 3
 NOTE_LIMIT = 300
 FINDING_SLOTS = 4
 FINDING_LIMIT = 160
@@ -49,6 +50,16 @@ GRID_GUIDE = ("Your notebook.exploration_grid is a record of what you have alrea
                "that actually led to a change of area, including where you stood. "
                "Opening the regional map does not add tiles to the grid. Grid symbols: "
                + json.dumps(LEGEND))
+OBSERVATION_GUIDE = (
+    "world.coverage describes the supplied tile coverage: viewport follows the camera, "
+    "radius3 covers at most three tiles in each direction from the farmer. Tile bounds "
+    "are [left, top, right-exclusive, bottom-exclusive]. Partially covered ground tiles "
+    "are included. These are game-state annotations, not a pixel-only reading: sprites "
+    "and the HUD can obscure included ground. A boundary_entrance exit names an entrance "
+    "at anchor; its position is the movement trigger and may be outside the map with "
+    "no measured terrain or passability. Menus supply no fresh world tiles. A move's "
+    "dx and dy must each be within -3 to 3 even when more distant tiles are visible."
+)
 
 MECHANICS_GUIDE = """Reading the game
 `location` names the current area. `position` and the positions in `tiles` are absolute tile coordinates. The tile list describes the area near the farmer. A nearby `exit` names the area it connects to. The world map shows regional geography and the player marker.
@@ -112,7 +123,6 @@ def model_instructions(goal, features, *, mechanics=MECHANICS_GUIDE):
     return prompt
 
 
-
 def free_play_instructions(features, guidance=None):
     """Build the static free-play prompt for the selected mechanics treatment.
 
@@ -122,6 +132,25 @@ def free_play_instructions(features, guidance=None):
         return model_instructions(PILOT_GOAL, features)
     return model_instructions(guidance.objective, features, mechanics=guidance.common)
 
+
+def episode_instructions(features, observation_mode="legacy", guidance=None):
+    """Build the same mode-specific instructions for previews and live episodes.
+
+    Args:
+        features: Enabled episode memory fields.
+        observation_mode: legacy, radius3, or viewport.
+        guidance: Optional existing YAML treatment, separate from coverage mode.
+    Returns:
+        The free-play prompt, with the coverage guide only for version three.
+    Why:
+        Offline review must exercise the exact prompt construction used at inference.
+    """
+    if observation_mode not in ("legacy", "radius3", "viewport"):
+        raise ValueError("Unknown observation mode.")
+    instructions = free_play_instructions(features, guidance)
+    if observation_mode != "legacy":
+        instructions += "\n\n" + OBSERVATION_GUIDE
+    return instructions
 
 
 def apply_guidance(inputs, guidance):
@@ -177,8 +206,49 @@ TOOLS = model_tools(MemoryFeatures())
 SCHEMAS = {t["name"]: t["parameters"]["properties"] for t in TOOLS}
 
 
+class ObservationUnavailable(TrialError):
+    """A versioned capture cannot yet supply a stable world for a decision."""
+
+    def __init__(self, coverage):
+        self.coverage = coverage
+        super().__init__(f"World observation unavailable: {coverage.get('reason') or coverage['status']}.")
+
+
 class PilotClient(GameClient):
     """Issue one move per decision and translate the mod's zero-based chest item indices."""
+
+    def __init__(self, port, *, observation_mode="legacy"):
+        """Select an observation protocol without changing the upstream action client.
+
+        Args:
+            port: Local StarDojo TCP port.
+            observation_mode: legacy, radius3, or viewport. New modes require v3.
+
+        Why:
+            Existing scripts keep working with the installed v2 DLL until the new
+            mod has been installed and its rendering verified separately.
+        """
+        if observation_mode not in ("legacy", "radius3", "viewport"):
+            raise ValueError("Unknown observation mode.")
+        super().__init__(port)
+        self.observation_mode = observation_mode
+
+    def observe(self):
+        """Return raw JSON from the selected protocol, rejecting a silent downgrade.
+
+        New modes require an explicit matching version/mode in the server reply.
+        This keeps a stale installed DLL from masquerading as the viewport treatment.
+        """
+        if self.observation_mode == "legacy":
+            return super().observe()
+        reply = self._post_message(f"observe_v3%{self.observation_mode}")
+        try:
+            metadata = json.loads(reply)["Observation"]
+            if metadata["version"] == 3 and metadata["mode"] == self.observation_mode:
+                return reply
+        except (ValueError, KeyError, TypeError):
+            pass
+        raise TrialError("Expected a matching version-three observation; check the installed mod.")
 
     def move_offset(self, dx, dy):
         """Return the pathfinder's reply for one relative destination without alternate-tile retries."""
@@ -202,29 +272,157 @@ class PilotClient(GameClient):
         return png
 
 
-def view(raw):
-    """Project raw StarDojo state into a local text observation, excluding image and save metadata.
+def observation_coverage(raw):
+    """Validate version-three geometry, returning its public coverage metadata or None.
 
-    Nearby exits may sit outside the terrain grid. Their warp records supply only the
-    destination, not terrain or passability. Distant exits remain outside the local view.
-    Absolute coordinates allow comparing the same tile before and after movement.
+    Args:
+        raw: One decoded mod observation, including optional Observation metadata.
+
+    Returns:
+        A whitelisted coverage dictionary, or None for an unversioned legacy reply.
+
+    Why:
+        A malformed or incomplete camera rectangle must not silently become a
+        radius observation, or let unscoped game state reach the model or memory.
     """
+    if "Observation" not in raw:
+        return None
+    source = raw["Observation"]
+    if not isinstance(source, dict) or type(source.get("version")) is not int or source["version"] != 3:
+        raise TrialError("Unsupported observation version.")
+    if source.get("mode") not in ("radius3", "viewport") or source.get("status") not in (
+            "ready", "menu", "transition", "unsupported"):
+        raise TrialError("Invalid observation mode or status.")
+    if (not isinstance(source.get("capture_id"), str) or not source["capture_id"]
+            or source.get("capture_phase") not in ("update", "rendered")):
+        raise TrialError("Missing observation capture identity.")
+    coverage = {key: source[key] for key in ("version", "mode", "status", "capture_id", "capture_phase")}
+    if source.get("reason") is not None:
+        if not isinstance(source["reason"], str):
+            raise TrialError("Invalid observation availability reason.")
+        coverage["reason"] = source["reason"]
+    if coverage["status"] == "transition":
+        raise ObservationUnavailable(coverage)
+    if coverage["status"] == "unsupported":
+        raise TrialError(f"Unsupported world observation: {coverage.get('reason', 'unknown')}.")
+    for key, length in (("viewport", 4), ("map_size", 2), ("tile_bounds", 4), ("framebuffer_size", 2)):
+        value = source.get(key)
+        if not isinstance(value, list) or len(value) != length or any(type(n) is not int for n in value):
+            raise TrialError(f"Invalid observation {key}.")
+        coverage[key] = list(value)
+    size = source.get("tile_size")
+    if type(size) is not int or size <= 0:
+        raise TrialError("Invalid observation tile size.")
+    coverage["tile_size"] = size
+    for key in ("zoom", "ui_scale"):
+        value = source.get(key)
+        if type(value) not in (int, float) or not 0 < value < float("inf"):
+            raise TrialError(f"Invalid observation {key}.")
+        coverage[key] = value
+    coverage["location"] = source.get("location")
+    if coverage["location"] != raw["Player"]["Location"]:
+        raise TrialError("Observation camera and player locations differ.")
+    left, top, width, height = coverage["viewport"]
+    map_width, map_height = coverage["map_size"]
+    if min(width, height, map_width, map_height, *coverage["framebuffer_size"]) <= 0:
+        raise TrialError("Observation dimensions must be positive.")
+    menu_open = raw["CurrentMenuData"]["type"] != "No Menu"
+    if menu_open != (coverage["status"] == "menu"):
+        raise TrialError("Observation menu and coverage status differ.")
+    if menu_open:
+        expected = [0, 0, 0, 0]
+    elif coverage["mode"] == "viewport":
+        # Half-open pixel bounds include partial tiles, but not edge-only contact.
+        expected = [max(0, min(map_width, left // size)), max(0, min(map_height, top // size)),
+                    max(0, min(map_width, (left + width + size - 1) // size)),
+                    max(0, min(map_height, (top + height + size - 1) // size))]
+    else:
+        x, y = point(raw["Player"]["Position"])
+        expected = [max(0, min(map_width, x - 3)), max(0, min(map_height, y - 3)),
+                    max(0, min(map_width, x + 4)), max(0, min(map_height, y + 4))]
+    if coverage["tile_bounds"] != expected:
+        raise TrialError("Observation tile bounds disagree with its coverage geometry.")
+    return coverage
+
+
+def boundary_exit_anchor(position, coverage, player_position):
+    """Return the visible in-map anchor for a one-tile-outside warp, or None.
+
+    Args:
+        position: The original warp trigger's absolute tile coordinates.
+        coverage: Validated version-three coverage metadata.
+        player_position: Farmer coordinates used only by the radius-three control.
+
+    Returns:
+        An [x, y] boundary anchor when its edge segment is visible, otherwise None.
+
+    Why:
+        A visible map entrance can have an off-map trigger. Its label is semantic
+        information about that entrance, not evidence of measured terrain outside it.
+    """
+    x, y = position
+    width, height = coverage["map_size"]
+    size = coverage["tile_size"]
+    left, top, vw, vh = coverage["viewport"]
+    if coverage["mode"] == "radius3":
+        px, py = player_position
+        if max(abs(x - px), abs(y - py)) > 3:
+            return None
+        left, top, vw, vh = (px - 3) * size, (py - 3) * size, 7 * size, 7 * size
+    if x in (-1, width) and 0 <= y < height:
+        edge = 0 if x == -1 else width * size
+        if left <= edge <= left + vw and max(top, y * size) < min(top + vh, (y + 1) * size):
+            return [0 if x == -1 else width - 1, y]
+    if y in (-1, height) and 0 <= x < width:
+        edge = 0 if y == -1 else height * size
+        if top <= edge <= top + vh and max(left, x * size) < min(left + vw, (x + 1) * size):
+            return [x, 0 if y == -1 else height - 1]
+    return None
+
+
+def view(raw):
+    """Project raw StarDojo state into text, excluding images and save metadata.
+
+    Legacy replies retain the radius-three projection. Version-three replies use
+    validated coverage and require a complete ground rectangle. Boundary exit
+    records supply a trigger and visible anchor, without inventing passability.
+    Absolute coordinates preserve the existing memory and trace interfaces.
+    """
+    coverage = observation_coverage(raw)
     player, game = raw["Player"], raw["GameState"]
     x, y = point(player["Position"])
+
+    def includes(pos):
+        if coverage is None:
+            return max(abs(pos[0] - x), abs(pos[1] - y)) <= VIEW_RADIUS
+        left, top, right, bottom = coverage["tile_bounds"]
+        return left <= pos[0] < right and top <= pos[1] < bottom
+
     labels = {"terrain_at_tile": "terrain", "object_at_tile": "object", "building_info": "building",
               "furniture_at_tile": "furniture", "npc_info": "person", "exit_info": "exit",
               "debris_at_tile": "debris", "crop_at_tile": "crop"}
     visible = {}
     for tile in raw["SurroundingsData"]:
+        if coverage is not None:
+            position = tile.get("position")
+            if (not isinstance(position, list) or len(position) != 2
+                    or any(type(n) is not int for n in position)):
+                raise TrialError("Observation ground coordinates must be integer pairs.")
         pos = tuple(tile["position"])
-        if max(abs(pos[0] - x), abs(pos[1] - y)) > VIEW_RADIUS:
+        if not includes(pos):
             continue
+        if coverage is not None and pos in visible:
+            raise TrialError("Observation contains a duplicate ground tile.")
         data = {label: tile[k] for k, label in labels.items() if tile.get(k)}
         if isinstance(tile.get("static_passable"), bool):
             data["static_passable"] = tile["static_passable"]
         if "Diggable: True" in (tile.get("tile_properties") or ""):
             data["diggable"] = True
         visible[pos] = data
+    if coverage is not None:
+        left, top, right, bottom = coverage["tile_bounds"]
+        if len(visible) != (right - left) * (bottom - top):
+            raise TrialError("Observation is missing ground tiles within its declared coverage.")
     for crop in raw["Crops"]:
         pos = point(crop["position"])
         if pos in visible:
@@ -235,8 +433,12 @@ def view(raw):
                 visible[point(entry[field])][key] = entry["name"]
     for warp in raw["Exits"]:
         pos = point(warp["position"])
-        if max(abs(pos[0] - x), abs(pos[1] - y)) <= VIEW_RADIUS:
+        if includes(pos):
             visible.setdefault(pos, {})["exit"] = warp["target"]
+        elif coverage is not None and coverage["status"] == "ready":
+            anchor = boundary_exit_anchor(pos, coverage, (x, y))
+            if anchor is not None and includes(anchor):
+                visible[pos] = {"exit": warp["target"], "visibility_basis": "boundary_entrance", "anchor": anchor}
     menu = raw["CurrentMenuData"]
     menu_fields = ("type", "message", "dialogues", "chats", "responses", "shopMenuData", "ItemsInChest")
     inventory = []
@@ -246,6 +448,8 @@ def view(raw):
         if item.get("WaterLeft") is not None:
             slot["water_left"] = item["WaterLeft"]
         inventory.append(slot)
+    if coverage is not None:
+        visible = dict(sorted(visible.items(), key=lambda entry: (entry[0][1], entry[0][0])))
     return {"year": game["Year"], "season": game["Season"], "day": game["DayOfMonth"],
             "time": game["Time"], "weather": game["Weather"], "location": player["Location"],
             "position": [x, y], "facing": DIRECTIONS[player["FacingDirection"]],
@@ -253,12 +457,39 @@ def view(raw):
             "selected_slot": player["CurrentInventory"]["Index"],
             "inventory": inventory,
             "menu": {k: menu[k] for k in menu_fields if menu.get(k) is not None},
-            "tiles": [{"position": list(pos), **data} for pos, data in visible.items()]}
+            "tiles": [{"position": list(pos), **data} for pos, data in visible.items()],
+            **({"coverage": coverage} if coverage is not None else {})}
 
 
 def observe(client):
     """Return one projected observation from the currently loaded live save."""
     return view(json.loads(client.observe()))
+
+
+def observe_ready(client, *, delay=time.sleep, timeout=30):
+    """Return a stable observation, allowing explicit v3 transitions to finish unpaused.
+
+    Args:
+        client: Game transport. Call only outside a paused decision.
+        delay: Waiting function, injectable for offline game-boundary tests.
+        timeout: Maximum seconds to keep retrying unavailable observations.
+
+    Returns:
+        A projected ready/menu world. Unsupported states and transport failures raise.
+
+    Why:
+        Transition envelopes contain no world facts. They cannot supply decisions,
+        memory updates, or movement validation, and a paused fade cannot complete.
+    """
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            return observe(client)
+        except ObservationUnavailable:
+            client.resume_game()
+            if time.monotonic() >= deadline:
+                raise TrialError("Observation readiness deadline expired.") from None
+            delay(.1)
 
 
 def require_start(state):
@@ -314,9 +545,14 @@ def validate(response, state, *, decision_world=None, schemas=SCHEMAS):
     if name == "move":
         x, y = state["position"]
         dx, dy = args["dx"], args["dy"]
+        if max(abs(dx), abs(dy)) > MOVE_RADIUS:
+            raise ValueError("Move offsets must each be within three tiles.")
         if (dx, dy) == (0, 0) or not any(
                 tile["position"] == [x + dx, y + dy] for tile in state["tiles"]):
             raise ValueError("Move must target a different listed tile or exit.")
+        if decision_world is not None and not any(
+                tile["position"] == [x + dx, y + dy] for tile in decision_world["tiles"]):
+            raise ValueError("Move target was not listed in the decision observation.")
     if name == "choose_item" and not 0 <= args["slot_index"] < len(state["inventory"]):
         raise ValueError("Unknown inventory slot.")
     if name == "wait" and not 1 <= args["seconds"] <= 20:
@@ -358,11 +594,76 @@ def settle(client):
 
     A read-only tile query waits through tool animations and fades that observe() can skip.
     """
-    state = observe(client)
+    state = observe_ready(client)
     tile = state["position"]
     if json.loads(client.get_tile_info(*tile))["position"] != tile:
         raise TrialError("Could not verify readiness after the action.")
-    return observe(client)
+    return observe_ready(client)
+
+
+def settle_camera(client, state, delay=time.sleep, *, stable_for=.3, timeout=2.0):
+    """Wait unpaused for sampled player/camera geometry to stop changing after an action.
+
+    Args:
+        client: Local game transport, already through the action-readiness barrier.
+        state: Fresh version-three observation from that barrier.
+        delay: Waiting function, injectable with the clock for offline checks.
+        stable_for: Seconds of matching sampled geometry required before returning.
+        timeout: Settling budget in seconds, separate from action readiness and
+            transport timeouts. A blocking transport call may overrun this budget,
+            but its late response must never be accepted as settled.
+
+    Returns:
+        (latest world, trace diagnostics). Menus return without a camera wait
+        because they expose no fresh ground tiles. Expiry raises TrialError.
+
+    Why:
+        Path completion and closing a menu can precede the game's camera easing.
+        Waiting preserves game behavior without forcing a snap or guessing its target.
+        Intermediate observations are not returned to memory or model inference.
+    """
+    if not 0 < stable_for < timeout:
+        raise ValueError("Camera stable interval must be positive and below its timeout.")
+    started = time.monotonic()
+    deadline = started + timeout
+    previous = None
+    unchanged_since = started
+    observations = 1
+    mode = state["coverage"]["mode"]
+    while True:
+        now = time.monotonic()
+        diagnostics = {"wait_ms": round((now - started) * 1000, 2),
+                       "stable_interval_ms": stable_for * 1000, "observations": observations}
+        if now >= deadline:
+            error = TrialError("Camera settling deadline expired after action.")
+            error.camera_settle = {"status": "timeout", **diagnostics}
+            raise error
+        if state is not None:
+            coverage = state.get("coverage", {})
+            if coverage.get("version") != 3 or coverage.get("mode") != mode:
+                raise TrialError("Camera settling requires the same versioned observation mode.")
+            if coverage["status"] == "menu":
+                return state, {"status": "menu", **diagnostics}
+            geometry = (state["location"], tuple(state["position"]),
+                        tuple(coverage["viewport"]), tuple(coverage["map_size"]),
+                        coverage["zoom"], coverage["ui_scale"], tuple(coverage["framebuffer_size"]))
+            if geometry != previous:
+                previous = geometry
+                unchanged_since = now
+            elif now - unchanged_since >= stable_for:
+                return state, {"status": "stable", **diagnostics}
+        delay(min(.05, max(0, deadline - time.monotonic())))
+        if time.monotonic() >= deadline:
+            continue
+        observations += 1
+        try:
+            state = observe(client)
+        except ObservationUnavailable:
+            # A transition invalidates the preceding stable interval. Do not
+            # invoke observe_ready here: it would introduce a second deadline.
+            state = None
+            previous = None
+            client.resume_game()
 
 
 def dispatch(client, name, args, before, delay):
@@ -376,7 +677,7 @@ def dispatch(client, name, args, before, delay):
         details["path_reply"] = client.move_offset(args["dx"], args["dy"])
     elif name == "open_map":
         client.open_map()
-        after = observe(client)
+        after = observe_ready(client, delay=delay)
         if after["menu"]["type"] != "Map":
             raise TrialError("StarDojo did not confirm the map tab.")
         return after, details
@@ -405,7 +706,7 @@ def dispatch(client, name, args, before, delay):
             if index == yes:
                 details["sleep_selected"] = True
                 delay(1.2)
-                check = observe(client)
+                check = observe_ready(client, delay=delay)
                 if all(check[k] == before[k] for k in ("year", "season", "day", "location", "position", "menu")):
                     client.choose_option(index)
                     details["same_sleep_question_confirmed_twice"] = True
@@ -414,8 +715,11 @@ def dispatch(client, name, args, before, delay):
                     if time.monotonic() >= deadline:
                         raise TrialError("Sleep was selected but the next morning could not be verified.")
                     delay(.3)
-                    check = observe(client)
-    return settle(client), details
+                    check = observe_ready(client, delay=delay)
+    after = settle(client)
+    if name in ("move", "close_menu") and after.get("coverage", {}).get("version") == 3:
+        after, details["camera_settle"] = settle_camera(client, after, delay)
+    return after, details
 
 
 def changes(before, after):
@@ -455,6 +759,7 @@ def failure_event(exc, turn):
     Unclassified failures retain their type without copying arbitrary exception text.
     """
     return {"event": "interruption", "turn": turn, "error": type(exc).__name__,
+            **({"camera_settle": exc.camera_settle} if hasattr(exc, "camera_settle") else {}),
             **getattr(exc, "transport_details", {})}
 
 
@@ -483,6 +788,40 @@ def paused_turn(client, turn, record):
         else:
             if failed:
                 record({"event": "clock_resume", "turn": turn, "acknowledged": True})
+
+
+@contextmanager
+def paused_observation(client, turn, record, delay, *, timeout=30):
+    """Yield one stable paused world, resuming between bounded transition retries.
+
+    Args:
+        client: Game transport providing pause, resume, and observations.
+        turn: Upcoming model decision, unchanged by availability retries.
+        record: Trace sink for wait and interruption evidence.
+        delay: Waiting function used only after resuming an unavailable capture.
+        timeout: Maximum seconds spent retrying captures before inference.
+
+    Yields:
+        A ready/menu world while the game is paused, with resume on every exit.
+
+    Why:
+        A transition detected after pause must not deadlock, spend a model call,
+        or be misrecorded as a playable empty scene.
+    """
+    deadline = time.monotonic() + timeout
+    while True:
+        with paused_turn(client, turn, record):
+            try:
+                state = observe(client)
+            except ObservationUnavailable as exc:
+                unavailable = exc.coverage
+            else:
+                yield state
+                return
+        record({"event": "observation_wait", "turn": turn, "coverage": unavailable})
+        if time.monotonic() >= deadline:
+            raise TrialError("Paused observation readiness deadline expired.")
+        delay(.1)
 
 
 def run_pilot(client, decide, record, *, limit=CALL_LIMIT, delay=time.sleep, map_archive=None, features=MemoryFeatures(),
@@ -519,18 +858,18 @@ def run_agent(client, decide, record, *, limit, delay, start_check, reached_goal
     elif not features.exploration_grid and exploration is not None:
         raise ValueError("Cannot supply an exploration map with exploration_grid disabled.")
     schemas = {t["name"]: t["parameters"]["properties"] for t in model_tools(features)}
-    state = observe(client)
+    state = observe_ready(client, delay=delay)
     start_check(state)
     has_collision = any("static_passable" in tile for tile in state["tiles"])
-    record({"event": "initial", "state": state, "observation_version": 2 if has_collision else 1})
+    record({"event": "initial", "state": state,
+            "observation_version": state.get("coverage", {}).get("version", 2 if has_collision else 1)})
     history = deque(maxlen=5 if features.recent_actions else 0)
     notebook = empty_notebook()
     if exploration is not None:
         exploration.observe(state, 0)
     map_requested = False
     for turn in range(1, spend_limit + 1):
-        with paused_turn(client, turn, record):
-            before = observe(client)
+        with paused_observation(client, turn, record, delay) as before:
             if turn == 1:
                 start_check(before)
             finished = reached_goal(before, state["day"])
@@ -579,7 +918,7 @@ def run_agent(client, decide, record, *, limit, delay, start_check, reached_goal
             return confirm_goal(client, before, record)
         if response.get("status") != "completed":
             raise TrialError("Provider response was incomplete.")
-        state = observe(client)
+        state = observe_ready(client, delay=delay)
         if reached_goal(state, before["day"]):
             return confirm_goal(client, state, record)
         try:
@@ -606,8 +945,11 @@ def run_agent(client, decide, record, *, limit, delay, start_check, reached_goal
             exploration.observe(after, turn)
         map_requested = name == "open_map"
         effects = changes(state, after)
-        record({"event": "observed", "turn": turn, "state": after, "effects": effects, **details})
-        history.append({**action, "effects": effects, **details})
+        record({"event": "observed", "turn": turn, "state": after, "effects": effects,
+                **details})
+        # Settling is runner timing evidence, not model-facing action feedback.
+        history.append({**action, "effects": effects,
+                        **{key: value for key, value in details.items() if key != "camera_settle"}})
         if reached_goal(after, state["day"]):
             return confirm_goal(client, after, record)
         state = after
@@ -704,11 +1046,13 @@ def trace_episode(client, key, trace, *, features, horizon, spend_limit=None, ch
                 print(f"Turn {event['turn']} | Spring {s['day']} {s['time']:04} | "
                       f"{s['location']} {s['position']}", flush=True)
         print(f"Trace: {trace}", flush=True)
-        instructions = free_play_instructions(features, guidance)
+        observation_mode = getattr(client, "observation_mode", "legacy")
+        instructions = episode_instructions(features, observation_mode, guidance)
         tools = model_tools(features)
         record({"event": "start", "memory_features": asdict(features), "model": MODEL, "limit": horizon, "instructions": instructions,
                 "tools": tools, "provider_transport": "openai_sdk_pooled",
                 "reasoning_effort": reasoning_effort, "max_output_tokens": max_output_tokens,
+                "observation_mode": observation_mode, "move_radius": MOVE_RADIUS,
                 **(metadata or {})})
         reason = None
         try:
@@ -745,12 +1089,14 @@ def main():
     parser.add_argument("--max-calls", type=int, default=CALL_LIMIT,
                         help=f"safety cap for the entire episode (1..{CALL_LIMIT}, default {CALL_LIMIT}); stop on Spring 4")
     parser.add_argument("--check-start", action="store_true", help="read-only start check; no key or API call")
+    parser.add_argument("--observation-mode", choices=("legacy", "radius3", "viewport"), default="legacy",
+                        help="spatial treatment; radius3 and viewport require the rebuilt v3 mod")
     add_memory_flags(parser)
     args = parser.parse_args()
     features = resolve_memory(args, parser)
     if not 1 <= args.port <= 65535 or not 1 <= args.max_calls <= CALL_LIMIT:
         parser.error(f"port must be 1..65535 and max-calls must be 1..{CALL_LIMIT}")
-    client = PilotClient(args.port)
+    client = PilotClient(args.port, observation_mode=args.observation_mode)
     try:
         if args.check_start:
             state = observe(client)
