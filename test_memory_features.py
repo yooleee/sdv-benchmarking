@@ -124,8 +124,8 @@ class MemorySwitchTests(unittest.TestCase):
             argv = ["pilot.py", "--max-calls", "1", "--exploration-grid", "--no-findings",
                     "--no-current-plan", "--no-recent-actions"]
             with (patch("sys.argv", argv), patch.object(pilot, "PROJECT", Path(tmp)),
-                  patch.object(pilot, "PilotClient", return_value=Game()), patch.object(pilot, "read_key"),
-                  patch.object(pilot, "request_action", return_value=decision("interact", {"direction": "right"})) as api,
+                  patch.object(pilot, "PilotClient", return_value=Game()), patch.object(pilot, "read_key", return_value="offline"),
+                  patch.object(pilot.PilotProvider, "request_action", return_value=decision("interact", {"direction": "right"})) as api,
                   redirect_stdout(StringIO())):
                 self.assertEqual(pilot.main(), 1)
             header = json.loads(next((Path(tmp)/"runs").glob("*.jsonl")).read_text().splitlines()[0])

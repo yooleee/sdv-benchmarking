@@ -4,16 +4,18 @@ from contextlib import redirect_stderr, redirect_stdout
 import base64
 import errno
 from functools import partial
-from io import BytesIO, StringIO
+from io import StringIO
 import json
 import socket
 import ssl
+from httpcore2._backends.sync import SyncStream
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import MagicMock, Mock, patch
 
 import pilot
+from baseline import request_action
 from parsnip import TrialError
 from pilot import run_pilot
 
@@ -68,6 +70,25 @@ def response(name, **args):
             "output": [{"type": "function_call", "name": name, "arguments": json.dumps(args)}]}
 
 
+def mock_socket(family=socket.AF_INET, address="192.0.2.1"):
+    """Emulate the SDK stream's socket without binding or connecting to a network."""
+    raw = MagicMock()
+    raw.family = family
+    raw.getpeername.return_value = (address, 443)
+    raw.getsockname.return_value = ("127.0.0.1", 10001)
+    raw.dup.return_value.__enter__.return_value = raw
+    raw.getsockopt.side_effect = OSError(errno.ENOTCONN, "private-marker")
+    raw.fileno.return_value = -1
+    raw.send.side_effect = len
+    return raw
+
+
+def mock_http_reply(raw, model_reply):
+    body = json.dumps(model_reply).encode()
+    raw.recv.return_value = (f"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
+                             f"Content-Length: {len(body)}\r\n\r\n".encode() + body)
+
+
 class PilotTests(unittest.TestCase):
     def test_out_of_range_slot_and_overlong_finding_are_rejected(self):
         state = pilot.observe(Game())
@@ -112,20 +133,22 @@ class PilotTests(unittest.TestCase):
                     return [r for r in map(json.loads, trace.read_text().splitlines())
                             if r["event"] == "connection_attempt"]
 
-                def resolve(*args):
+                def connect(**kwargs):
                     if streams:
                         self.assertEqual(attempts_on_disk()[0]["outcome"], "failed")
-                    return endpoints if not streams else list(reversed(endpoints))
+                    endpoint = endpoints[len(streams)]
+                    raw = mock_socket(endpoint[0], endpoint[4][0])
+                    if failures == 0:
+                        # The optional TCP-counter duplicate can fail independently of the live socket.
+                        raw.dup.side_effect = OSError(errno.EMFILE, "no spare descriptor")
+                    return SyncStream(raw)
 
-                def wrap(context, raw, *, server_hostname, do_handshake_on_connect):
+                def wrap(context, raw, *, server_hostname):
                     self.assertEqual(server_hostname, "api.openai.com")
                     self.assertTrue(context.check_hostname)
-                    self.assertFalse(do_handshake_on_connect)
-                    tls = Mock()
+                    tls = mock_socket()
                     streams.append(tls)
                     def handshake():
-                        # CPython's callback receives decrypted message bytes. Only
-                        # the message type and direction may enter the JSONL file.
                         if hasattr(context, "_msg_callback"):
                             msg = ssl._TLSMessageType
                             context._msg_callback(tls, "write", 0, 22, msg.CLIENT_HELLO, b"private-marker")
@@ -133,20 +156,16 @@ class PilotTests(unittest.TestCase):
                             raise TimeoutError(errno.ETIMEDOUT, "private-marker")
                         if hasattr(context, "_msg_callback"):
                             context._msg_callback(tls, "read", 0, 22, msg.FINISHED, b"private-marker")
-                    tls.do_handshake.side_effect = handshake
-                    tls.getsockopt.side_effect = OSError(errno.ENOTCONN, "private-marker")
-                    body = json.dumps(response("interact", direction="right", current_plan=None)).encode()
-                    tls.makefile.return_value = BytesIO(
-                        f"HTTP/1.1 200 OK\r\nContent-Length: {len(body)}\r\n\r\n".encode() + body)
+                    handshake()
+                    mock_http_reply(tls, response("interact", direction="right", current_plan=None))
                     return tls
 
                 with (patch.object(pilot, "PROJECT", project), patch.object(pilot, "PilotClient", return_value=game),
                       patch.object(pilot, "read_key", return_value="private-marker"),
-                      patch("socket.getaddrinfo", side_effect=resolve), patch("socket.socket") as tcp,
+                      patch("httpcore2.SyncBackend.connect_tcp", side_effect=connect),
                       patch.object(ssl.SSLContext, "wrap_socket", autospec=True, side_effect=wrap),
                       patch("sys.argv", ["pilot.py", "--max-calls", "1"]),
                       redirect_stdout(StringIO()), redirect_stderr(StringIO())):
-                    tcp.return_value.gettimeout.return_value = 45.0
                     self.assertEqual(pilot.main(), 2 if failures == 2 else 1)
                 rows = attempts_on_disk()
                 self.assertEqual([r["attempt"] for r in rows], list(range(1, len(streams) + 1)))
@@ -158,7 +177,6 @@ class PilotTests(unittest.TestCase):
                     self.assertEqual(r["peer"], peer)
                     self.assertIn("tls", r["connection_ms"])
                     if failures:
-                        self.assertEqual(r["resolved"][0], peer)
                         self.assertEqual(r["timeout_s"], 45)
                         if hasattr(ssl.SSLContext, "_msg_callback"):
                             messages = r["tls_messages"]
@@ -169,8 +187,8 @@ class PilotTests(unittest.TestCase):
                     else:
                         self.assertNotIn("tls_messages", r)
                         self.assertNotIn("tcp_counters", r)
-                posts = [call for stream in streams for call in stream.sendall.call_args_list
-                         if call.args[0].startswith(b"POST ")]
+                posts = [call for stream in streams for call in stream.send.call_args_list
+                         if bytes(call.args[0]).startswith(b"POST ")]
                 self.assertEqual(len(posts), int(failures < 2))
                 self.assertEqual(len(game.actions), int(failures < 2))
                 self.assertNotIn("private-marker", next((project / "runs").glob("*.jsonl")).read_text())
@@ -202,16 +220,17 @@ class PilotTests(unittest.TestCase):
                       patch.object(pilot, "read_key", return_value=private),
                       patch.object(pilot, "PilotClient", return_value=game),
                       patch("parsnip.socket.create_connection", return_value=link),
-                      patch("baseline.TimedHTTPSConnection") as https,
+                      patch("httpcore2.SyncBackend.connect_tcp") as https,
+                      patch.object(ssl.SSLContext, "wrap_socket") as wrap,
                       patch("sys.argv", ["pilot.py", "--max-calls", "1"]),
                       redirect_stdout(StringIO()), redirect_stderr(StringIO())):
-                    conn = https.return_value
+                    conn = mock_socket()
+                    https.return_value = SyncStream(mock_socket())
+                    wrap.return_value = conn
                     if scenario.startswith("headers"):
-                        conn.getresponse.side_effect = TimeoutError(private)
+                        conn.recv.side_effect = TimeoutError(private)
                     else:
-                        conn.getresponse.return_value.status = 200
-                        conn.getresponse.return_value.read.return_value = json.dumps(
-                            response("move", dx=1, dy=0, current_plan=None)).encode()
+                        mock_http_reply(conn, response("move", dx=1, dy=0, current_plan=None))
                     self.assertEqual(pilot.main(), 2)
                 text = next((Path(tmp) / "runs").glob("*.jsonl")).read_text()
                 self.assertNotIn(private, text)
@@ -248,7 +267,8 @@ class PilotTests(unittest.TestCase):
                 else:
                     self.assertEqual(events[-3:], ["interruption", "interruption", "end"])
                     self.assertIn("OpenAI", rows[-1]["reason"])
-                conn.request.assert_called_once()
+                posts = [c for c in conn.send.call_args_list if bytes(c.args[0]).startswith(b"POST ")]
+                self.assertEqual(len(posts), 1)
 
     @patch("baseline.TimedHTTPSConnection")
     def test_open_map_attaches_one_image_and_menu_rules_still_apply(self, connect):
@@ -265,7 +285,7 @@ class PilotTests(unittest.TestCase):
                    response("close_menu", current_plan=None), response("wait", seconds=1, current_plan=None)]
         result.read.side_effect = [json.dumps(a).encode() for a in actions]
         with TemporaryDirectory() as directory:
-            run_pilot(game, partial(pilot.request_action, key="dummy", tools=pilot.TOOLS),
+            run_pilot(game, partial(request_action, key="dummy", tools=pilot.TOOLS),
                       events.append, limit=4, delay=lambda _: None, map_archive=Path(directory) / "map-images")
             meta = next(e["map_image"] for e in events if "map_image" in e)
             self.assertEqual((Path(directory) / meta["file"]).read_bytes(), png)
@@ -467,7 +487,7 @@ class PilotTests(unittest.TestCase):
             env = project / ".env"
             env.write_text("OPENAI_API_KEY=dummy-test-secret\n", encoding="utf-8")
             with (patch.object(pilot, "PROJECT", project), patch.object(pilot, "PilotClient", return_value=game),
-                  patch.object(pilot, "request_action", return_value=response("interact", direction="right",
+                  patch.object(pilot.PilotProvider, "request_action", return_value=response("interact", direction="right",
                                 current_plan="Explore.")) as api,
                   patch("sys.argv", ["pilot.py", "--env-file", str(env), "--max-calls", "1"]),
                   redirect_stdout(StringIO())):
@@ -482,7 +502,7 @@ class PilotTests(unittest.TestCase):
     def test_read_only_check_uses_neither_key_nor_provider(self):
         # Check-start is usable before setting up any paid connection.
         with (patch.object(pilot, "PilotClient", return_value=Game()), patch.object(pilot, "read_key") as key,
-              patch.object(pilot, "request_action") as api, patch("sys.argv", ["pilot.py", "--check-start"]),
+              patch.object(pilot.PilotProvider, "request_action") as api, patch("sys.argv", ["pilot.py", "--check-start"]),
               redirect_stdout(StringIO())):
             self.assertEqual(pilot.main(), 0)
             key.assert_not_called()

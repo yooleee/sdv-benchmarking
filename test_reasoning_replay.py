@@ -3,6 +3,7 @@
 from contextlib import redirect_stdout
 from io import StringIO
 import json
+import httpx2
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -99,13 +100,11 @@ class ReasoningTests(unittest.TestCase):
     def play(self, effort, game):
         # Run the real pause/validate/trace pipeline. Only game and HTTPS transport
         # are replaced. A rejected zero-length move consumes a decision immediately.
-        with patch.object(pilot, "PilotClient", return_value=game), patch.object(experiment, "PILOT_CALLS", 2), patch("baseline.TimedHTTPSConnection") as conn:
-            remote = conn.return_value.getresponse.return_value
-            remote.status = 200
-            reply = response("move", dx=0, dy=0, current_plan=None)
-            remote.read.return_value = json.dumps(reply).encode()
+        reply = response("move", dx=0, dy=0, current_plan=None)
+        with (patch.object(pilot, "PilotClient", return_value=game), patch.object(experiment, "PILOT_CALLS", 2),
+              patch("httpx2.HTTPTransport.handle_request", side_effect=lambda _: httpx2.Response(200, json=reply)) as http):
             experiment.pilot_leg(effort, self.save, self.output, 10783, "dummy")
-            return [json.loads(call.args[2]) for call in conn.return_value.request.call_args_list]
+            return [json.loads(call.args[0].content) for call in http.call_args_list]
 
     def test_fresh_legs_have_equal_inputs_independent_budgets_and_new_memory(self):
         low = self.play("low", ComparisonGame())

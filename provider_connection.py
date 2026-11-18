@@ -8,6 +8,8 @@ import struct
 import sys
 import time
 
+from tls_ack import ClientHelloACK
+
 
 @contextmanager
 def measure_stage(name, timings):
@@ -47,6 +49,38 @@ def tcp_counters(sock):
             "received_bytes": received}
 
 
+@contextmanager
+def observe_tls(sock, context, trace):
+    """Measure ClientHello ACKs and TLS message labels for one verified handshake.
+
+    The caller supplies the pre-TLS socket, its SSL context and an evidence dict.
+    Both transports share the same observer so pooled and archived traces are comparable.
+    """
+    started = time.monotonic()
+    milestones = []
+    ack = ClientHelloACK(sock)
+
+    def on_message(sock, direction, version, content_type, message_type, data):
+        # OpenSSL also provides decrypted bodies (including certificates).
+        # Only handshake and alert labels belong in the trace.
+        ack.message(direction, content_type, message_type, data)
+        if content_type in (21, 22):
+            milestones.append({"direction": direction, "message": getattr(message_type, "name", str(message_type)),
+                               "elapsed_ms": round((time.monotonic() - started) * 1000, 3)})
+
+    # CPython exposes this hook on its SSLContext. Preserve any caller's hook.
+    can_observe = hasattr(context, "_msg_callback") and context._msg_callback is None
+    trace["tls_messages"] = milestones if can_observe else None
+    if can_observe:
+        context._msg_callback = on_message
+    try:
+        yield
+    finally:
+        trace["client_hello_ack"] = ack.finish()
+        if can_observe:
+            context._msg_callback = None
+
+
 class TimedHTTPSConnection(HTTPSConnection):
     """Direct provider HTTPS, with the standard certificate context and address fallback."""
 
@@ -66,33 +100,15 @@ class TimedHTTPSConnection(HTTPSConnection):
         """
         trace = self.handshake_trace
         trace["timeout_s"] = self.sock.gettimeout()
-        started = time.monotonic()
-        milestones = []
-
-        def on_message(sock, direction, version, content_type, message_type, data):
-            # OpenSSL also provides decrypted bodies (including certificates).
-            # Only handshake and alert labels belong in the trace.
-            if content_type in (21, 22):
-                milestones.append({"direction": direction, "message": getattr(message_type, "name", str(message_type)),
-                                   "elapsed_ms": round((time.monotonic() - started) * 1000, 3)})
-
-        # CPython exposes this hook on its SSLContext. Preserve any caller's hook.
-        can_observe = hasattr(self._context, "_msg_callback") and self._context._msg_callback is None
-        trace["tls_messages"] = milestones if can_observe else None
-        if can_observe:
-            self._context._msg_callback = on_message
-        try:
-            self.sock = self._context.wrap_socket(self.sock, server_hostname=self.host, do_handshake_on_connect=False)
-            self.sock.do_handshake()
-        except OSError:
-            trace["tcp_counters"] = tcp_counters(self.sock)
-            raise
-        else:
+        with observe_tls(self.sock, self._context, trace):
+            try:
+                self.sock = self._context.wrap_socket(self.sock, server_hostname=self.host, do_handshake_on_connect=False)
+                self.sock.do_handshake()
+            except OSError:
+                trace["tcp_counters"] = tcp_counters(self.sock)
+                raise
             if self.is_retry:
                 trace["tcp_counters"] = tcp_counters(self.sock)
-        finally:
-            if can_observe:
-                self._context._msg_callback = None
 
     def connect(self):
         """Open one verified TLS connection and record attempted stages in order.

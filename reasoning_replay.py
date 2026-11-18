@@ -181,7 +181,7 @@ def pilot_leg(effort, save_file, output, port, key):
     # Both legs may be launched from different processes in an actively edited checkout.
     source_files = ("reasoning_replay.py", "pilot.py", "baseline.py", "exploration_map.py",
                     "memory_features.py", "tile_findings.py", "parsnip.py", "overnight.py",
-                    "provider_connection.py", "navigation_score.py", "execution_signals.py",
+                    "provider_connection.py", "pooled_provider.py", "tls_ack.py", "tcp_ack.c", "navigation_score.py", "execution_signals.py",
                     "StarDojo/env/actions.py")
     source_hashes = {name: sha256((PROJECT / name).read_bytes()).hexdigest() for name in source_files}
     reference = None

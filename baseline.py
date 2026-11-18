@@ -143,7 +143,7 @@ def request_action(input_state, *, key, instructions=INSTRUCTIONS, tools=TOOLS, 
                 if record_connection is not None and (trace_handshakes or attempt == 2):
                     details = handshake or {}
                     if attempt == 1:
-                        details = {"peer": details.get("peer")}
+                        details = {k: details[k] for k in ("peer", "client_hello_ack") if k in details}
                     record_connection({**event, "outcome": "connected", **details})
                 break
         stage = "send"

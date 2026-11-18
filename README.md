@@ -25,7 +25,7 @@ git -C StarDojo checkout f36b55a6be5678692daab14773554b46a31b90a3
 git -C StarDojo apply ../patches/stardojo-observations.patch
 python3.12 -m venv .venv
 source .venv/bin/activate
-python -m pip install cbor==1.0.0 msgpack==1.1.1 python-dotenv==1.1.1 Pillow==13.0.0
+python -m pip install cbor==1.0.0 msgpack==1.1.1 python-dotenv==1.1.1 Pillow==13.0.0 openai==3.19.2 httpx2==2.16.2 httpcore2==2.16.2
 python -m unittest discover -q
 ```
 
@@ -63,7 +63,11 @@ Disabling findings also disables their tile links. Explicitly requesting `--tile
 
 For example, a single B trial with linked findings and no exploration grid uses `python navigation_trial.py grid --save Run2_454153681 --output runs/NEW_DIRECTORY --no-exploration-grid`. Add `--port 10784` for an instance listening on that port. To test plain findings with a grid in free play, use `python pilot.py --exploration-grid --no-tile-links`. The navigation mode still determines the leg order and gameplay screenshots.
 
-The model client permits one fresh connection attempt on a transient DNS, TCP or TLS failure before sending the HTTP request. A retry writes two connection-attempt events. Failures during send or response handling terminate the run with the command outcome still unresolved where applicable. The runners record DNS, TCP and TLS durations in milliseconds for successful model calls. If setup fails, the interruption includes the failing stage, timings through that stage, and the OS error number when available. DNS uses the OS resolver. The configured socket timeout applies to each TCP candidate and to the TLS handshake.
+Free-play pilots share one OpenAI SDK client across decisions and close it at episode end. On this path, a new TLS handshake produces a `connection_attempt` with a `tls` timing. A keep-alive request produces `connection_reused`. Count TLS handshakes per 100 model decisions as 100 times the number of attempts with a TLS timing divided by the number of `request` events, including decisions that failed. The pooled client reports DNS and TCP connect time together as `dns_tcp`. Other runners use the direct HTTPS client.
+
+The model client permits one fresh connection attempt on a transient DNS, TCP or TLS failure before sending the HTTP request. A retry writes two connection-attempt events. Failures during send or response handling terminate the run with the command outcome still unresolved where applicable. The direct client records DNS, TCP and TLS durations in milliseconds for successful model calls. If setup fails, the interruption includes the failing stage, timings through that stage, and the OS error number when available. DNS uses the OS resolver. The configured socket timeout applies to each TCP candidate and to the TLS handshake.
+
+On macOS, build the optional ACK observer for the project virtual environment with `clang -O2 -dynamiclib tcp_ack.c -o .venv/lib/sdv_tcp_ack.dylib`. For traced provider handshakes, `client_hello_ack` records the size of the initial ClientHello on the wire and the cumulative bytes acknowledged. A null count means unmeasured. If the socket disappears at timeout, `at_handshake_end` is false and `sample_age_ms` dates the last valid reading.
 
 ## Third-party license: StarDojo
 

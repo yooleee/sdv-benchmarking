@@ -19,7 +19,8 @@ import sys
 import time
 from uuid import uuid4
 
-from baseline import DEFAULT_ENV, DIRECTIONS, MAX_OUTPUT_TOKENS, MODEL, PROJECT, REASONING_EFFORT, read_key, request_action
+from baseline import DEFAULT_ENV, DIRECTIONS, MAX_OUTPUT_TOKENS, MODEL, PROJECT, REASONING_EFFORT, read_key
+from pooled_provider import PilotProvider
 from exploration_map import ExplorationMap, LEGEND
 from memory_features import MemoryFeatures, add_memory_flags, resolve_memory
 from tile_findings import TILE_REFERENCE, link_tiles, observe_findings
@@ -680,16 +681,17 @@ def trace_episode(client, key, trace, *, features, horizon, spend_limit=None, ch
         instructions = model_instructions(PILOT_GOAL, features)
         tools = model_tools(features)
         record({"event": "start", "memory_features": asdict(features), "model": MODEL, "limit": horizon, "instructions": instructions,
-                "tools": tools, "reasoning_effort": reasoning_effort, "max_output_tokens": max_output_tokens,
+                "tools": tools, "provider_transport": "openai_sdk_pooled",
+                "reasoning_effort": reasoning_effort, "max_output_tokens": max_output_tokens,
                 **(metadata or {})})
         reason = None
         try:
-            decide = partial(request_action, key=key, instructions=instructions, tools=tools,
-                             reasoning_effort=reasoning_effort, max_output_tokens=max_output_tokens,
-                             record_connection=record, trace_handshakes=True)
-            outcome = run_pilot(client, decide, record, limit=horizon, features=features,
-                                map_archive=trace.with_suffix(".map-images"), spend_limit=spend_limit,
-                                check_opening=check_opening)
+            with PilotProvider(key, record) as provider:
+                decide = partial(provider.request_action, instructions=instructions, tools=tools,
+                                 reasoning_effort=reasoning_effort, max_output_tokens=max_output_tokens)
+                outcome = run_pilot(client, decide, record, limit=horizon, features=features,
+                                    map_archive=trace.with_suffix(".map-images"), spend_limit=spend_limit,
+                                    check_opening=check_opening)
         except INTERRUPTIONS as exc:
             outcome = "interrupted"
             if not failure_recorded:
