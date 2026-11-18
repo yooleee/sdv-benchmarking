@@ -11,10 +11,9 @@ Stardew Valley runs locally with SMAPI and the StarDojo mod. The Python pilot re
 | [pilot.py](pilot.py) | Free play, with a 4,500-call ceiling and a calendar stop on Spring 4. |
 | [baseline.py](baseline.py) | A separate 12-call task to plant and water one parsnip. |
 | [parsnip.py](parsnip.py), [overnight.py](overnight.py) | Scripted planting and overnight control checks. |
-| [water_check.py](water_check.py), [map_check.py](map_check.py) | Verify the water counter, map image, and movement after closing the map. |
+| [water_check.py](water_check.py) | Verify the water counter, refilling, and watering a crop. |
 | [navigation_trial.py](navigation_trial.py) | Run four Luna-controlled trials to reach Pelican Town, with and without a current gameplay image. |
 | [navigation_score.py](navigation_score.py) | Capture a collision snapshot, walk a reference route to town, or score an existing pilot trace offline. |
-| [screenshot_benchmark.py](screenshot_benchmark.py) | Replay the same Spring 2 farmhouse route with routine screenshots on, off, off, then on. |
 
 ## Local setup
 
@@ -32,7 +31,7 @@ python -m unittest discover -q
 
 The [local mod patch](patches/stardojo-observations.patch) adds local tile passability, the live water counter, on-demand map and gameplay images, routine screenshot toggle, frame timing probe and a separate navigation snapshot for the evaluator. The game must load a DLL built from the patched source to expose those features. The tested local build used the game’s installed assemblies and a helper bundled in the released StarDojo DLL but missing from the upstream source checkout. Applying the patch alone updates source only.
 
-For structured-state pilots, pass `--no-routine-screenshots` when launching the patched game through SMAPI. The default is on. The map action requests its own PNG in either mode. To repeat the timing comparison with SMAPI running and the game focused, run `python screenshot_benchmark.py --save Run_454059702` from the activated environment. The script reloads the same Spring 2 save for each leg, verifies movement after closing the map, and restores the original screenshot setting. Raw results and images are saved under `runs/`.
+For structured-state pilots, pass `--no-routine-screenshots` when launching the patched game through SMAPI. The default is on. The map action requests its own PNG in either mode. The standalone screenshot benchmark and map-check scripts were retired on November 18, 2026. The [historical timing and map results](PROGRESS.md#screenshot-overhead-on-spring-2) and raw evidence under `runs/20261111T213408Z-screenshots/` remain preserved. The retired scripts remain available in Git history.
 
 Start the game through SMAPI and load a Spring 1 farmhouse morning with menus closed. With the environment activated, `python pilot.py --check-start` verifies the game connection without calling a model. To start a paid episode, use `python pilot.py --env-file /path/to/.env` with an `OPENAI_API_KEY`. Use `--max-calls N` for a lower ceiling and Ctrl-C to interrupt. The pilot attempts to resume the clock on interruption.
 

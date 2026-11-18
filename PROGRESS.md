@@ -32,6 +32,8 @@ The local evidence is in `runs/20261112T002602Z-pilot-57e80d40.jsonl` and `runs/
 
 ## Screenshot overhead on Spring 2
 
+The standalone `screenshot_benchmark.py` and `map_check.py` scripts were retired on November 18, 2026. Their source remains in Git history. The measurements below and the original run artifacts are retained as historical evidence.
+
 During an earlier one-minute sample, StarDojo returned about 1.80 GB of local observation replies. On November 11, a scripted client reloaded the Spring 2 morning four times and walked the same 20 one-tile steps in the farmhouse. Each leg used 80 ordinary observations and a fixed 0.5-second decision pause per step. All four legs had the same starting state apart from clock time, a 2056 × 1329 viewport, and no unfocused frames during measurement.
 
 | Routine screenshots, in run order | Median read | Unpaused frame gap, p95 | Frame gap while walking, p95 | Route duration |
