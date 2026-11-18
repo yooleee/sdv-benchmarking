@@ -315,6 +315,42 @@ class PilotTests(unittest.TestCase):
                 self.assertEqual(slot["water_left"], level)
         self.assertNotIn("water_left", pilot.view(raw)["inventory"][0])
 
+    def test_targeted_tile_is_named_and_an_empty_result_is_explicit(self):
+        # An empty effects dict could mean "nothing there", "wrong tile" or "the game failed".
+        # Naming the target and flagging no change removes the first two ambiguities.
+        floor = {"location": "SeedShop", "position": [8, 23], "facing": "right",
+                 "tiles": [{"position": [8, 22], "static_passable": True}]}
+        turned = {**floor, "facing": "up"}
+        effects = pilot.describe_target({"facing": "up"}, floor, turned, "up")
+        self.assertEqual(effects, {"facing": "up", "no_observed_change": True,
+                                   "target": {"position": [8, 22], "facts": {"static_passable": True},
+                                              "changed": False}})
+        # A tile outside the listed tiles has unknown facts, which differs from a bare tile.
+        unlisted = pilot.describe_target({}, floor, floor, "left")
+        self.assertIsNone(unlisted["target"]["facts"])
+        self.assertTrue(unlisted["no_observed_change"])
+
+    def test_target_after_an_area_change_reports_only_what_was_aimed_at(self):
+        # Facts in a new area cannot show whether the old target changed.
+        porch = {"location": "Farm", "position": [64, 15], "facing": "up",
+                 "tiles": [{"position": [64, 14], "door": "Farmhouse"}]}
+        inside = {"location": "FarmHouse", "position": [3, 11], "facing": "up", "tiles": []}
+        effects = pilot.describe_target({"location": "FarmHouse"}, porch, inside, "up")
+        self.assertEqual(effects["target"], {"position": [64, 14], "facts": {"door": "Farmhouse"}})
+        self.assertNotIn("no_observed_change", effects)
+
+    def test_nondefault_game_reply_is_kept_as_the_action_result(self):
+        # The mod answers "Message received" by default; anything else is an explicit outcome.
+        state = {"menu": {"type": "No Menu"}}
+        for reply, expected in (("Message received", {}), (None, {}),
+                                ("nothing_selected_to_ship", {"action_result": "nothing_selected_to_ship"})):
+            client = Mock()
+            client.interact.return_value = reply
+            with self.subTest(reply=reply), patch("pilot.settle", return_value=state):
+                _, details = pilot.dispatch(client, "interact", {"direction": "up"}, state, lambda s: None)
+                self.assertEqual(details, expected)
+                client.interact.assert_called_once_with(0)
+
     def test_water_tiles_survive_projection(self):
         # The guide says the can refills from adjacent water, so water must be observable.
         # Raw tile_properties render the game's "T" flag as "True"; only that flag marks water.

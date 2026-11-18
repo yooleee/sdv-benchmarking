@@ -21,7 +21,7 @@ from uuid import uuid4
 
 from baseline import DEFAULT_ENV, DIRECTIONS, MAX_OUTPUT_TOKENS, MODEL, PROJECT, REASONING_EFFORT, read_key
 from pooled_provider import PilotProvider
-from exploration_map import ExplorationMap, LEGEND
+from exploration_map import ExplorationMap, LEGEND, OFFSETS
 from memory_features import MemoryFeatures, add_memory_flags, resolve_memory
 from tile_findings import TILE_REFERENCE, link_tiles, observe_findings
 from overnight import point, sleep_choice
@@ -30,6 +30,7 @@ from parsnip import GameClient, TrialError
 CALL_LIMIT = 4500
 VIEW_RADIUS = 3  # Legacy observe_v2 projection only; independent of movement.
 MOVE_RADIUS = 3
+DEFAULT_REPLY = "Message received"  # StarDojo's reply when an action returns nothing.
 NOTE_LIMIT = 300
 FINDING_SLOTS = 4
 FINDING_LIMIT = 160
@@ -249,6 +250,21 @@ class PilotClient(GameClient):
         except (ValueError, KeyError, TypeError):
             pass
         raise TrialError("Expected a matching version-three observation; check the installed mod.")
+
+    def use(self, direction):
+        """Face direction, use the selected item, and return the mod's reply to the use."""
+        self.turn(direction)
+        return self._post_message("use")
+
+    def interact(self, direction):
+        """Face direction, interact, and return the mod's reply to the interaction.
+
+        Why:
+            The upstream client discards replies. A reply other than "Message received"
+            is an explicit game outcome that the model should see.
+        """
+        self.turn(direction)
+        return self._post_message("interact")
 
     def move_offset(self, dx, dy):
         """Return the pathfinder's reply for one relative destination without alternate-tile retries."""
@@ -689,7 +705,10 @@ def dispatch(client, name, args, before, delay):
         client.choose_item(args["slot_index"])
     elif name in ("use", "interact"):
         operation = client.use if name == "use" else client.interact
-        operation(DIRECTIONS.index(args["direction"]))
+        reply = operation(DIRECTIONS.index(args["direction"]))
+        # "Message received" is the mod's default for an action with nothing to report.
+        if reply not in (None, DEFAULT_REPLY):
+            details["action_result"] = reply
     elif name == "close_menu":
         client.exit_menu()
     elif name == "wait":
@@ -736,6 +755,38 @@ def changes(before, after):
         if changed:
             effects["changed_tiles"] = changed
     return effects
+
+
+def describe_target(effects, before, after, direction):
+    """Add the tile a use or interact aimed at, and say explicitly when nothing changed.
+
+    Args:
+        effects: Output of changes(before, after) for this action.
+        before: Observation the action was taken from.
+        after: Observation after the action.
+        direction: up, right, down or left, as chosen by the model.
+    Returns:
+        A new effects dict with "target" and, when only facing changed, "no_observed_change".
+    Why:
+        Empty effects were ambiguous: nothing there, a misaimed direction, or a failed
+        action. The target's facts show what was aimed at. facts is None when that tile
+        was not listed, which differs from a listed tile with no features ({}).
+    """
+    dx, dy = OFFSETS[direction]
+    position = [before["position"][0] + dx, before["position"][1] + dy]
+
+    def facts(world):
+        return next(({k: v for k, v in tile.items() if k != "position"}
+                     for tile in world["tiles"] if tile["position"] == position), None)
+
+    target = {"position": position, "facts": facts(before)}
+    # After an area change, the same coordinates describe a different place.
+    if before["location"] == after["location"]:
+        target["changed"] = facts(after) != target["facts"]
+    described = {**effects, "target": target}
+    if set(effects) <= {"facing"}:
+        described["no_observed_change"] = True
+    return described
 
 
 def calendar(state, previous):
@@ -960,6 +1011,8 @@ def run_agent(client, decide, record, *, limit, delay, start_check, reached_goal
             exploration.observe(after, turn)
         map_requested = name == "open_map"
         effects = changes(state, after)
+        if name in ("use", "interact"):
+            effects = describe_target(effects, state, after, args["direction"])
         record({"event": "observed", "turn": turn, "state": after, "effects": effects,
                 "action_ms": (time.monotonic() - action_started) * 1000, **details})
         if check_state is not None:
