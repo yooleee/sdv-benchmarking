@@ -1,0 +1,141 @@
+"""Evaluator-only measurements for observation trials, with fixed denominators.
+
+These summaries never enter the model prompt. Coverage is reported separately from
+physical exploration. A repeated route is a pattern, not an inferred agent mistake.
+"""
+
+from collections import Counter
+from statistics import median
+
+from comparison_budget import usage_cost
+from parsnip import TrialError
+
+DEFINITIONS = {
+    "version": 1,
+    "resolved_move": "A dispatched move with a matching observed event. Interrupted moves are unresolved.",
+    "no_displacement": "Resolved move whose location and final player tile equal the decision state.",
+    "rejected_move": "Rejected turn with exactly one model-proposed function named move. Other rejections remain separate.",
+    "repeated_route": "Non-overlapping A-B-A-B-A over four consecutive resolved moves within one area/day, A != B. Any other action or rejection resets the sequence. Not necessarily an error.",
+    "exploration": "Distinct (location,x,y) player positions observed, not inferred intermediate path tiles. Newly entered areas exclude the starting area.",
+    "rate_denominator": "Per-100-call exploration uses responses with status completed. No-displacement rate uses resolved moves. Zero denominator gives null.",
+    "game_minutes": "Sum of nonnegative clock differences between consecutive same-day states. Overnight jumps excluded. Not real elapsed time.",
+    "crop_effects": "Distinct day/area/tile transitions following use, visible before and after: no crop to crop, or explicitly dry crop to watered crop. Not whole-farm yield.",
+    "cost": "Reported usage at frozen Standard rates. Missing detail may be conservatively priced. Unknown response cost stays separate from known cost and reserved budget.",
+    "latency": "Decision and dispatch wall time, median and maximum. Dispatch includes camera settling. In-flight work can exceed the pre-send deadline.",
+    "interpretation": "One run per arm is descriptive. Review plans and traces for useful information gathering and failures. Do not rank by coverage alone or impose a Town objective.",
+}
+
+
+def measure(events):
+    """Summarize a trace while retaining missing outcomes and unknown costs.
+
+    Args:
+        events: Iterable of recorded pilot events in chronological order.
+    Returns:
+        JSON-safe measurements with explicit denominators and interruption evidence.
+    Why:
+        Equal call budgets do not imply equal game time or resolved movement counts.
+    """
+    events = list(events)
+    requests = {e["turn"]: e for e in events if e["event"] == "request"}
+    responses = {e["turn"]: e for e in events if e["event"] == "response"}
+    dispatched = {e["turn"]: e for e in events if e["event"] == "dispatch"}
+    observed = {e["turn"]: e for e in events if e["event"] == "observed"}
+    complete = sum(e.get("status") == "completed" for e in responses.values())
+    moves = {t: e for t, e in dispatched.items() if e["action"] == "move"}
+    resolved = set(moves) & set(observed) & set(requests)
+    no_displacement, loops, crossings = 0, 0, 0
+    path = []
+    planted, watered = set(), set()
+    states, positions, areas = [], set(), set()
+    minutes = 0
+    for event in events:
+        kind, turn = event["event"], event.get("turn")
+        state = event["input"]["world"] if kind == "request" else event.get("state")
+        if state is not None:
+            if states and state["day"] == states[-1]["day"]:
+                old = states[-1]["time"]
+                new = state["time"]
+                minutes += max(0, new // 100 * 60 + new % 100 - old // 100 * 60 - old % 100)
+            states.append(state)
+            areas.add(state["location"])
+            positions.add((state["location"], *state["position"]))
+        if kind == "rejected" or (kind == "dispatch" and event["action"] != "move"):
+            path = []
+        if kind != "observed" or turn not in requests or turn not in dispatched:
+            continue
+        before, after = requests[turn]["input"]["world"], event["state"]
+        crossings += before["location"] != after["location"]
+        if turn in resolved:
+            a = (before["day"], before["location"], *before["position"])
+            b = (after["day"], after["location"], *after["position"])
+            no_displacement += a[1:] == b[1:]
+            path = (path if path and path[-1] == a else [a]) + [b]
+            path = path[-5:]
+            if (len(path) == 5 and path[0] == path[2] == path[4] and path[1] == path[3]
+                    and path[0] != path[1] and path[0][:2] == path[1][:2]):
+                loops += 1
+                path = [b]
+        if dispatched[turn]["action"] == "use" and (before["day"], before["location"]) == (after["day"], after["location"]):
+            old_tiles = {tuple(t["position"]): t for t in before["tiles"]}
+            for tile in after["tiles"]:
+                xy = tuple(tile["position"])
+                old = old_tiles.get(xy)
+                if old is None:
+                    continue
+                key = (after["day"], after["location"], *xy)
+                if not old.get("crop") and tile.get("crop"):
+                    planted.add(key)
+                if tile.get("crop") and old.get("watered") is False and tile.get("watered") is True:
+                    watered.add(key)
+    rejects = [e for e in events if e["event"] == "rejected"]
+    cost, unknown = 0, 0
+    tokens = Counter()
+    for response in responses.values():
+        usage = response.get("usage")
+        try:
+            cost += usage_cost(usage)
+        except (TrialError, TypeError, AttributeError):
+            unknown += 1
+            continue
+        for key in ("input_tokens", "output_tokens"):
+            tokens[key] += usage[key]
+        for key in ("cached_tokens", "cache_write_tokens"):
+            tokens[key] += (usage.get("input_tokens_details") or {}).get(key, 0)
+        tokens["reasoning_tokens"] += (usage.get("output_tokens_details") or {}).get("reasoning_tokens", 0)
+
+    def timings(values):
+        return {"n": len(values), "median_ms": median(values) if values else None,
+                "max_ms": max(values) if values else None}
+
+    first, last = (states[0], states[-1]) if states else (None, None)
+    def inventory(state):
+        totals = Counter()
+        for item in state["inventory"]:
+            if item.get("name") and item.get("quantity") is not None:
+                totals[item["name"]] += item["quantity"]
+        return totals
+
+    net = inventory(last) if last else Counter()
+    if first:
+        net.subtract(inventory(first))
+    ledger = [e for e in events if e["event"] == "budget_accounted"]
+    return {"definitions_version": DEFINITIONS["version"], "request_attempts": len(requests),
+            "completed_responses": complete, "responses_missing": len(set(requests) - set(responses)),
+            "moves_dispatched": len(moves), "moves_resolved": len(resolved), "moves_unresolved": len(moves) - len(resolved),
+            "no_displacement": no_displacement, "no_displacement_rate": no_displacement / len(resolved) if resolved else None,
+            "rejections": len(rejects), "rejected_moves": sum(responses.get(e["turn"], {}).get("proposed_action") == "move" for e in rejects),
+            "repeated_routes": loops, "location_transitions": crossings, "locations": sorted(areas),
+            "new_areas_entered": len(areas - {first["location"]}) if first else 0,
+            "distinct_player_positions": len(positions),
+            "positions_per_100_completed_calls": 100 * len(positions) / complete if complete else None,
+            "observed_game_minutes": minutes, "observed_planted_tiles": len(planted), "observed_watered_tiles": len(watered),
+            "money_change": last["money"] - first["money"] if first else None,
+            "net_inventory": dict(net), "last_state": {k: last[k] for k in ("day", "time", "location", "position")} if last else None,
+            "tokens_reported": dict(tokens), "known_usage_cost_usd": str(cost), "responses_with_unknown_cost": unknown,
+            "last_budget_record": ledger[-1] if ledger else None,
+            "decision_latency": timings([r["decision_ms"] for r in responses.values() if "decision_ms" in r]),
+            "action_latency": timings([r["action_ms"] for r in observed.values() if "action_ms" in r]),
+            "camera_settling": timings([r["camera_settle"]["wait_ms"] for r in observed.values() if "camera_settle" in r]),
+            "coverage_tiles_per_request": [len(r["input"]["world"]["tiles"]) for r in requests.values()],
+            "interruptions": [e for e in events if e["event"] == "interruption"]}

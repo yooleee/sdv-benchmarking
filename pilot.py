@@ -825,7 +825,7 @@ def paused_observation(client, turn, record, delay, *, timeout=30):
 
 
 def run_pilot(client, decide, record, *, limit=CALL_LIMIT, delay=time.sleep, map_archive=None, features=MemoryFeatures(),
-              spend_limit=None, check_opening=None, guidance=None):
+              spend_limit=None, check_opening=None, guidance=None, check_state=None):
     """Run one bounded free-play episode and return completed or budget_exhausted.
 
     client reads and acts on the game; decide makes one model request; record writes a trace
@@ -833,12 +833,12 @@ def run_pilot(client, decide, record, *, limit=CALL_LIMIT, delay=time.sleep, map
     """
     return run_agent(client, decide, record, limit=limit, delay=delay, start_check=require_start,
                      reached_goal=calendar, confirm_goal=finish_morning, map_archive=map_archive, features=features,
-                     spend_limit=spend_limit, check_opening=check_opening, guidance=guidance)
+                     spend_limit=spend_limit, check_opening=check_opening, guidance=guidance, check_state=check_state)
 
 
 def run_agent(client, decide, record, *, limit, delay, start_check, reached_goal, confirm_goal,
               gameplay_capture=None, map_archive=None, exploration=None, features=None, archive_gameplay=False,
-              spend_limit=None, check_opening=None, guidance=None):
+              spend_limit=None, check_opening=None, guidance=None, check_state=None):
     """Run one fresh decision history using the supplied start and completion checks.
 
     Both experiments share one paused observe/decide/validate/dispatch cycle.
@@ -870,6 +870,8 @@ def run_agent(client, decide, record, *, limit, delay, start_check, reached_goal
     map_requested = False
     for turn in range(1, spend_limit + 1):
         with paused_observation(client, turn, record, delay) as before:
+            if check_state is not None:
+                check_state(before, "before_decision")
             if turn == 1:
                 start_check(before)
             finished = reached_goal(before, state["day"])
@@ -908,17 +910,25 @@ def run_agent(client, decide, record, *, limit, delay, start_check, reached_goal
                     event[field.replace("_png", "_image")] = meta
                 if turn == 1 and check_opening is not None:
                     check_opening(inputs)
+                if check_state is not None:
+                    check_state(before, "before_request")
                 record(event)
+                decision_started = time.monotonic()
                 response = decide(inputs, **images)
+                decision_ms = (time.monotonic() - decision_started) * 1000
                 map_requested = False
+                proposals = [v.get("name") for v in response.get("output", []) if v.get("type") == "function_call"]
                 record({"event": "response", "turn": turn, "model": response.get("model"),
                         "connection_ms": response.get("connection_ms"),
+                        "decision_ms": decision_ms, "proposed_action": proposals[0] if len(proposals) == 1 else None,
                         "status": response.get("status"), "usage": response.get("usage")})
         if finished:
             return confirm_goal(client, before, record)
         if response.get("status") != "completed":
             raise TrialError("Provider response was incomplete.")
         state = observe_ready(client, delay=delay)
+        if check_state is not None:
+            check_state(state, "before_dispatch")
         if reached_goal(state, before["day"]):
             return confirm_goal(client, state, record)
         try:
@@ -938,6 +948,7 @@ def run_agent(client, decide, record, *, limit, delay, start_check, reached_goal
         action = {"turn": turn, "action": name, "args": args}
         written_memory = {key: value for key, value in notebook.items() if getattr(features, key)}
         record({"event": "dispatch", **action, "notebook": written_memory})
+        action_started = time.monotonic()
         after, details = dispatch(client, name, args, state, delay)
         notebook = observe_findings(notebook, after, turn, before=state, action=name)
         if exploration is not None:
@@ -946,7 +957,9 @@ def run_agent(client, decide, record, *, limit, delay, start_check, reached_goal
         map_requested = name == "open_map"
         effects = changes(state, after)
         record({"event": "observed", "turn": turn, "state": after, "effects": effects,
-                **details})
+                "action_ms": (time.monotonic() - action_started) * 1000, **details})
+        if check_state is not None:
+            check_state(after, "after_dispatch")
         # Settling is runner timing evidence, not model-facing action feedback.
         history.append({**action, "effects": effects,
                         **{key: value for key, value in details.items() if key != "camera_settle"}})
@@ -1025,7 +1038,7 @@ def summarize(events):
 
 def trace_episode(client, key, trace, *, features, horizon, spend_limit=None, check_opening=None,
                   reasoning_effort=REASONING_EFFORT, max_output_tokens=MAX_OUTPUT_TOKENS, metadata=None,
-                  guidance=None):
+                  guidance=None, budget=None, check_state=None):
     """Play from the loaded save and return the outcome after flushing a new JSONL trace.
 
     The horizon goes into model inputs. A separate spending limit can end an experiment
@@ -1056,12 +1069,12 @@ def trace_episode(client, key, trace, *, features, horizon, spend_limit=None, ch
                 **(metadata or {})})
         reason = None
         try:
-            with PilotProvider(key, record) as provider:
+            with PilotProvider(key, record, budget=budget) as provider:
                 decide = partial(provider.request_action, instructions=instructions, tools=tools,
                                  reasoning_effort=reasoning_effort, max_output_tokens=max_output_tokens)
                 outcome = run_pilot(client, decide, record, limit=horizon, features=features,
                                     map_archive=trace.with_suffix(".map-images"), spend_limit=spend_limit,
-                                    check_opening=check_opening, guidance=guidance)
+                                    check_opening=check_opening, guidance=guidance, check_state=check_state)
         except INTERRUPTIONS as exc:
             outcome = "interrupted"
             if not failure_recorded:

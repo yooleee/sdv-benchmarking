@@ -84,8 +84,9 @@ class RequestTrace:
 class PilotProvider:
     """Own the SDK's keep-alive pool for the lifetime of one sequential pilot."""
 
-    def __init__(self, key, record, *, base_url="https://api.openai.com/v1", context=None):
+    def __init__(self, key, record, *, base_url="https://api.openai.com/v1", context=None, budget=None):
         self.record = record
+        self.budget = budget
         self.trace = None
         http = httpx2.Client(verify=context or ssl.create_default_context(), trust_env=False,
                              timeout=45, event_hooks={"request": [self._attach_trace]})
@@ -103,7 +104,7 @@ class PilotProvider:
         self.client.close()
 
     def request_action(self, state, **options):
-        """Send one action request through the episode's shared connection pool.
+        """Send one action request through an optional pre-send comparison budget.
 
         Args:
             state: The model-visible decision state.
@@ -111,21 +112,42 @@ class PilotProvider:
         Returns:
             The Responses object as a JSON-compatible dict, with connection timing.
         Why:
-            Reusing the client avoids a fresh TLS handshake on each decision.
+            Reserving before transport prevents a call from crossing the spending
+            ceiling. Existing callers without a budget retain their behavior.
         """
         payload = action_payload(state, **options)
-        return self._send(state, payload)
+        if self.budget is None:
+            return self._send(state, payload)
+        # Pin Standard processing rather than inheriting an account's automatic tier.
+        payload["service_tier"] = "default"
+        self.budget.reserve(payload)
+        try:
+            self.record({"event": "budget_reserved", "turn": state.get("turn"), **self.budget.snapshot()})
+            reply = self._send(state, payload)
+            if reply.get("status") != "completed":
+                raise TrialError("Provider response was not completed. Comparison stopped.")
+            self.budget.reconcile(reply.get("usage"))
+            return reply
+        except BaseException:
+            if self.budget.pending_usd is not None:
+                try:
+                    self.budget.reconcile(None)
+                except TrialError:
+                    pass  # Keep the original transport error or user interruption.
+            raise
+        finally:
+            self.record({"event": "budget_accounted", "turn": state.get("turn"), **self.budget.snapshot()})
 
     def _send(self, state, payload):
         """Return a response for payload, reusing this episode's HTTP connection pool.
 
         Args:
             state: Decision state used to label connection events with a turn.
-            payload: Already constructed API body.
+            payload: Already constructed and, if enabled, budgeted API body.
         Returns:
             A JSON-compatible response with connection timing details.
         Why:
-            Only verified pre-send failures qualify for the single retry.
+            The existing pre-send retry remains inside one budget reservation.
             Errors after a POST may be billable and are never retried here.
         """
         started = time.monotonic()
