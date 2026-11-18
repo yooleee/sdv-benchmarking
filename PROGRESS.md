@@ -1,5 +1,40 @@
 # Project progress
 
+## November 18 observation comparison
+
+Legacy, Radius3 and Viewport each completed one 300-call free-play run from the same fresh Spring 1 save. All used GPT-6 Luna at medium reasoning effort with a 4,096-token output cap and the same notebook settings. The display baseline remained 100% world zoom, 100% UI scale and a 2056×1329 framebuffer. Radius3 retained the local three-tile radius while adding versioned player/camera and coverage guidance. Viewport used that protocol across the visible camera rectangle. Both retained the same three-tile movement limit.
+
+| Measure | Legacy | Radius3 | Viewport |
+| --- | ---: | ---: | ---: |
+| Completed model calls | 300 | 300 | 300 |
+| First Farm arrival, decision | 76 | 32 | 7 |
+| Locations observed, including FarmHouse | 2 | 2 | 5 |
+| Distinct location/tile positions | 72 | 85 | 85 |
+| Moves with no displacement / resolved moves | 13/163 (8.0%) | 13/150 (8.7%) | 4/155 (2.6%) |
+| Rejected moves | 6 | 0 | 0 |
+| Observed planting / watering transitions | 15 / 15 | 16 / 27 | 15 / 15 |
+| Final day and time | Spring 1, 09:40 | Spring 2, 09:00 | Spring 1, 13:30 |
+| Mean input tokens per call | 4,137 | 4,595 | 16,706 |
+| Estimated API cost | $0.1321 | $0.1431 | $0.6010 |
+
+Radius3 left the house sooner than Legacy, avoided the six out-of-range moves seen in Legacy, and slept into Spring 2. Viewport left sooner still and reached BusStop, Backwoods and Tunnel in addition to the house and farm. Its lower no-displacement rate suggests that wider coverage helped navigation. However, it repeatedly travelled between those areas without reaching Pierre's as intended and also struggled to activate sleep. More visible terrain did not resolve mechanics understanding or sustained route selection.
+
+The crop counts are distinct observed day/location/tile transitions after tool use, not total yield or whole-farm coverage. Watering the same crop on a second day counts again, and Radius3 planted an additional mixed seed. Its 27 watering transitions therefore do not mean 27 different crops. Likewise, distinct positions do not establish useful progress. The automated repeated-route count only catches A-B-A-B-A over four consecutive resolved moves within one area and day. Its zero for Viewport misses the longer loops between areas.
+
+Radius3 cost about 8.3% more than Legacy. Viewport cost about 4.20 times Radius3, primarily because its structured tile observations increased input tokens. Mean output tokens were similar at 210, 201 and 225. Cache-read tokens accounted for about 37.5%, 36.8% and 10.1% of input respectively. Viewport did not send a gameplay screenshot on every turn. These are estimates from recorded usage and the comparison's pricing configuration, not reconciled invoices. The user reported approximately $0.08 in analytics for Legacy, which remains unreconciled with the $0.1321 estimate. No actual analytics totals are recorded for the other two arms.
+
+The completed arms total an estimated $0.8762. A separately preserved 170-call interrupted Radius3 attempt adds $0.0705, for $0.9467 across all attempts. Its outcomes are excluded from the three-arm comparison. The original interruption occurred while opening the map. Subsequent no-spend probes confirmed that an open menu can leave the background camera easing while the player remains stationary. The guard now permits camera-origin changes only between matching versioned menu observations with no fresh tiles. Display size, zoom, scale, player, location and other required geometry remain checked. Versioned movement and menu closing now both wait for 300 ms of stable sampled geometry within a two-second settling budget. Legacy timing and observation behavior remain unchanged for compatibility.
+
+The offline regression suite reported 86 tests with one skip and no failures. The skipped C# geometry check required an SDK environment that was not configured. Final native preflight passed all three modes. The completed paid runs had no guard interruption or unresolved move, and map-image delivery and return to gameplay succeeded. All runs have stopped, the game is closed, and the six original profile files were restored byte-for-byte. These are the recorded implementation/run checks, not checks rerun during this documentation update.
+
+There is only one completed run per mode. Legacy versus the versioned modes changes guidance, coverage metadata and camera timing together. Radius3 versus Viewport holds that guidance constant but changes coverage and the resulting trajectories and memory. These results are descriptive, not a statistically established ranking or proof that any one added field caused the difference.
+
+**Next decision:** retire Legacy from forthcoming experiments while preserving its baseline evidence and compatibility code. Do not choose Radius3 as the replacement default or adopt optional Viewport switching yet. New YAML guidance has not been established. The existing YAML file predates the planned update. Use the observed failures to inform that work, then compare Radius3 and Viewport with the same finalized guidance. Viewport remains a strong candidate for competent free play despite its higher cost. Larger-radius tests can follow as a separate experiment. The [roadmap](roadmap.md#would-wider-perception-help) owns this sequence. No further paid runs are authorized by this documentation update.
+
+Evidence: [combined outcome and cost summary](runs/20261117-observation-paid-comparison-viewport/comparison-summary.json), [Legacy metrics](runs/20261117-observation-paid-comparison/legacy/metrics.json), [Radius3 metrics](runs/20261117-observation-paid-comparison-menu-fix/radius3/metrics.json), [Viewport metrics](runs/20261117-observation-paid-comparison-viewport/viewport/metrics.json), [interrupted Radius3 attempt](runs/20261117-observation-paid-comparison/radius3), [final native preflight](runs/20261117-observation-live-preflight-menu-fix-final), [final session checkpoint](runs/20261117-observation-paid-comparison-viewport/session.json). Each completed arm retains its trace, result, restoration record and analytics checkpoint. These local artifacts should be preserved during cleanup.
+
+## Earlier progress, November 11–14
+
 As of November 11, 2026, GPT-6 Luna has reached Spring 2 in free play. No pilot has reached the planned Spring 4 stopping point or entered town. The evaluation asks whether the model can choose goals and carry them out over several days. A claim in its memory records intent. Inventory changes, tile observations and location transitions establish what it accomplished.
 
 ## Pilot results

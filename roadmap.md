@@ -6,7 +6,7 @@ Known problems in the current harness are listed in [issues.md](issues.md). Resu
 
 ## Direction
 
-The first aim is one model playing reliably at a basic level: a free-play episode from a fresh Spring 1 morning to the first playable Spring 4 morning, with every action traced. No pilot has reached Spring 4 yet. Every long pilot so far ended on a connection failure: `850bcbff` on a request timeout at call 1,436, `69b4180a` on a connection timeout at call 1,484 on Spring 2, and `57e80d40`, `8781041a` and `1618446c` on TLS timeouts ([issues.md](issues.md#connections-and-run-control), [PROGRESS.md](PROGRESS.md#pilot-results)).
+The first aim is one model playing reliably at a basic level: a free-play episode from a fresh Spring 1 morning to the first playable Spring 4 morning, with every action traced. No pilot has reached Spring 4 yet. Several early long pilots ended on connection failures: `850bcbff` on a request timeout at call 1,436, `69b4180a` on a connection timeout at call 1,484 on Spring 2, and `57e80d40`, `8781041a` and `1618446c` on TLS timeouts ([issues.md](issues.md#connections-and-run-control), [PROGRESS.md](PROGRESS.md#pilot-results)).
 
 Further out, the project could become a benchmark where any model is plugged in and scored on how reliably and how well it plays when it chooses its own goals. One idea is to report two categories: the base model, and the base model after one fixed training recipe applied identically to every model. The recipe would fix the algorithm, reward, budget, hyperparameter rule, seeds and held-out evaluation saves in advance, as Orak did for fine-tuning ([related work](related_work.md#reinforcement-learning-and-training)). "The same training" needs care: a fixed hyperparameter setting can suit one model and not another, and rankings can differ between equal episodes, equal steps and equal compute. Only open-weight models could enter the second category, so if the first model will also be trained, it needs open weights. Training is separate from the benchmark and comes after one model plays reliably.
 
@@ -24,7 +24,7 @@ These are ideas worth testing, with the evidence that prompted them. None is a c
 
 ### Does reasoning effort matter?
 
-Every runner sends `reasoning.effort` set to `low` with a 512-token output cap (`REASONING_EFFORT` and `MAX_OUTPUT_TOKENS` in [baseline.py](baseline.py)). In the newest pilot, 1,684 of 1,743 responses used zero reasoning tokens, so all results so far describe Luna acting almost without deliberation.
+The early runners used `reasoning.effort` set to `low` with a 512-token output cap. In pilot `1618446c`, 1,684 of 1,743 responses used zero reasoning tokens. Later effort comparisons are recorded in the [November 14 checkpoint](PROGRESS.md#november-14-checkpoint). The completed observation-mode comparison used medium effort and a 4,096-token cap in all three arms. The replay discussion below records the earlier motivation, not the current settings of every runner.
 
 The clearest example is turn 172 of `runs/20261113T070530Z-pilot-1618446c.jsonl` (line 679). The farmer stood at Farm (67, 17) holding the watering can, with the plan "Water remaining planted parsnip at [67,18]", one tile down. Luna chose `use(up)`, toward the farmhouse, and repeated it eight more times. At turns 141 and 143 it had correctly used `down` from the same tile to till and plant that crop, and across the run 15 of 17 soil-changing tool uses hit the commanded tile, so the harness maps directions correctly. Replays under `runs/20261113-turn172-*` held the decision fixed and added one change at a time, ten requests each:
 
@@ -50,7 +50,16 @@ In the newest pilot Luna made 430 decisions between 6:00 and 9:00 a.m. on Spring
 
 ### Would wider perception help?
 
-The tile list covers three tiles in each direction, 49 tiles in all, while a player sees the whole screen. In every Town arrival so far, Luna entered on the turn the exit label first appeared, which suggests the hard part is finding the exit. Options range from a somewhat larger radius up to the full screen. How to organize a full screen of information is open: a compact character grid with a legend (BlindWhaleFarmer uses 29 by 19 tiles), full detail near the farmer and only notable features farther out, or grouping by direction ([related work](related_work.md#designs-relevant-to-sdv-runs-open-problems)). The tile list also validates movement targets (`validate` in [pilot.py](pilot.py)), so widening perception means separating those two uses. Whether exit names extend to the wider view also needs deciding, since exit labels appear to trigger arrivals. Measuring each format's size on recorded states offline would come before any live trial.
+Radius3 and Viewport are now implemented and each has one completed 300-call free-play comparison against Legacy. Both expose versioned player/camera guidance, coverage and exit information while keeping movement limited to three tiles per axis. Viewport exposes structured ground information across the camera rectangle, including partially visible tiles and tiles beneath sprites or the HUD. It is not a screenshot-only observation. Viewport reached five locations and had fewer moves with no displacement, but repeated routes between areas and did not complete its intended visit to Pierre's. Radius3 reached Spring 2. These findings support further testing, not a final observation policy. See the [results and limitations](PROGRESS.md#november-18-observation-comparison).
+
+The agreed next sequence is:
+
+1. Establish the new YAML guidance using the observed mechanics, furniture activation and route-selection failures. This work has not been completed. The existing YAML file is earlier guidance, not the new treatment.
+2. Freeze that same guidance for a Radius3-versus-Viewport comparison. Review offline requests and expected cost before authorizing paid runs. Hold the model, effort, save, memory settings, call budget, 100% zoom, 100% UI scale and fixed window setup constant. Measure navigation and chosen-goal completion separately from mechanics errors, repetition and cost.
+3. Use that evidence to decide the observation policy. Radius3 as a default with optional Viewport remains a hypothesis, not an adopted design. Viewport remains a strong candidate for the project's aim of competent free play, even though it costs more per decision.
+4. Consider larger radii afterward as a separate coverage experiment with guidance held fixed. Arbitrary radius values are not currently implemented or approved for paid testing.
+
+Legacy is retired from forthcoming experiments. Preserve its results and compatibility implementation as the historical baseline. The CLI still defaults to `legacy`, so future runs must select their mode explicitly. Neither a default change nor automatic mode switching has been implemented.
 
 ### Would model-chosen waypoints help?
 
