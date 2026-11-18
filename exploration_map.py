@@ -29,7 +29,8 @@ class Area:
 LEGEND = {"?": "unknown", ".": "seen", "S": "stone", "W": "weeds", "T": "twig",
           "Y": "tree", "g": "grass", "D": "dropped item", "H": "building",
           "I": "interactive door", "E": "walk-on exit", "c": "dry crop", "C": "watered crop",
-          "~": "empty tilled soil (moisture unknown)", "*": "crop (moisture unknown)", "+": "other feature"}
+          "~": "empty tilled soil (moisture unknown)", "*": "crop (moisture unknown)", "w": "water",
+          "+": "other feature"}
 OFFSETS = {"up": (0, -1), "right": (1, 0), "down": (0, 1), "left": (-1, 0)}
 
 
@@ -51,6 +52,9 @@ def symbol(facts):
         return "*"
     if facts.get("building"):
         return "H"
+    # Water is the can's refill source; without a symbol it would read as plain seen ground.
+    if facts.get("water"):
+        return "w"
     if facts.get("terrain"):
         return {"Tree": "Y", "Grass": "g", "HoeDirt": "~"}.get(facts["terrain"].split(".")[-1], "+")
     return "+" if any(k in facts for k in ("person", "furniture", "furniture_target")) else "."

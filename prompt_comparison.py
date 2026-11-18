@@ -31,7 +31,13 @@ SOURCES = ("prompt_comparison.py", "stardew_guidance.py", "pilot.py", "reasoning
            "baseline.py", "overnight.py", "parsnip.py", "navigation_score.py", "exploration_map.py",
            "memory_features.py", "tile_findings.py", "provider_connection.py", "pooled_provider.py", "tls_ack.py", "tcp_ack.c", "StarDojo/env/actions.py")
 # Capture the current arm before introducing the opt-in path. This pair tests a specific control.
-CONTROL_SHA256 = "6bb98b2d51c42343dccc956f8231034c0f1fc3ffa97052a4aa58226caac15103"
+# Updated 2026-11-18 when the exploration grid legend gained "w": "water". The November 17
+# pair and November 18 Legacy arm ran with the previous control, 6bb98b2d…5103, which
+# their run folders preserve. Reproducing them exactly needs a commit before this change.
+CONTROL_SHA256 = "2bd037d4485317cba67afc0df1a816bdf74200b2880a759e3abe763f56351df7"
+# Each arm stops after this many decisions, matching the length of the November 17 runs.
+# The model still sees the full CALL_LIMIT horizon, as it did then.
+DECISIONS_PER_ARM = 850
 
 
 def file_hash(path):
@@ -71,7 +77,7 @@ def working_save():
 def protocol():
     """Return the fixed inputs that must still match the reviewed preview at launch."""
     return {"order": ["yaml", "current"], "model": MODEL, "reasoning": "medium",
-            "max_output_tokens": TOKEN_CAP, "decisions_per_arm": pilot.CALL_LIMIT,
+            "max_output_tokens": TOKEN_CAP, "horizon": pilot.CALL_LIMIT, "decisions_per_arm": DECISIONS_PER_ARM,
             "memory": asdict(FEATURES), "pyyaml": version("PyYAML"),
             "save": save_fingerprint(START), "config_sha256": file_hash(CONFIG),
             "source_sha256": {name: file_hash(PROJECT / name) for name in SOURCES}}
@@ -216,8 +222,9 @@ def live_leg(arm, output, mod_dir, port, key):
         if reference is not None and opening != reference:
             raise TrialError("Opening observation, settings, or geometry differs from the YAML leg.")
 
-    outcome = pilot.trace_episode(client, key, trace, features=FEATURES, horizon=pilot.CALL_LIMIT,
-                                  check_opening=verify, guidance=guidance, reasoning_effort="medium",
+    outcome = pilot.trace_episode(client, key, trace, features=FEATURES, horizon=settings["horizon"],
+                                  spend_limit=settings["decisions_per_arm"], check_opening=verify,
+                                  guidance=guidance, reasoning_effort="medium",
                                   max_output_tokens=TOKEN_CAP, metadata={"arm": arm, "protocol": settings})
     if outcome == "interrupted":
         raise TrialError(f"{arm} leg interrupted. Inspect {trace}.")

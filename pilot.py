@@ -418,6 +418,10 @@ def view(raw):
             data["static_passable"] = tile["static_passable"]
         if "Diggable: True" in (tile.get("tile_properties") or ""):
             data["diggable"] = True
+        # The mod writes the game's Back-layer "Water T" flag as "Water: True".
+        # Without it, the refill source the guide mentions is invisible.
+        if "Water: True" in (tile.get("tile_properties") or ""):
+            data["water"] = True
         visible[pos] = data
     if coverage is not None:
         left, top, right, bottom = coverage["tile_bounds"]

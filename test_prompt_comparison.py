@@ -16,7 +16,7 @@ import prompt_comparison as pair
 from parsnip import TrialError
 from test_pilot import Game, response
 
-from stardew_guidance import StardewGuidance
+from stardew_guidance import CONFIG, StardewGuidance
 
 
 class GuidanceTests(unittest.TestCase):
@@ -32,6 +32,44 @@ class GuidanceTests(unittest.TestCase):
         del world["menu"]["responses"]
         self.assertEqual(guidance.match(world), {})
 
+    def test_every_hint_belongs_to_an_overview_category(self):
+        # A local hint is a reminder of an always-on category, so a category typo must
+        # fail before play rather than leave a hint unattached to its overview text.
+        source = CONFIG.read_text(encoding="utf-8")
+        broken_configs = {
+            "missing category": source.replace("    category: furniture\n", "", 1),
+            "unknown category": source.replace("category: furniture", "category: furnishings", 1),
+        }
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "guidance.yaml"
+            for change, text in broken_configs.items():
+                self.assertNotEqual(text, source)  # The edit must actually apply.
+                path.write_text(text, encoding="utf-8")
+                with self.subTest(change=change), self.assertRaises(ValueError):
+                    StardewGuidance.load(path)
+
+    def test_research_evidence_covers_every_player_entry(self):
+        # The human-only notes must account for each sentence source the player sees,
+        # and must not cite keys that a rename has left behind.
+        import yaml
+        data = yaml.safe_load(CONFIG.read_bytes())
+        player = {"objective", *data["common"], *data["local"]}
+        covered = {key for entry in data["research"]["evidence"].values() for key in entry["covers"]}
+        self.assertEqual(covered, player)
+
+    def test_letter_menu_explains_closing(self):
+        # Letters use their own menu type. Before this rule, no hint covered them.
+        guidance = StardewGuidance.load()
+        world = {"tiles": [], "menu": {"type": "Letter", "message": "Hello there"}}
+        self.assertEqual(list(guidance.match(world)), ["letter"])
+
+    def test_movement_text_matches_the_enforced_limit(self):
+        # Viewport lists hundreds of tiles, but validate rejects offsets beyond MOVE_RADIUS.
+        # The always-on text must state that limit rather than "any listed tile".
+        from pilot import MOVE_RADIUS
+        guidance = StardewGuidance.load()
+        self.assertIn(f"at most {MOVE_RADIUS} tiles away in each direction", guidance.common)
+
 
 class ConditionBoundaryTests(unittest.TestCase):
     def test_all_local_rules_follow_visible_fields(self):
@@ -42,9 +80,11 @@ class ConditionBoundaryTests(unittest.TestCase):
                  {"building": "mailbox"}, {"crop": {"a": 1}, "watered": True},
                  {"crop": {"a": 1}, "watered": False}]
         world = {"tiles": tiles, "menu": {"type": "No Menu"}}
+        # The farmhouse door has no local rule: the always-on navigation text covers doors.
         self.assertEqual(list(guidance.match(world)), ["bed", "television", "farmhouse_footprint",
-                                                      "farmhouse_door", "mailbox", "dry_crop", "watered_crop"])
+                                                      "mailbox", "dry_crop", "watered_crop"])
         for menu, expected in [
+            ({"type": "Letter", "message": "Hello"}, ["letter"]),
             ({"type": "DialogueBox", "responses": ["Yes", "No"]}, ["dialogue_choices"]),
             ({"type": "DialogueBox", "responses": []}, ["dialogue_message"]),
             ({"type": "Chest", "ItemsInChest": ["Seeds"]}, ["chest"]),
@@ -146,6 +186,21 @@ class PairTests(unittest.TestCase):
         self.assertEqual(trace[-1]["summary"]["last_observed"]["day"], 4)
         self.assertEqual(pair.read_json(self.out / "yaml-opening.json"),
                          pair.read_json(self.out / "current-opening.json"))
+
+    def test_each_leg_stops_at_the_spending_limit_with_the_full_horizon_shown(self):
+        # The pair spends at most DECISIONS_PER_ARM calls per arm, while the model still sees
+        # the 4,500-call horizon so its sense of remaining time matches the earlier pair.
+        with patch.object(pair, "DECISIONS_PER_ARM", 3):
+            self.protocol = pair.protocol()
+            (self.out / "preview.json").unlink()  # setUp previewed the unpatched limit.
+            pair.write_json(self.out / "preview.json", {"protocol": self.protocol})
+            requests = self.play("yaml", PairedGame())
+        self.assertEqual(len(requests), 3)
+        self.assertEqual(self.protocol["decisions_per_arm"], 3)
+        self.assertEqual(self.protocol["horizon"], 4500)
+        self.assertEqual({json.loads(r["input"])["call_limit"] for r in requests}, {4500})
+        trace = [json.loads(line) for line in (self.out / "yaml.jsonl").read_text().splitlines()]
+        self.assertEqual(trace[-1]["outcome"], "budget_exhausted")
 
     def test_changed_paused_observation_prevents_first_post(self):
         # Emulate an otherwise eligible first leg to isolate the opening comparison.

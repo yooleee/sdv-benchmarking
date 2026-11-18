@@ -315,6 +315,19 @@ class PilotTests(unittest.TestCase):
                 self.assertEqual(slot["water_left"], level)
         self.assertNotIn("water_left", pilot.view(raw)["inventory"][0])
 
+    def test_water_tiles_survive_projection(self):
+        # The guide says the can refills from adjacent water, so water must be observable.
+        # Raw tile_properties render the game's "T" flag as "True"; only that flag marks water.
+        raw = json.loads(Game().observe())
+        raw["SurroundingsData"] = [
+            {"position": [5, 4], "tile_properties": "Water: True; ", "static_passable": False},
+            {"position": [5, 6], "tile_properties": "Diggable: True; "},
+            {"position": [6, 5], "tile_properties": "Water: False; "}]
+        tiles = {tuple(t["position"]): t for t in pilot.view(raw)["tiles"]}
+        self.assertIs(tiles[(5, 4)]["water"], True)
+        self.assertNotIn("water", tiles[(5, 6)])
+        self.assertNotIn("water", tiles[(6, 5)])
+
     def test_voluntary_sleep_and_note_survive_to_day_four_without_a_fourth_day_action(self):
         # The fake model decides to sleep early. A fully played date horizon requires no reward.
         game = Game()

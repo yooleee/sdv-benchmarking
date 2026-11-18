@@ -2,7 +2,7 @@
 
 import unittest
 
-from exploration_map import ExplorationMap, replay
+from exploration_map import LEGEND, ExplorationMap, replay
 
 
 def world(area, position, tiles):
@@ -24,6 +24,16 @@ class ExplorationMapTests(unittest.TestCase):
         self.assertEqual(memory.grid("Farm")["passability_rows"], [".?", ".?"])
         memory.observe(world("FarmHouse", [9, 9], [{"position": [9, 9]}]), 3)
         self.assertNotIn("passability_rows", memory.grid("FarmHouse"))
+
+    def test_water_is_remembered_as_a_refill_landmark(self):
+        # Refilling the can needs a remembered water tile after it leaves the view.
+        # Bare water would otherwise collapse into "." and be indistinguishable from seen ground.
+        memory = ExplorationMap()
+        memory.observe(world("Farm", [70, 20], [
+            {"position": [70, 21], "water": True, "static_passable": False},
+            {"position": [71, 21], "static_passable": True}]), 5)
+        self.assertEqual(memory.grid("Farm")["rows"], ["??", "w."])
+        self.assertEqual(LEGEND["w"], "water")
 
     def test_crop_row_and_empty_soil_reflect_observed_moisture(self):
         # A missing moisture field in an older trace is different from an explicitly dry crop.

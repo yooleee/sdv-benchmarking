@@ -10,6 +10,7 @@ import pilot
 import observation_comparison as comparison
 from comparison_budget import ComparisonBudget, usage_cost
 from parsnip import TrialError
+from prompt_comparison import CONTROL_SHA256
 from test_viewport import viewport_raw
 
 
@@ -36,8 +37,8 @@ class PreviewTests(unittest.TestCase):
         self.assertEqual(len(worlds["radius3"]["tiles"]), 49)
         self.assertEqual(len(worlds["viewport"]["tiles"]), 144)
         self.assertNotIn("coverage", worlds["legacy"])
-        self.assertEqual(sha256(requests["legacy"]["instructions"].encode()).hexdigest(),
-                         "6bb98b2d51c42343dccc956f8231034c0f1fc3ffa97052a4aa58226caac15103")
+        # Legacy instructions must stay identical to the pinned control prompt.
+        self.assertEqual(sha256(requests["legacy"]["instructions"].encode()).hexdigest(), CONTROL_SHA256)
         inputs = {mode: json.loads(request["input"]) for mode, request in requests.items()}
         self.assertEqual(inputs["legacy"]["notebook"]["exploration_grid"]["origin"], [2, 2])
         self.assertEqual(inputs["viewport"]["notebook"]["exploration_grid"]["origin"], [0, 0])
