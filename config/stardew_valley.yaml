@@ -45,8 +45,12 @@ common:
     have no action for the inventory menu, the quest journal or other menu tabs.
   mail: >-
     The mailbox stands to the right of the farmhouse door. Letters arrive there.
-  shops: >-
+  shops_and_shipping: >-
     Shops can be closed on some days. A closed shop shows a message at its door.
+    Inside, goods are sold at a counter, labeled as furniture when in view.
+    Interacting toward the counter while the shopkeeper stands behind it opens
+    the shop menu. Items placed in the shipping bin near the farmhouse are sold
+    overnight, and their money arrives the next morning.
 
 # Match only the current pilot.view observation. Each 'equals' field must match
 # exactly on one record. Each 'nonempty' field must be present and nonempty on
@@ -112,11 +116,29 @@ local:
     text: >-
       choose_option takes the displayed stack at that position, starting at one.
   shop:
-    category: shops
+    category: shops_and_shipping
     menu: {equals: {type: ShopMenu}, nonempty: [shopMenuData]}
     text: >-
       choose_option attempts to buy one unit of the listed item at that
-      position, starting at one.
+      position, starting at one. A purchase lowers money by the listed price.
+  seed_shop_counter:
+    category: shops_and_shipping
+    tile: {equals: {furniture: SeedShop Counter}}
+    text: >-
+      From the tile directly below the SeedShop Counter, interacting upward
+      opens the shop menu.
+  shipping_bin:
+    category: shops_and_shipping
+    tile: {equals: {building: Shipping Bin}}
+    text: >-
+      With an item selected, interacting toward the Shipping Bin from an
+      adjacent tile ships the whole selected stack.
+  water:
+    category: farming
+    tile: {equals: {water: true}}
+    text: >-
+      Using the watering can toward an adjacent tile marked water: true
+      refills it.
 
 # Human-only. References to the game assembly name symbols in the installed
 # binary, so a reader can verify the rule even without the original source tree.
@@ -133,6 +155,11 @@ research:
       a data table. Its presence alone does not verify any particular value.
     pilot: "pilot.py at 049af3b: PILOT_GOAL, MECHANICS_GUIDE, MOVE_RADIUS, model_tools, view, validate and dispatch."
     pair: "runs/20261117-three-day-pooled-pair/yaml.jsonl and current.jsonl, indexed by turn."
+    mechanics: >-
+      mechanics_check.py runs on the Run2 Spring 1 save, no model calls:
+      runs/20261118-mechanics-check-2 (reviewed mod build) and
+      runs/20261118-mechanics-check-3 (build with explicit interact replies,
+      patches/stardojo-observations.patch at e6c8347). checks.jsonl and result.json.
     movement: "runs/20261114-local-passability/verified.jsonl (one-based line numbers below)."
     medium: "runs/20261114-one-day-retry/pair/medium.jsonl, event=observed, indexed by turn."
     low: "runs/20261114-one-day-retry/pair/low.jsonl, event=observed, indexed by turn."
@@ -214,7 +241,7 @@ research:
         crops. The water check records the same crop tile before and after watering.
         These snapshots do not measure growth time, harvesting or yield.
     visible_menus:
-      covers: [dialogue_choices, dialogue_message, chest, shop, letter, shops]
+      covers: [dialogue_choices, dialogue_message, chest, letter]
       sources: [pilot, movement, medium, low, game, pair]
       rule: "Menus.ShopMenu.tryToPurchaseItem checks whether a purchase can proceed."
       controls: >-
@@ -227,8 +254,30 @@ research:
         is supported by dispatch; no purchase is claimed from those traces.
         In the pair, control turns 263–264 show a Letter menu with its message,
         then close_menu returning to No Menu. The pilot has no control that
-        reopens a letter. YAML turn 822 shows "Closed on Wednesdays" from the
-        SeedShop door on Spring 3. No ShopMenu appears in any trace.
+        reopens a letter.
+    shops_shipping_and_water:
+      covers: [shops_and_shipping, shop, seed_shop_counter, shipping_bin, water]
+      sources: [game, pair, mechanics, water]
+      rule: >-
+        GameLocation.checkAction reaches HandleBuyAction and
+        Utility.TryOpenShopMenu with an owner area (stack trace in the
+        check-2 game log). Buildings.ShippingBin.shipItem holds items until the
+        overnight sale.
+      controls: >-
+        interact toward the counter; choose_option buys one unit; choose_item
+        then interact ships the selected stack (Actions.interact shortcut near
+        the starter bin); use with the watering can refills from water.
+      observed: >-
+        YAML pair turn 822 shows "Closed on Wednesdays" at the SeedShop door.
+        In both checks, warp_shop placed the farmer at (4,19) and Pierre behind
+        the counter at (4,18). interact up opened ShopMenu, and buying Parsnip
+        Seeds cost the listed 20 (500 to 480) for one seed. From (71,15),
+        interacting up toward the bin with the seed selected removed the stack;
+        the next morning money rose from 480 to 490. With nothing selected,
+        check 3 reports nothing_selected_to_ship. Pond tiles carry Water: True
+        and project as water: true; the November 11 water check refilled the can
+        from such a tile. Warps placed Pierre, so staffing in ordinary play,
+        other counters and their approach sides remain untested.
 
   # Broader native mechanics. Retain here until a current observable trigger
   # and usable control are known. The gap is the next verification question.
@@ -265,13 +314,14 @@ research:
       game: "Menus.ShopMenu implements purchasing; Buildings.ShippingBin.shipItem accepts items for shipping."
       controls: "Buying one displayed item and taking a listed chest stack are implemented."
       gap: >-
-        Verify shop purchase and funds change, selling, depositing, shipping and
-        next-day proceeds. The mod labels six shop counters on tiles
-        (Actions.GetSurroundings), but no trace has shown one, and interacting
-        toward a counter has never opened a shop. On the Farm, Actions.interact
-        ships the whole held stack near the starter bin regardless of facing.
-        Player text about counters and shipping waits for a live check.
-      sources: [game, pilot, medium]
+        Buying at the SeedShop counter, shipping a selected stack and next-day
+        proceeds are verified (shops_shipping_and_water). Still open: the five
+        other labeled counters and their approach sides, whether a shop is
+        staffed during ordinary play, selling through a shop menu (not exposed),
+        depositing into chests (not exposed), and the mod's error reply, which
+        has not fired live. Actions.interact ships near the starter bin
+        regardless of facing; player text describes facing the bin only.
+      sources: [game, pilot, medium, mechanics]
     crafting_cooking_and_machines:
       game: "CraftingRecipe checks and consumes ingredients. Object.PlaceInMachine and OutputMachine handle machine input and output."
       controls: "Inventory is visible. There is no general crafting or cooking tab action."

@@ -57,6 +57,18 @@ class GuidanceTests(unittest.TestCase):
         covered = {key for entry in data["research"]["evidence"].values() for key in entry["covers"]}
         self.assertEqual(covered, player)
 
+    def test_verified_shop_shipping_and_water_hints_follow_their_labels(self):
+        # These rules were added after mechanics checks 2 and 3 verified each activation.
+        guidance = StardewGuidance.load()
+        for tile, expected in (({"furniture": "SeedShop Counter", "static_passable": False}, ["seed_shop_counter"]),
+                               ({"building": "Shipping Bin", "static_passable": False}, ["shipping_bin"]),
+                               ({"water": True, "static_passable": False}, ["water"]),
+                               ({"water": 1}, []),  # Only an observed boolean marks water.
+                               ({"furniture": "FishShop Counter"}, [])):  # Unverified counters get no hint.
+            with self.subTest(tile=tile):
+                world = {"tiles": [{"position": [0, 0], **tile}], "menu": {"type": "No Menu"}}
+                self.assertEqual(list(guidance.match(world)), expected)
+
     def test_letter_menu_explains_closing(self):
         # Letters use their own menu type. Before this rule, no hint covered them.
         guidance = StardewGuidance.load()

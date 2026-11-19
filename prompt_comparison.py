@@ -34,7 +34,9 @@ SOURCES = ("prompt_comparison.py", "stardew_guidance.py", "pilot.py", "reasoning
 # Updated 2026-11-18 when the exploration grid legend gained "w": "water". The November 17
 # pair and November 18 Legacy arm ran with the previous control, 6bb98b2d…5103, which
 # their run folders preserve. Reproducing them exactly needs a commit before this change.
-CONTROL_SHA256 = "2bd037d4485317cba67afc0df1a816bdf74200b2880a759e3abe763f56351df7"
+# Updated again the same day (2bd037d4… before) when HISTORY_GUIDE began explaining the
+# shared action feedback fields target, no_observed_change and action_result.
+CONTROL_SHA256 = "184b67c6c45039b65686c1f1a354553fb3f1e4ded0192a12f2a7050f3aa850cb"
 # Each arm stops after this many decisions, matching the length of the November 17 runs.
 # The model still sees the full CALL_LIMIT horizon, as it did then.
 DECISIONS_PER_ARM = 850

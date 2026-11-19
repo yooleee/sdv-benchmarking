@@ -39,7 +39,10 @@ TILE_GUIDE = (
     "use an empty list for general findings. Each link keeps its area, facts at writing, latest "
     "observed facts, and last observed change. New observations can supersede a finding."
 )
-HISTORY_GUIDE = "The notebook includes recent_actions, the last five action results."
+HISTORY_GUIDE = ("The notebook includes recent_actions, the last five action results. "
+                 "For use and interact, effects.target names the tile acted on and its facts, "
+                 "and no_observed_change means nothing visible changed. action_result, when "
+                 "present, is the game's own report of the outcome.")
 GRID_GUIDE = ("Your notebook.exploration_grid is a record of what you have already seen in "
                "the current area during this trial. Use it to recall places you have explored. "
                "Terrain and routes beyond the tiles you have observed remain unknown to the grid. "
