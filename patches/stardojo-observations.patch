@@ -1,5 +1,5 @@
 diff --git a/StardojoMod/ModEntry.cs b/StardojoMod/ModEntry.cs
-index c4cafc2..292eb63 100644
+index c4cafc2..d1a4eba 100644
 --- a/StardojoMod/ModEntry.cs
 +++ b/StardojoMod/ModEntry.cs
 @@ -127,7 +127,7 @@ namespace observeSpaceTest
@@ -20,7 +20,18 @@ index c4cafc2..292eb63 100644
              {
                  return;
              }
-@@ -935,4 +935,4 @@ namespace observeSpaceTest
+@@ -364,6 +364,10 @@ namespace observeSpaceTest
+                 {
+                     Monitor.Log($"Error invoking method '{methodName}': {ex.Message}", LogLevel.Error);
+                     LogToFile($"Error invoking method '{methodName}': {ex.Message}");
++                    // Reply with the failure instead of the default "Message received", so the
++                    // client can tell a failed action from one that ran and changed nothing.
++                    // Reflection wraps the action's own exception; report that inner type.
++                    res = $"error:{methodName}:{(ex.InnerException ?? ex).GetType().Name}";
+
+                 }
+             }
+@@ -935,4 +939,4 @@ namespace observeSpaceTest
              };
          }
      }
@@ -28,7 +39,7 @@ index c4cafc2..292eb63 100644
 \ No newline at end of file
 +}
 diff --git a/StardojoMod/actions/Actions.cs b/StardojoMod/actions/Actions.cs
-index f1d6de6..2a55781 100644
+index f1d6de6..b1bfa60 100644
 --- a/StardojoMod/actions/Actions.cs
 +++ b/StardojoMod/actions/Actions.cs
 @@ -81,6 +81,7 @@ namespace ActionSpace.actions
@@ -39,7 +50,63 @@ index f1d6de6..2a55781 100644
          static int[] currentViewport = new int[] {Game1.viewport.X, Game1.viewport.Y };
          static int sampleRate = 100; //percentage
          static int dayStartTimes = 0;
-@@ -1899,6 +1900,8 @@ namespace ActionSpace.actions
+@@ -129,7 +130,12 @@ namespace ActionSpace.actions
+             Game1.player.FacingDirection = direction;
+         }
+
+-        public static void interact(Mod mod)
++        /// <summary>Interact toward the faced tile and return an explicit outcome, or null for none.</summary>
++        /// <remarks>
++        /// The reply reaches the Python pilot. "shipped" and "nothing_selected_to_ship" name
++        /// shipping outcomes that observations alone cannot distinguish from no effect.
++        /// </remarks>
++        public static string? interact(Mod mod)
+         {
+             var position = Game1.player.position;
+             var mousePos = new Vector2(position.X, position.Y);
+@@ -172,11 +178,22 @@ namespace ActionSpace.actions
+                 if ((difX == 1 && difY == 0) || (difY == 1 && difX == 0) || (difY == 2 && difX == 0) || (difX == 1) && (difY == 1))
+                 {
+                     var item = Game1.player.CurrentItem;
+-                    if (item.canBeShipped())
++                    if (item == null)
++                    {
++                        // An empty hand used to throw on item.canBeShipped(), which the message
++                        // handler swallowed. Facing the bin (two tiles wide) now says so explicitly.
++                        var facingX = playerX + xOffset;
++                        var facingY = playerY + yOffset;
++                        if (facingY == binLocationY && (facingX == binLocationX || facingX == binLocationX + 1))
++                        {
++                            return "nothing_selected_to_ship";
++                        }
++                    }
++                    else if (item.canBeShipped())
+                     {
+                         Game1.getFarm().getShippingBin(Game1.player).Add(item);
+                         Game1.player.removeItemFromInventory(item);
+-                        return;
++                        return "shipped";
+                     }
+                 }
+
+@@ -195,7 +212,7 @@ namespace ActionSpace.actions
+                             if (planted)
+                             {
+                                 Game1.player.reduceActiveItemByOne();
+-                                return;
++                                return null;
+                             }
+                         }
+                     }
+@@ -206,6 +223,7 @@ namespace ActionSpace.actions
+
+             mod.Monitor.Log($"rightClick: x={screenPosition.X}, y={screenPosition.Y}");
+             rightClick((screenPosition.X).ToString(), (screenPosition.Y).ToString(), mod);
++            return null;
+         }
+
+         public static void rightClick(string x, string y, Mod mod)
+@@ -1899,6 +1917,8 @@ namespace ActionSpace.actions
          {
              public string Name { get; set; }
              public int? Quantity { get; set; }
@@ -48,7 +115,7 @@ index f1d6de6..2a55781 100644
          }
 
          public class CurrentInventoryData
-@@ -1952,6 +1955,7 @@ namespace ActionSpace.actions
+@@ -1952,6 +1972,7 @@ namespace ActionSpace.actions
              public FarmData Farm { get; set; }
              // public ProgressionData Progression { get; set; }
              public CurrentMenuData CurrentMenuData { get; set; }
@@ -56,7 +123,7 @@ index f1d6de6..2a55781 100644
              public byte[]? ScreenShot { get; set; }
              public List<BuildingInfo> Buildings { get; set; }
              public List<CropInfo> Crops { get; set; }
-@@ -1961,6 +1965,8 @@ namespace ActionSpace.actions
+@@ -1961,6 +1982,8 @@ namespace ActionSpace.actions
              public CallBackData CallBackData { get; set; }
              public List<TileInfo> SurroundingsData { get; set; }
              public List<FurnitureInfo> Furnitures { get; set; }
@@ -65,7 +132,7 @@ index f1d6de6..2a55781 100644
          }
 
          public class CallBackData
-@@ -2063,7 +2069,78 @@ namespace ActionSpace.actions
+@@ -2063,7 +2086,78 @@ namespace ActionSpace.actions
              return j_info;
          }
 
@@ -145,7 +212,7 @@ index f1d6de6..2a55781 100644
          {
              Console.WriteLine("time_point_0: "+ DateTime.Now.ToString("HH:mm:ss.fff"));
              var playerData = GetPlayerData();
-@@ -2080,7 +2157,7 @@ namespace ActionSpace.actions
+@@ -2080,7 +2174,7 @@ namespace ActionSpace.actions
              Console.WriteLine("time_point_6: " + DateTime.Now.ToString("HH:mm:ss.fff"));
              var gameMetaData = GetGameMetaData();
              Console.WriteLine("time_point_7: " + DateTime.Now.ToString("HH:mm:ss.fff"));
@@ -154,7 +221,7 @@ index f1d6de6..2a55781 100644
              Console.WriteLine("time_point_8: " + DateTime.Now.ToString("HH:mm:ss.fff"));
 
 
-@@ -2352,7 +2429,8 @@ namespace ActionSpace.actions
+@@ -2352,7 +2446,8 @@ namespace ActionSpace.actions
                  FacingDirection = Game1.player.facingDirection.Value,
                  Inventory = Game1.player.Items.Select(item => new InventoryItem {
                      Name = item?.Name,
@@ -164,7 +231,7 @@ index f1d6de6..2a55781 100644
                  }).ToList(),
                  CurrentInventory = new CurrentInventoryData
                  {
-@@ -2690,6 +2768,24 @@ namespace ActionSpace.actions
+@@ -2690,6 +2785,24 @@ namespace ActionSpace.actions
              public string? exit_info { get; set; }
              public string? npc_info { get; set; }
              public bool? placeable { get; set; }
@@ -189,7 +256,7 @@ index f1d6de6..2a55781 100644
          }
 
          public static TileInfo GetTileInfo(string x, string y)
-@@ -2815,6 +2911,7 @@ namespace ActionSpace.actions
+@@ -2815,6 +2928,7 @@ namespace ActionSpace.actions
              var tile_info = new TileInfo
              {
                  position = position,
@@ -197,7 +264,7 @@ index f1d6de6..2a55781 100644
                  object_at_tile = object_info,
                  terrain_at_tile = terrain_info,
                  building_info = builing_info,
-@@ -2830,7 +2927,12 @@ namespace ActionSpace.actions
+@@ -2830,7 +2944,12 @@ namespace ActionSpace.actions
              return tile_info;
          }
 
@@ -211,7 +278,7 @@ index f1d6de6..2a55781 100644
          {
              var playPoint = Game1.player.TilePoint;
              int xI = playPoint.X;
-@@ -2844,6 +2946,11 @@ namespace ActionSpace.actions
+@@ -2844,6 +2963,11 @@ namespace ActionSpace.actions
              int maxX = Math.Min(mapWidth - 1, xI + size);
              int minY = Math.Max(0, yI - size);
              int maxY = Math.Min(mapHeight - 1, yI + size);
@@ -223,7 +290,7 @@ index f1d6de6..2a55781 100644
 
              var tileInfoList = new List<TileInfo>();
 
-@@ -2920,6 +3027,8 @@ namespace ActionSpace.actions
+@@ -2920,6 +3044,8 @@ namespace ActionSpace.actions
          private static CurrentMenuData? GetCurrentMenuData()
          {
              var menu = Game1.activeClickableMenu;
@@ -232,14 +299,15 @@ index f1d6de6..2a55781 100644
              List<SaleItemInfo> shopMenuData = new List<SaleItemInfo>();
              if (menu is ShopMenu shopMenu)
              {
-@@ -3035,9 +3144,50 @@ namespace ActionSpace.actions
+@@ -3035,9 +3161,50 @@ namespace ActionSpace.actions
              }
          }
 
 -        public static void initPixelData()
 +        // This buffer belongs only to routine observations. CaptureMapPng draws independently.
 +        internal static void SetRoutineScreenshots(bool enabled)
-+        {
+         {
+-            pixelData = new byte[Game1.viewport.Width * Game1.viewport.Height * 4];
 +            RoutineScreenshots = enabled;
 +            if (!enabled)
 +                pixelData = null;
@@ -251,8 +319,7 @@ index f1d6de6..2a55781 100644
 +        // Draw the open page with the game's own map layers and current player marker.
 +        // Reading a swapped back buffer can return the last gameplay frame on macOS.
 +        internal static string CaptureMapPng()
-         {
--            pixelData = new byte[Game1.viewport.Width * Game1.viewport.Height * 4];
++        {
 +            var map = CurrentMap;
 +            if (map == null) return "map_closed";
 +            var device = Game1.graphics.GraphicsDevice;
@@ -285,7 +352,7 @@ index f1d6de6..2a55781 100644
          }
 
          public static void initSampleRate(int rate)
-@@ -3047,6 +3197,7 @@ namespace ActionSpace.actions
+@@ -3047,6 +3214,7 @@ namespace ActionSpace.actions
 
          public static void updatePixelData(Mod mod)
          {
@@ -294,7 +361,7 @@ index f1d6de6..2a55781 100644
              {
                  var random = new Random();
 diff --git a/StardojoMod/actions/ActionsAPI.cs b/StardojoMod/actions/ActionsAPI.cs
-index bfc3478..a5d6b20 100644
+index bfc3478..53da34c 100644
 --- a/StardojoMod/actions/ActionsAPI.cs
 +++ b/StardojoMod/actions/ActionsAPI.cs
 @@ -17,6 +17,56 @@ using StardewValley.Objects;
@@ -354,7 +421,25 @@ index bfc3478..a5d6b20 100644
  	public static class ActionsAPI
  	{
          private static void LogToFile(string message, Mod mod)
-@@ -257,6 +307,19 @@ namespace ActionSpace.actions
+@@ -125,13 +175,14 @@ namespace ActionSpace.actions
+             Actions.turn(int.Parse(direction), mod);
+         }
+
+-        public static void interact(Mod mod)
++        // Returns the interaction's explicit outcome as the reply, or null for the default.
++        public static string? interact(Mod mod)
+         {
+             if (Game1.activeClickableMenu is not null)
+             {
+-                return;
++                return null;
+             }
+-            Actions.interact(mod);
++            return Actions.interact(mod);
+         }
+
+         public static void craft(string item, Mod mod)
+@@ -257,6 +308,19 @@ namespace ActionSpace.actions
              return data;
          }
 
@@ -374,7 +459,7 @@ index bfc3478..a5d6b20 100644
          public static byte[]? observe(string sizeS, Mod mod)
          {
              var size = int.Parse(sizeS);
-@@ -360,13 +423,160 @@ namespace ActionSpace.actions
+@@ -360,13 +424,160 @@ namespace ActionSpace.actions
 
          public static void open_map(Mod mod)
          {
@@ -538,7 +623,7 @@ index bfc3478..a5d6b20 100644
          public static async Task<bool> navigate(string name, Mod mod)
          {
              foreach (Warp warp in Game1.currentLocation.warps.ToList())
-@@ -522,6 +732,7 @@ namespace ActionSpace.actions
+@@ -522,6 +733,7 @@ namespace ActionSpace.actions
              var tile_info = new
              {
                  position = position,
