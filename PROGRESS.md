@@ -1,5 +1,32 @@
 # Project progress
 
+## November 18–19 mechanics guidance and Legacy pair
+
+The YAML guidance was reorganized into always-on mechanics categories with local hints that each name a category ([config](config/stardew_valley.yaml)). Changes were limited to mechanics that live checks or archived traces support. The always-on text now covers the three-tile move limit, walk-on exits versus doors, the HHMM clock, menu controls, letters, shop counters and overnight shipping proceeds. New local hints cover the SeedShop counter, the shipping bin and water tiles. Water tiles are now projected as `water: true` and remembered as `w` in the exploration grid. After `use` and `interact`, effects name the targeted tile and its facts, flag `no_observed_change`, and keep any non-default mod reply as `action_result`. The shared history guide explains these fields to both arms.
+
+**Live mechanics checks.** [mechanics_check.py](mechanics_check.py) ran with no model calls on the Run2 Spring 1 save. Warps and `set_time` positioned the fixtures and placed Pierre at his counter. Viewport listed `SeedShop Counter` at (4, 18) from the shop doorway, and Radius3 did not. From (4, 19), interacting upward opened the game's own ShopMenu. Buying Parsnip Seeds cost the listed 20 gold. With the seed selected, interacting toward the bin from (71, 15) removed it, and the next morning money rose from 480 to 490. Pond tiles carry `Water: True` and project as water. An empty-handed interact facing the bin threw an exception that the mod swallowed. The mod now replies `nothing_selected_to_ship` there, `shipped` after shipping, and `error:<action>:<type>` for any failed action. A rebuilt DLL passed the same checks and reported both shipping replies. The error reply has not fired live. Staffing during ordinary play and the five other counters remain untested. ([check 2](runs/20261118-mechanics-check-2), [check 3](runs/20261118-mechanics-check-3), [mod patch](patches/stardojo-observations.patch))
+
+**Single-decision replays.** Two archived November 17 decisions were replayed 10 times under the previous and revised guidance (GPT-6 Luna, medium effort). Only the instructions differed. At turn 601 (Town, 1120), plans misread the time as p.m. in 6 of 10 previous-guidance samples and 0 of 10 revised samples (Fisher exact p ≈ 0.01). The previous wording also produced 4 move offsets beyond three tiles, against none (p ≈ 0.09). At turn 587, all 20 samples interacted toward the empty tile that Luna's saved plan already called the counter. Guidance text did not override that remembered belief. These are single decisions, not trajectories. ([replay](runs/20261118-guidance-replay))
+
+**Legacy YAML-versus-control pair.** Both arms started from the same Spring 1 save with GPT-6 Luna at medium effort, a 4,096-token output cap, the full notebook, the rebuilt mod and 850 decisions per arm. The model saw the 4,500-call horizon. Both arms reached Spring 4, the first pilots to do so.
+
+| Measure | YAML | Control |
+| --- | ---: | ---: |
+| Decisions to Spring 4 | 357 | 460 |
+| Spring 2, 3 and 4 began at turn | 234, 325, 357 | 164, 192, 460 |
+| Tilled, planted, watering transitions | 15, 15, 22 | 15, 15, 21 |
+| Watering can refills | 1 | 0 |
+| Interacts, of which no observed change | 5, 2 | 22, 20 |
+| Rejected actions | 1 | 10 |
+| Areas visited | Farm, FarmHouse | Farm, FarmHouse |
+| Input tokens (cached), output tokens | 1.95M (0.56M), 81k | 3.71M (0.74M), 85k |
+
+Neither arm went to Town, bought or shipped anything, so money stayed at 500. Most of the control's no-change interactions came from about 30 turns spent looking for how to go to bed on Spring 1. That matches the earlier bed replay, which found 1 in 10 bed entries without the activation hint and 8 in 10 with it. The YAML arm ran the can empty and refilled it from the pond after first seeing water tiles. Sleep timing differed by choice. The YAML arm stayed up until about 14:20 on Spring 1 and then slept soon after morning crop work. The control slept early on Spring 1 and 2 and spent rainy Spring 3 clearing debris. There is one run per arm, so these differences are descriptive.
+
+An earlier control attempt stopped at turn 270 when a warp into BusStop left the game stuck in a screen fade ([issues.md](issues.md#connections-and-run-control)). Its files are preserved with an `interrupted-1-` prefix and excluded from the table. Estimated spend was about $0.21 for the YAML arm, $0.40 for the control, $0.15 for the interrupted attempt and $0.03 for the replays, scaled from recorded usage and the November 18 cost data rather than invoices. ([pair](runs/20261118-legacy-pair))
+
+**Next.** Freeze this guidance for the Radius3-versus-Viewport comparison, as the [roadmap](roadmap.md#would-wider-perception-help) describes. Diagnose the fade hang before long runs that cross into BusStop.
+
 ## November 18 observation comparison
 
 Legacy, Radius3 and Viewport each completed one 300-call free-play run from the same fresh Spring 1 save. All used GPT-6 Luna at medium reasoning effort with a 4,096-token output cap and the same notebook settings. The display baseline remained 100% world zoom, 100% UI scale and a 2056×1329 framebuffer. Radius3 retained the local three-tile radius while adding versioned player/camera and coverage guidance. Viewport used that protocol across the visible camera rectangle. Both retained the same three-tile movement limit.
