@@ -146,7 +146,7 @@ def preview(output):
     scenes["bed"] = json.loads(read_json(bed)["input"])
     sources["bed"] = str(bed.relative_to(PROJECT))
     expected = {"farmhouse": ["bed"], "bed": ["bed"], "mail-dialogue": ["dialogue_message"],
-                "dry-crop": ["farmhouse_door", "dry_crop"], "watered-crops": ["watered_crop"], "chest": ["chest"]}
+                "dry-crop": ["dry_crop"], "watered-crops": ["watered_crop"], "chest": ["chest"]}
     if scenes.keys() != expected.keys():
         raise TrialError("Missing archived preview scene.")
     requests = {}
