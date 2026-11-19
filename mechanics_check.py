@@ -21,7 +21,7 @@ from pathlib import Path
 import sys
 import time
 
-from comparison_runtime import LocalRuntime, preserve_profile
+from comparison_runtime import REVIEWED_MODS, LocalRuntime, preserve_profile
 from parsnip import TrialError
 import pilot
 from prompt_comparison import write_json
@@ -127,6 +127,7 @@ class Checks:
         self.client, self.viewport, self.runtime = client, viewport_client, runtime
         self.log = output / "checks.jsonl"
         self.results = {}
+        self.effects, self.details = {}, {}
 
     def record(self, step, **evidence):
         """Append one evidence record. Every step is kept, including failures."""
@@ -143,10 +144,18 @@ class Checks:
         return world
 
     def act(self, name, args, before):
-        """Execute one action through the pilot's own dispatch and record its effects."""
+        """Execute one action through the pilot's own dispatch and record what the model would see.
+
+        Effects are built as in pilot.run_agent, including the target report for use and
+        interact. The latest effects and details stay available for the step's result.
+        """
         self.runtime.check_focus()
         after, details = pilot.dispatch(self.client, name, args, before, time.sleep)
-        self.record("action", action=name, args=args, effects=pilot.changes(before, after), details=details)
+        effects = pilot.changes(before, after)
+        if name in ("use", "interact"):
+            effects = pilot.describe_target(effects, before, after, args["direction"])
+        self.effects, self.details = effects, details
+        self.record("action", action=name, args=args, effects=effects, details=details)
         return after
 
     def water(self):
@@ -173,9 +182,14 @@ class Checks:
         self.record("counter_on_entry", listed=seen)
         before = self.command("warp_shop%pierre")  # Farmer at (4,19), Pierre behind the counter.
         self.record("counter_at_front", listed=counter_listed(before), facing=before["facing"])
+        # Aim away from the counter first: the result must say nothing changed and name the tile.
+        before = self.act("interact", {"direction": "down"}, before)
+        misaimed = {"target": self.effects.get("target"),
+                    "no_observed_change": self.effects.get("no_observed_change", False),
+                    "action_result": self.details.get("action_result")}
         opened = self.act("interact", {"direction": "up"}, before)
         menu = opened["menu"]
-        result = {"counter_on_entry": seen, "menu_after_interact": menu["type"]}
+        result = {"counter_on_entry": seen, "misaimed_interact": misaimed, "menu_after_interact": menu["type"]}
         if menu["type"] == "ShopMenu":
             names = [entry["name"] for entry in menu.get("shopMenuData", [])]
             self.record("shop_listing", items=menu.get("shopMenuData"))
@@ -202,7 +216,8 @@ class Checks:
             shipped = self.act("interact", {"direction": "up"}, held)
             result["held_stack"] = {"quantity_before": quantity, "quantity_after": stack(shipped, SHOP_ITEM)[1],
                                     "money_change": shipped["money"] - held["money"],
-                                    "menu_after": shipped["menu"]["type"]}
+                                    "menu_after": shipped["menu"]["type"],
+                                    "action_result": self.details.get("action_result")}
             world = shipped
             if shipped["menu"]["type"] != "No Menu":
                 world = self.act("close_menu", {}, shipped)
@@ -212,8 +227,8 @@ class Checks:
         else:
             bare = self.act("choose_item", {"slot_index": empty}, world)
             after = self.act("interact", {"direction": "up"}, bare)
-            result["empty_hand"] = {"menu_after": after["menu"]["type"],
-                                    "effects": pilot.changes(bare, after)}
+            result["empty_hand"] = {"menu_after": after["menu"]["type"], "effects": self.effects,
+                                    "action_result": self.details.get("action_result")}
             if after["menu"]["type"] != "No Menu":
                 self.act("close_menu", {}, after)
         self.results["shipping"] = result
@@ -274,10 +289,13 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path, help="new evidence directory under runs/")
     parser.add_argument("--game-root", type=Path, default=Path.home() / "Library/Application Support/Steam/steamapps/common/Stardew Valley/Contents/MacOS")
+    parser.add_argument("--mods", type=Path, default=REVIEWED_MODS, help="isolated SMAPI mods folder")
+    parser.add_argument("--build", type=Path, help="DLL the mods folder must match (default: reviewed build)")
     args = parser.parse_args(argv)
     if sys.platform != "darwin":
         parser.error("The isolated launch currently supports macOS only.")
-    runtime = LocalRuntime(args.game_root, Path.home() / ".config/StardewValley", args.output.resolve())
+    runtime = LocalRuntime(args.game_root, Path.home() / ".config/StardewValley", args.output.resolve(),
+                           mods=args.mods.resolve(), build=args.build.resolve() if args.build else None)
     print(json.dumps(run(args.output.resolve(), runtime), indent=2))
 
 

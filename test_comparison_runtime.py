@@ -195,6 +195,27 @@ class PreparationTests(unittest.TestCase):
                 runtime.run_session(Path(tmp) / "must-not-exist", None, paid=True)
             self.assertFalse((Path(tmp) / "must-not-exist").exists())
 
+    def test_launch_defaults_to_reviewed_build_and_refuses_a_mismatch(self):
+        # The comparison must keep its reviewed build unless a caller names another.
+        # A mods folder whose DLL differs from the named build must stop before any launch.
+        owner = runtime.LocalRuntime(Path("/unused"), Path("/unused"), Path("/unused"))
+        self.assertEqual(owner.mods, runtime.REVIEWED_MODS)
+        self.assertEqual(owner.build, runtime.PROJECT / runtime.comparison.BUILD)
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "mods/StardojoMod").mkdir(parents=True)
+            (root / "mods/StardojoMod/StardojoMod.dll").write_bytes(b"installed")
+            (root / "expected.dll").write_bytes(b"reviewed")
+            owner = runtime.LocalRuntime(Path("/unused"), Path("/unused"), root,
+                                         mods=root / "mods", build=root / "expected.dll")
+            with patch.object(owner, "require_stopped"), patch.object(runtime, "stage_start"), \
+                    patch.object(runtime.subprocess, "Popen") as launch:
+                with self.assertRaisesRegex(TrialError, "differs from the expected build"):
+                    owner.start("radius3")
+                launch.assert_not_called()
+            for log in owner.logs:
+                log.close()
+
     def test_audit_shutdown_failure_does_not_skip_game_cleanup(self):
         # External process operations are mocked so this check cannot signal a real PID.
         owner = runtime.LocalRuntime(Path("/unused"), Path("/unused"), Path("/unused"))

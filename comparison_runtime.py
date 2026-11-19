@@ -105,11 +105,29 @@ def stage_start(profile):
         tree.write(path, encoding="utf-8", xml_declaration=True)
 
 
+REVIEWED_MODS = PROJECT / "runs/20261117-viewport-validation/mods"
+
+
 class LocalRuntime:
     """Own an isolated mod launch, native foreground checks, and its shutdown."""
 
-    def __init__(self, game_root, profile, output, *, port=10783):
+    def __init__(self, game_root, profile, output, *, port=10783, mods=REVIEWED_MODS, build=None):
+        """Record the launch inputs without starting anything.
+
+        Args:
+            game_root: Folder holding the StardewValley launcher.
+            profile: Stardew configuration directory whose files are staged and restored.
+            output: Evidence directory for logs and focus records.
+            port: StarDojo TCP port.
+            mods: Isolated SMAPI mods folder to launch with.
+            build: DLL the folder's StardojoMod.dll must match; the reviewed build by default.
+        Why:
+            The observation comparison keeps its reviewed build by default, while a
+            no-model check can name a newer build explicitly instead of replacing it.
+        """
         self.game_root, self.profile, self.output, self.port = game_root, profile, output, port
+        self.mods = mods
+        self.build = PROJECT / comparison.BUILD if build is None else build
         self.process = self.audit = None
         self.logs = []
         self.focus_tool = PROJECT / ".venv" / "bin" / "focus_audit"
@@ -143,9 +161,9 @@ class LocalRuntime:
         stage_start(self.profile)
         log = (self.output / f"{mode}-game.log").open("xb")
         self.logs.append(log)
-        mods = PROJECT / "runs/20261117-viewport-validation/mods"
-        if file_hash(mods / "StardojoMod/StardojoMod.dll") != file_hash(PROJECT / comparison.BUILD):
-            raise TrialError("Isolated mod differs from the reviewed build.")
+        mods = self.mods
+        if file_hash(mods / "StardojoMod/StardojoMod.dll") != file_hash(self.build):
+            raise TrialError("Isolated mod differs from the expected build.")
         self.process = subprocess.Popen([str(self.game_root / "StardewValley"), "--use-current-shell", "--",
                                          "--mods-path", str(mods), "--no-routine-screenshots"],
                                         cwd=self.game_root, stdin=subprocess.DEVNULL, stdout=log,
