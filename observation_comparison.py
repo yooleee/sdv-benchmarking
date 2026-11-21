@@ -36,7 +36,7 @@ MODS = "runs/20261120-seated-build/mods"
 OPENING = "runs/20261117-observation-live-preflight-menu-fix-final/viewport/opening-raw.json"
 SOURCES = ("observation_comparison.py", "comparison_budget.py", "pilot.py", "baseline.py",
            "pooled_provider.py", "exploration_map.py", "memory_features.py", "tile_findings.py",
-           "parsnip.py", "overnight.py", "reasoning_replay.py", "prompt_comparison.py",
+           "parsnip.py", "overnight.py", "common.py",
            "viewport_check.py", "patches/stardojo-observations.patch", "comparison_runtime.py",
            "comparison_metrics.py", "focus_audit.swift", "stardew_guidance.py",
            "provider_connection.py", "tls_ack.py", "tcp_ack.c", "StarDojo/env/actions.py")

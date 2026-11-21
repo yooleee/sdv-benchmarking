@@ -116,9 +116,6 @@ def notebook_instructions(features):
     return " ".join(parts)
 
 
-NOTEBOOK_INSTRUCTIONS = notebook_instructions(MemoryFeatures())
-
-
 def model_instructions(goal, features, *, mechanics=MECHANICS_GUIDE):
     """Combine the runner's goal, active memory instructions and common mechanics guide."""
     notebook = notebook_instructions(features)
@@ -173,7 +170,6 @@ def apply_guidance(inputs, guidance):
     return list(matches)
 
 
-INSTRUCTIONS = model_instructions(PILOT_GOAL, MemoryFeatures())
 INTEGER = {"type": "integer"}
 DIR = {"type": "string", "enum": list(DIRECTIONS)}
 

@@ -12,9 +12,13 @@ import pilot
 import observation_comparison as comparison
 from comparison_budget import ComparisonBudget, usage_cost
 from parsnip import TrialError
-from prompt_comparison import CONTROL_SHA256
 from stardew_guidance import StardewGuidance
 from test_viewport import viewport_raw
+
+# SHA-256 of the Legacy free-play instructions used as the control arm of the November 18
+# guidance pair. Pinned here so an accidental edit to the historical Legacy prompt fails a test.
+# The pair's runner (prompt_comparison.py) is retired at tag pre-cleanup-2026-11-21.
+CONTROL_SHA256 = "184b67c6c45039b65686c1f1a354553fb3f1e4ded0192a12f2a7050f3aa850cb"
 
 
 def complete_scene():

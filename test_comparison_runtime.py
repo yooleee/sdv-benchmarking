@@ -13,7 +13,7 @@ from comparison_budget import ComparisonBudget
 from comparison_metrics import measure
 from parsnip import TrialError
 import pilot
-from reasoning_replay import FEATURES
+from memory_features import FEATURES
 from stardew_guidance import StardewGuidance
 from test_observation_comparison import complete_scene
 from test_pilot import Game, response

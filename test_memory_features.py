@@ -1,4 +1,4 @@
-"""Exercise memory switches at the shared decision loop and both command-line entry points."""
+"""Exercise memory switches at the shared decision loop and the pilot command line."""
 from contextlib import redirect_stdout, redirect_stderr
 from dataclasses import asdict
 from io import StringIO
@@ -7,9 +7,8 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
-import navigation_trial as nav
 import pilot
 from memory_features import MemoryFeatures
 from test_pilot import Game
@@ -32,7 +31,7 @@ class MemorySwitchTests(unittest.TestCase):
                 game = Game()
                 tools = pilot.model_tools(features)
                 self.assertEqual([t["name"] for t in tools], [t["name"] for t in pilot.TOOLS])
-                instructions = pilot.model_instructions(nav.NAVIGATION_GOAL, features)
+                instructions = pilot.model_instructions(pilot.PILOT_GOAL, features)
                 expected = {name for name, on in asdict(features).items() if on and name != "tile_links"}
                 for text, on in (("current_plan", plan), ("finding_update", findings), ("recent_actions", history),
                                  ("exploration_grid", grid), ("For a tile finding", links)):
@@ -84,41 +83,6 @@ class MemorySwitchTests(unittest.TestCase):
             with self.subTest(features=features), self.assertRaises(ValueError):
                 pilot.validate(decision("wait", {"seconds": 1, **args}), world, schemas=schemas)
 
-    def test_navigation_cli_single_b_leg_without_grid_or_other_memory(self):
-        game = Game()
-        game.location = "Farm"
-        game.open_map = lambda: setattr(game, "menu", {"type": "Map"})
-        game.map_png = lambda: b"regional map"
-        game.exit_menu = lambda: setattr(game, "menu", {"type": "No Menu"})
-        game.exit_to_title = Mock()
-        requests = []
-
-        def respond(inputs, **kwargs):
-            requests.append((inputs, kwargs))
-            return decision("open_map" if inputs["turn"] == 1 else "close_menu", {})
-
-        with TemporaryDirectory() as tmp:
-            dest = Path(tmp) / "single"
-            argv = ["navigation_trial.py", "grid", "--save", "Run_1", "--output", str(dest),
-                    "--no-exploration-grid", "--no-findings", "--no-current-plan", "--no-recent-actions"]
-            with (patch("sys.argv", argv), patch.object(nav, "PilotClient", return_value=game),
-                  patch.object(nav, "read_key", return_value="unused"), patch.object(nav, "LIMIT", 2),
-                  patch.object(nav, "prepare", return_value=pilot.observe(game)), patch.object(nav, "check_start"),
-                  patch.object(nav, "capture_snapshot", return_value={"maps": {}, "save": 1}),
-                  patch.object(nav, "gameplay_png", return_value=b"full frame"),
-                  patch.object(nav, "request_action", side_effect=respond), patch.object(nav.time, "sleep"),
-                  redirect_stdout(StringIO())):
-                nav.main()
-            header = json.loads((dest / "1B.jsonl").read_text().splitlines()[0])
-            self.assertFalse(any(header["memory_features"].values()))
-            self.assertEqual([p.name for p in dest.glob("*.jsonl")], ["1B.jsonl"])
-            for inp, kwargs in requests:
-                self.assertNotIn("notebook", inp)
-                self.assertEqual(kwargs["tools"], header["tools"])
-                self.assertEqual(kwargs["instructions"], header["instructions"])
-                self.assertEqual(kwargs["gameplay_png"], b"full frame")
-            self.assertEqual(requests[1][1]["map_png"], b"regional map")
-
     def test_pilot_cli_grid_only_logs_and_sends_matching_configuration(self):
         with TemporaryDirectory() as tmp:
             argv = ["pilot.py", "--max-calls", "1", "--exploration-grid", "--no-findings",
@@ -135,10 +99,9 @@ class MemorySwitchTests(unittest.TestCase):
             self.assertEqual(header["memory_features"], asdict(MemoryFeatures(False, False, False, True, False)))
 
     def test_conflicting_tile_links_fail_before_game_or_model_setup(self):
-        for module, base in ((pilot, ["pilot.py"]), (nav, ["navigation_trial.py", "grid", "--save", "x", "--output", "x"])):
-            with (self.subTest(module=module), patch("sys.argv", base + ["--no-findings", "--tile-links"]),
-                  patch.object(module, "PilotClient") as client, redirect_stderr(StringIO()),
-                  self.assertRaises(SystemExit) as caught):
-                module.main()
-            self.assertEqual(caught.exception.code, 2)
-            client.assert_not_called()
+        with (patch("sys.argv", ["pilot.py", "--no-findings", "--tile-links"]),
+              patch.object(pilot, "PilotClient") as client, redirect_stderr(StringIO()),
+              self.assertRaises(SystemExit) as caught):
+            pilot.main()
+        self.assertEqual(caught.exception.code, 2)
+        client.assert_not_called()
