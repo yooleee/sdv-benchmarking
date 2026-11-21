@@ -5,7 +5,8 @@ import json
 import sys
 import time
 
-from parsnip import GameClient, TrialError
+from common import TrialError, point
+from parsnip import GameClient
 
 
 class OvernightClient(GameClient):
@@ -17,14 +18,6 @@ class OvernightClient(GameClient):
         reply = self._post_message(f"move%{x}%{y}")
         if reply.lower() != "true":
             raise TrialError(f"No confirmed path to {tile}: {reply!r}.")
-
-
-def point(value):
-    """Decode a mod tile position from a player Point or a serialized furniture/warp Vector2."""
-    if isinstance(value, str):
-        x, y = value.split(",")
-        return int(x), int(y)
-    return value["X"], value["Y"]
 
 
 def status(state):

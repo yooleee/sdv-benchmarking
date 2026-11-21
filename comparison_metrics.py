@@ -8,7 +8,7 @@ from collections import Counter
 from statistics import median
 
 from comparison_budget import usage_cost
-from parsnip import TrialError
+from common import TrialError
 
 DEFINITIONS = {
     "version": 2,

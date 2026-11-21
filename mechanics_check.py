@@ -21,10 +21,9 @@ from pathlib import Path
 import sys
 import time
 
+from common import TrialError, write_json
 from comparison_runtime import REVIEWED_MODS, LocalRuntime, preserve_profile
-from parsnip import TrialError
 import pilot
-from prompt_comparison import write_json
 
 SEED_SHOP_DOOR_TILE = (6, 29)  # Arrival tile after entering from Town (Nov 17 YAML turn 579).
 COUNTER_LABEL = "SeedShop Counter"

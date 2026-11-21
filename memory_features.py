@@ -17,6 +17,11 @@ class MemoryFeatures:
             raise ValueError("Tile links require findings.")
 
 
+# Memory settings shared by the paired free-play comparisons: every feature on, including
+# the exploration grid that the standalone pilot leaves off by default.
+FEATURES = MemoryFeatures(exploration_grid=True)
+
+
 def add_memory_flags(parser):
     """Register symmetric CLI overrides; unspecified values inherit the run mode defaults."""
     group = parser.add_argument_group("episode memory")

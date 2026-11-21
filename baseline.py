@@ -16,10 +16,10 @@ from uuid import uuid4
 
 from dotenv import dotenv_values
 
+from common import PROJECT
 from provider_connection import TimedHTTPSConnection
 from parsnip import GameClient, PARSNIP_SEED_ID, TrialError, annotate_io_error, observe, starting_target, target_state
 
-PROJECT = Path(__file__).resolve().parent
 DEFAULT_ENV = PROJECT.parent / "minimal_agent" / ".env"
 MODEL = "gpt-6-luna"
 CALL_LIMIT = 12

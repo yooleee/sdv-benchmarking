@@ -9,7 +9,7 @@ The caller must retain one ledger across arms. This is not a restartable run sto
 from decimal import Decimal
 import time
 
-from parsnip import TrialError
+from common import TrialError
 
 MODES = ("legacy", "radius3", "viewport")
 CONTEXT_LIMIT = 1_050_000

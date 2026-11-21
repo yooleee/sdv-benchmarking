@@ -16,7 +16,7 @@ import time
 
 from PIL import Image, ImageDraw
 
-from parsnip import TrialError
+from common import TrialError
 from pilot import PilotClient, view
 
 

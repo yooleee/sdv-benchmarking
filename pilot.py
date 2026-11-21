@@ -19,13 +19,14 @@ import sys
 import time
 from uuid import uuid4
 
-from baseline import DEFAULT_ENV, DIRECTIONS, MAX_OUTPUT_TOKENS, MODEL, PROJECT, REASONING_EFFORT, read_key
+from baseline import DEFAULT_ENV, DIRECTIONS, MAX_OUTPUT_TOKENS, MODEL, REASONING_EFFORT, read_key
+from common import PROJECT, TrialError, point
 from pooled_provider import PilotProvider
 from exploration_map import ExplorationMap, LEGEND, OFFSETS
 from memory_features import MemoryFeatures, add_memory_flags, resolve_memory
 from tile_findings import TILE_REFERENCE, link_tiles, observe_findings
-from overnight import point, sleep_choice
-from parsnip import GameClient, TrialError
+from overnight import sleep_choice
+from parsnip import GameClient
 
 CALL_LIMIT = 4500
 VIEW_RADIUS = 3  # Legacy observe_v2 projection only; independent of movement.

@@ -17,14 +17,13 @@ import sys
 import time
 from xml.etree import ElementTree
 
-from baseline import PROJECT, action_payload
+from baseline import action_payload
+from common import PROJECT, SLOT, START, TrialError, file_hash, save_fingerprint, write_json
 from comparison_budget import ComparisonBudget, OUTPUT_LIMIT
 from comparison_metrics import DEFINITIONS, measure
 import observation_comparison as comparison
-from parsnip import TrialError
 import pilot
-from prompt_comparison import SLOT, START, file_hash, save_fingerprint, write_json
-from reasoning_replay import FEATURES
+from memory_features import FEATURES
 
 PROFILE_FILES = ("startup_preferences", "default_options", *(f"Saves/{SLOT}/{name}" for name in
                   (SLOT, SLOT + "_old", "SaveGameInfo", "SaveGameInfo_old")))

@@ -12,13 +12,11 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parent / "StarDojo" / "env"))
 from actions import ActionProxy
 
+from common import TrialError
+
 RIGHT = 1
 PARSNIP_SEED_ID = "472"
 HOE_DIRT = "StardewValley.TerrainFeatures.HoeDirt"
-
-
-class TrialError(Exception):
-    """The trial could not establish one of its required conditions."""
 
 
 def annotate_io_error(error, service, operation, stage, started, timeout, **evidence):
