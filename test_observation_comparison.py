@@ -4,6 +4,8 @@ from decimal import Decimal
 from copy import deepcopy
 from hashlib import sha256
 import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 
 import pilot
@@ -11,6 +13,7 @@ import observation_comparison as comparison
 from comparison_budget import ComparisonBudget, usage_cost
 from parsnip import TrialError
 from prompt_comparison import CONTROL_SHA256
+from stardew_guidance import StardewGuidance
 from test_viewport import viewport_raw
 
 
@@ -25,6 +28,55 @@ def complete_scene():
 
 
 class PreviewTests(unittest.TestCase):
+    def test_reviewed_preview_rejects_configuration_and_protocol_drift(self):
+        # An operator-reviewed directory must bind the exact frozen YAML and DLL
+        # hash. A plausible but changed configuration cannot be silently loaded.
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            frozen = root / "stardew_valley.yaml"
+            frozen.write_bytes(comparison.CONFIG.read_bytes())
+            settings = {"config_sha256": sha256(frozen.read_bytes()).hexdigest(),
+                        "mod_dll_sha256": "reviewed-build"}
+            (root / "preview.json").write_text(json.dumps({"protocol": settings}))
+            self.assertEqual(comparison.reviewed_guidance(root, settings), StardewGuidance.load())
+            with self.assertRaisesRegex(TrialError, "protocol"):
+                comparison.reviewed_guidance(root, {**settings, "mod_dll_sha256": "other-build"})
+            frozen.write_bytes(frozen.read_bytes() + b"\n# changed after review\n")
+            with self.assertRaisesRegex(TrialError, "YAML"):
+                comparison.reviewed_guidance(root, settings)
+
+    def test_yaml_hints_follow_each_modes_visible_tiles(self):
+        # Water four tiles east is visible only to viewport. Neither its hint nor
+        # its remembered grid marker may leak into the radius-three request.
+        raw = complete_scene()
+        next(t for t in raw["SurroundingsData"] if t["position"] == [9, 5])["tile_properties"] = "Water: True; "
+        guidance = StardewGuidance.load()
+        worlds = comparison.scene_worlds(raw, modes=("radius3", "viewport"))
+        requests = {m: comparison.request_preview(w, m, guidance) for m, w in worlds.items()}
+        comparison.check_requests(requests, guidance=guidance, modes=("radius3", "viewport"))
+        radius, viewport = (json.loads(requests[m]["input"]) for m in ("radius3", "viewport"))
+        self.assertNotIn("local_guidance", radius)
+        self.assertEqual(viewport["local_guidance"], [guidance.rules["water"]["text"]])
+        self.assertNotIn("water", requests["radius3"]["input"])
+        self.assertNotIn("w", "".join(radius["notebook"]["exploration_grid"]["rows"]))
+        self.assertEqual(viewport["notebook"]["exploration_grid"]["rows"][5], ".........w..")
+        self.assertEqual(requests["radius3"]["instructions"], requests["viewport"]["instructions"])
+        self.assertIn(guidance.common, requests["radius3"]["instructions"])
+        radius["local_guidance"] = viewport["local_guidance"]
+        requests["radius3"]["input"] = json.dumps(radius)
+        with self.assertRaisesRegex(TrialError, "hint"):
+            comparison.check_requests(requests, guidance=guidance, modes=("radius3", "viewport"))
+
+    def test_shared_visible_tile_cannot_change_between_arms(self):
+        # Different coverage permits additional facts, not contradictory facts
+        # about a tile present in both observations of the same scene.
+        guidance = StardewGuidance.load()
+        worlds = comparison.scene_worlds(complete_scene(), modes=("radius3", "viewport"))
+        next(t for t in worlds["viewport"]["tiles"] if t["position"] == [5, 5])["static_passable"] = False
+        requests = {m: comparison.request_preview(w, m, guidance) for m, w in worlds.items()}
+        with self.assertRaisesRegex(TrialError, "Shared tile"):
+            comparison.check_requests(requests, guidance=guidance, modes=("radius3", "viewport"))
+
     def test_same_state_fresh_memory_and_frozen_legacy_prompt(self):
         # Full-map synthetic terrain provides an independently countable 12x12 view.
         raw = complete_scene()
@@ -39,6 +91,9 @@ class PreviewTests(unittest.TestCase):
         self.assertNotIn("coverage", worlds["legacy"])
         # Legacy instructions must stay identical to the pinned control prompt.
         self.assertEqual(sha256(requests["legacy"]["instructions"].encode()).hexdigest(), CONTROL_SHA256)
+        for mode in ("radius3", "viewport"):
+            self.assertIn("effects.target names the intended adjacent tile", requests[mode]["instructions"])
+            self.assertNotIn("effects.target names the tile acted on", requests[mode]["instructions"])
         inputs = {mode: json.loads(request["input"]) for mode, request in requests.items()}
         self.assertEqual(inputs["legacy"]["notebook"]["exploration_grid"]["origin"], [2, 2])
         self.assertEqual(inputs["viewport"]["notebook"]["exploration_grid"]["origin"], [0, 0])
@@ -78,6 +133,41 @@ class PreviewTests(unittest.TestCase):
 
 
 class BudgetTests(unittest.TestCase):
+    def test_explicit_400_request_limit_stops_before_request_401(self):
+        budget = ComparisonBudget(limit_usd="10", calls_per_arm=400, clock=lambda: 0)
+        budget.begin_arm("radius3")
+        payload = {"model": "gpt-6-luna", "max_output_tokens": 4096}
+        for _ in range(400):
+            budget.reserve(payload)
+            budget.reconcile({"input_tokens": 1000, "output_tokens": 200})
+        with self.assertRaisesRegex(TrialError, "call, time, or uncertainty"):
+            budget.reserve(payload)
+        self.assertEqual(budget.calls, {"radius3": 400})
+        self.assertIsNone(budget.pending_usd)
+        with self.assertRaises(ValueError):
+            ComparisonBudget(calls_per_arm=401)
+        self.assertEqual(ComparisonBudget().calls_per_arm, 300)
+
+    def test_explicit_ten_dollar_budget_is_shared_and_cannot_exceed_ceiling(self):
+        # Carry actual reconciled costs across arms instead of granting each $10.
+        budget = ComparisonBudget(limit_usd="10")
+        payload = {"model": "gpt-6-luna", "max_output_tokens": 4096}
+        budget.begin_arm("radius3")
+        for _ in range(10):
+            budget.reserve(payload)
+            budget.reconcile({"input_tokens": 1050000, "output_tokens": 4096})
+        budget.begin_arm("viewport")
+        for _ in range(8):
+            budget.reserve(payload)
+            budget.reconcile({"input_tokens": 1050000, "output_tokens": 4096})
+        self.assertEqual(budget.spent_usd, Decimal("9.505296"))
+        with self.assertRaisesRegex(TrialError, "Insufficient"):
+            budget.reserve(payload)
+        self.assertEqual(budget.calls, {"radius3": 10, "viewport": 8})
+        with self.assertRaises(ValueError):
+            ComparisonBudget(limit_usd="10.01")
+        self.assertEqual(ComparisonBudget().limit_usd, Decimal("5"))
+
     def test_reservation_blocks_send_and_reconciles_reported_usage(self):
         # A full-context reservation must fit before a call, even for a tiny prompt.
         budget = ComparisonBudget(limit_usd="0.60")

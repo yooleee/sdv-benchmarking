@@ -77,8 +77,8 @@ class ComparisonBudget:
             One shared ledger prevents accidentally granting each mode a fresh $5.
         """
         self.limit_usd = Decimal(limit_usd)
-        if (not self.limit_usd.is_finite() or not 0 < self.limit_usd <= 5
-                or type(calls_per_arm) is not int or not 1 <= calls_per_arm <= 300
+        if (not self.limit_usd.is_finite() or not 0 < self.limit_usd <= 10
+                or type(calls_per_arm) is not int or not 1 <= calls_per_arm <= 400
                 or not 0 < seconds_per_arm <= 3600):
             raise ValueError("Invalid comparison budget limits.")
         self.calls_per_arm, self.seconds_per_arm, self.clock = calls_per_arm, seconds_per_arm, clock

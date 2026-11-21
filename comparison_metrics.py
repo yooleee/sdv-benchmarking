@@ -11,7 +11,7 @@ from comparison_budget import usage_cost
 from parsnip import TrialError
 
 DEFINITIONS = {
-    "version": 1,
+    "version": 2,
     "resolved_move": "A dispatched move with a matching observed event. Interrupted moves are unresolved.",
     "no_displacement": "Resolved move whose location and final player tile equal the decision state.",
     "rejected_move": "Rejected turn with exactly one model-proposed function named move. Other rejections remain separate.",
@@ -20,6 +20,8 @@ DEFINITIONS = {
     "rate_denominator": "Per-100-call exploration uses responses with status completed. No-displacement rate uses resolved moves. Zero denominator gives null.",
     "game_minutes": "Sum of nonnegative clock differences between consecutive same-day states. Overnight jumps excluded. Not real elapsed time.",
     "crop_effects": "Distinct day/area/tile transitions following use, visible before and after: no crop to crop, or explicitly dry crop to watered crop. Not whole-farm yield.",
+    "mechanics": "Use and interact counted separately. Resolved means matching observed event, not successful action. Explicit no_observed_change rate uses resolved actions. Missing flags remain unreported, not successes. Action-result strings are literal replies, not inferred reward.",
+    "goals": "Calendar endpoints and observed game minutes are separate from useful progress. Chosen-goal completion needs manual trace evidence. A mechanic never attempted (for example refilling a can that never emptied) is not tested, not failed.",
     "cost": "Reported usage at frozen Standard rates. Missing detail may be conservatively priced. Unknown response cost stays separate from known cost and reserved budget.",
     "latency": "Decision and dispatch wall time, median and maximum. Dispatch includes camera settling. In-flight work can exceed the pre-send deadline.",
     "interpretation": "One run per arm is descriptive. Review plans and traces for useful information gathering and failures. Do not rank by coverage alone or impose a Town objective.",
@@ -120,7 +122,24 @@ def measure(events):
     if first:
         net.subtract(inventory(first))
     ledger = [e for e in events if e["event"] == "budget_accounted"]
+    mechanics = {}
+    for action in ("use", "interact"):
+        turns = {t for t, e in dispatched.items() if e["action"] == action}
+        outcomes = [observed[t] for t in sorted(turns & set(observed))]
+        flags = Counter("true" if e.get("effects", {}).get("no_observed_change") is True
+                        else "false" if e.get("effects", {}).get("no_observed_change") is False
+                        else "unreported" for e in outcomes)
+        mechanics[action] = {
+            "dispatched": len(turns), "resolved": len(outcomes), "unresolved": len(turns) - len(outcomes),
+            "no_observed_change": dict(flags),
+            "no_observed_change_rate": flags["true"] / len(outcomes) if outcomes else None,
+            "action_results": dict(Counter(e["action_result"] for e in outcomes if isinstance(e.get("action_result"), str))),
+            "action_result_absent": sum("action_result" not in e for e in outcomes),
+            "action_result_null": sum("action_result" in e and e["action_result"] is None for e in outcomes),
+        }
     return {"definitions_version": DEFINITIONS["version"], "request_attempts": len(requests),
+            "mechanics": mechanics, "goal_completion": "requires_manual_trace_review",
+            "calendar_endpoints": {"first_day": first["day"], "last_day": last["day"]} if first else None,
             "completed_responses": complete, "responses_missing": len(set(requests) - set(responses)),
             "moves_dispatched": len(moves), "moves_resolved": len(resolved), "moves_unresolved": len(moves) - len(resolved),
             "no_displacement": no_displacement, "no_displacement_rate": no_displacement / len(resolved) if resolved else None,

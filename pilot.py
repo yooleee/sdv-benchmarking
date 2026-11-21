@@ -153,6 +153,10 @@ def episode_instructions(features, observation_mode="legacy", guidance=None):
         raise ValueError("Unknown observation mode.")
     instructions = free_play_instructions(features, guidance)
     if observation_mode != "legacy":
+        # Keep the historical Legacy prompt frozen. Version-three feedback labels
+        # the intended tile, which is not an independently observed engine hit.
+        instructions = instructions.replace("effects.target names the tile acted on",
+                                            "effects.target names the intended adjacent tile")
         instructions += "\n\n" + OBSERVATION_GUIDE
     return instructions
 
@@ -641,7 +645,7 @@ def settle_camera(client, state, delay=time.sleep, *, stable_for=.3, timeout=2.0
         because they expose no fresh ground tiles. Expiry raises TrialError.
 
     Why:
-        Path completion and closing a menu can precede the game's camera easing.
+        Movement, interaction and menu closure can precede native player/camera motion.
         Waiting preserves game behavior without forcing a snap or guessing its target.
         Intermediate observations are not returned to memory or model inference.
     """
@@ -743,7 +747,7 @@ def dispatch(client, name, args, before, delay):
                     delay(.3)
                     check = observe_ready(client, delay=delay)
     after = settle(client)
-    if name in ("move", "close_menu") and after.get("coverage", {}).get("version") == 3:
+    if name in ("move", "interact", "close_menu") and after.get("coverage", {}).get("version") == 3:
         after, details["camera_settle"] = settle_camera(client, after, delay)
     return after, details
 
@@ -818,6 +822,7 @@ def failure_event(exc, turn):
     """
     return {"event": "interruption", "turn": turn, "error": type(exc).__name__,
             **({"camera_settle": exc.camera_settle} if hasattr(exc, "camera_settle") else {}),
+            **({"state_mismatch": exc.state_mismatch} if hasattr(exc, "state_mismatch") else {}),
             **getattr(exc, "transport_details", {})}
 
 

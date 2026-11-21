@@ -186,6 +186,10 @@ class CameraGame(Game):
         assert not self.paused
         self.actions.append("close_menu")
 
+    def interact(self, direction):
+        assert not self.paused
+        self.actions.append(("interact", direction))
+
     def observe(self):
         self.reads += 1
         self.offset = next(self.offsets, self.offset)
@@ -206,6 +210,50 @@ class CameraGame(Game):
 
 
 class CameraSettlingTests(unittest.TestCase):
+    def test_interaction_timeout_is_bounded_without_replaying_action(self):
+        # An interaction with continuing geometry motion must stop, not retry.
+        game = CameraGame(cycle((1, 2)))
+        with patch("pilot.time.monotonic", side_effect=lambda: game.now):
+            with self.assertRaisesRegex(pilot.TrialError, "Camera settling deadline"):
+                pilot.dispatch(game, "interact", {"direction": "up"}, {}, game.delay)
+        self.assertAlmostEqual(game.now, 2)
+        self.assertEqual(game.actions, [("interact", 0)])
+
+    def test_legacy_interaction_retains_original_timing(self):
+        # The retired legacy observation path is unchanged by versioned settling.
+        game = CameraGame([], mode="legacy")
+        _, details = pilot.dispatch(game, "interact", {"direction": "up"}, {}, game.delay)
+        self.assertNotIn("camera_settle", details)
+        self.assertEqual(game.now, 0)
+        self.assertEqual(game.actions, [("interact", 0)])
+
+    def test_interaction_returns_final_player_tile_after_native_seating(self):
+        # Native sitting changes the tile after the ordinary readiness query.
+        # Simulate that external transition while using the real dispatcher.
+        class SeatingGame(CameraGame):
+            def interact(self, direction):
+                self.actions.append(("interact", direction))
+
+            def observe(self):
+                raw = json.loads(super().observe())
+                y = 4 if self.now >= .15 else 5
+                raw["Player"]["Position"] = {"X": 4, "Y": y}
+                if self.mode == "radius3":
+                    raw["Observation"]["tile_bounds"] = [1, y - 3, 8, y + 4]
+                    raw["SurroundingsData"] = [{"position": [x, row]}
+                                              for row in range(y - 3, y + 4) for x in range(1, 8)]
+                return json.dumps(raw)
+
+        for mode in ("radius3", "viewport"):
+            game = SeatingGame([], mode=mode)
+            with self.subTest(mode=mode), patch("pilot.time.monotonic", side_effect=lambda: game.now):
+                world, details = pilot.dispatch(game, "interact", {"direction": "up"}, {}, game.delay)
+            self.assertEqual(world["position"], [4, 4])
+            self.assertGreaterEqual(game.now, .45)
+            self.assertLess(game.now, 2)
+            self.assertEqual(game.actions, [("interact", 0)])
+            self.assertEqual(details["camera_settle"]["status"], "stable")
+
     def test_closing_menu_waits_for_visible_camera_in_both_versioned_modes(self):
         # The live map round-trip can reveal an easing camera as the menu closes.
         # Simulate only game reads and time, exercising the real action dispatcher.

@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 import json
 import subprocess
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 import comparison_runtime as runtime
 from comparison_budget import ComparisonBudget
@@ -14,11 +14,239 @@ from comparison_metrics import measure
 from parsnip import TrialError
 import pilot
 from reasoning_replay import FEATURES
+from stardew_guidance import StardewGuidance
 from test_observation_comparison import complete_scene
 from test_pilot import Game, response
 
 
 class PreparationTests(unittest.TestCase):
+    def test_guard_records_actual_state_differences_in_failure_trace(self):
+        # A chair transition used to leave only a generic error, losing the
+        # fresh probe needed to distinguish seating from display/focus changes.
+        raw = complete_scene()
+        world = pilot.view(raw)
+        raw["Player"]["Position"] = {"X": 4, "Y": 4}
+        client = Mock(observation_mode="viewport")
+        client._post_message.return_value = json.dumps(raw)
+        with self.assertRaises(TrialError) as caught:
+            runtime.TrialGuard(client, lambda: None)(world, "after_dispatch")
+        event = pilot.failure_event(caught.exception, 304)
+        self.assertEqual(event["state_mismatch"], {
+            "phase": "after_dispatch", "differences": {
+                "position": {"expected": world["position"], "observed": [4, 4]}}})
+
+    def test_startup_recovers_focus_after_window_appears(self):
+        # The first activation is lost during window creation. A later visible-window
+        # activation must recover without restarting or accepting a brief focus flash.
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            owner = runtime.LocalRuntime(root, root, root)
+            owner.pid = 1234
+            owner.startup_focus_path = root / "startup.jsonl"
+            clock, activations, focused = [0.0], [], [False]
+
+            def command(argv, **kwargs):
+                if "--display" in argv:
+                    windows = [] if clock[0] < 6 else [
+                        {"layer": 0, "bounds": {"Width": 2056, "Height": 1290}}]
+                    return Mock(stdout=json.dumps({"windows": windows}), returncode=0)
+                if "--activate" in argv:
+                    activations.append(clock[0])
+                    focused[0] = clock[0] >= 6
+                reading = {"focus": "foreground" if focused[0] else "background",
+                           "foreground_bundle_id": "game" if focused[0] else "test.editor",
+                           "foreground_pid": 1234 if focused[0] else 99}
+                return Mock(stdout=json.dumps(reading), returncode=0 if focused[0] else 1)
+
+            with patch.object(runtime.subprocess, "run", side_effect=command), \
+                    patch.object(runtime.time, "monotonic", side_effect=lambda: clock[0]), \
+                    patch.object(runtime.time, "sleep", side_effect=lambda s: clock.__setitem__(0, clock[0] + s)):
+                owner.wait_for_focus()
+            self.assertGreaterEqual(activations[1], 6)
+            self.assertGreaterEqual(clock[0] - activations[-1], 5)
+            self.assertLessEqual(len(activations), 3)
+            recorded = [json.loads(s) for s in owner.startup_focus_path.read_text().splitlines()]
+            self.assertTrue(any(r.get("foreground_bundle_id") == "test.editor" for r in recorded))
+
+    def test_startup_retries_are_bounded_and_manual_focus_can_recover(self):
+        # An uncooperative desktop must not trigger endless activation. A manual
+        # click can recover after retries stop, but a windowless app cannot pass.
+        for manual_click, visible in ((30, True), (None, True), (None, False)):
+            with self.subTest(manual_click=manual_click, visible=visible), TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                owner = runtime.LocalRuntime(root, root, root)
+                owner.pid = 1234
+                owner.startup_focus_path = root / "startup.jsonl"
+                clock, activations = [0.0], []
+
+                def command(argv, **kwargs):
+                    if "--activate" in argv:
+                        activations.append(clock[0])
+                    if "--display" in argv:
+                        windows = [{"layer": 0, "bounds": {"Width": 2056, "Height": 1290}}] if visible else []
+                        return Mock(stdout=json.dumps({"windows": windows}), returncode=0)
+                    focused = manual_click is not None and clock[0] >= manual_click
+                    return Mock(stdout=json.dumps({"focus": "foreground" if focused else "background"}),
+                                returncode=0 if focused else 1)
+
+                with patch.object(runtime.subprocess, "run", side_effect=command), \
+                        patch.object(runtime.time, "monotonic", side_effect=lambda: clock[0]), \
+                        patch.object(runtime.time, "sleep", side_effect=lambda s: clock.__setitem__(0, clock[0] + s)):
+                    if manual_click is None:
+                        with self.assertRaisesRegex(TrialError, "120 seconds"):
+                            owner.wait_for_focus()
+                        self.assertEqual(clock[0], 120)
+                    else:
+                        owner.wait_for_focus()
+                        self.assertEqual(clock[0], 35)
+                self.assertEqual(len(activations), 3 if visible else 1)
+                self.assertTrue(all(b - a >= 5 for a, b in zip(activations, activations[1:])))
+
+    def test_measured_focus_loss_is_not_hidden_by_later_recovery(self):
+        # Historical loss invalidates a measured interval even if the current
+        # foreground check succeeds. The guard must not activate the game itself.
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            owner = runtime.LocalRuntime(root, root, root)
+            owner.pid = 1234
+            owner.audit = Mock(poll=lambda: None)
+            owner.focus_path = root / "focus.jsonl"
+            owner.focus_path.write_text('{"focus":"background"}\n{"focus":"foreground"}\n')
+            native = {"screens": [{"index": 0, "builtin": True, "bounds_top_left": [0, 0, 2056, 1329]}],
+                      "windows": [{"layer": 0, "bounds": {"X": 0, "Y": 39, "Width": 2056, "Height": 1290}}]}
+            commands = []
+
+            def command(argv, **kwargs):
+                commands.append(argv)
+                return Mock(stdout=json.dumps(native if "--display" in argv else {"focus": "foreground"}), returncode=0)
+
+            with patch.object(runtime.subprocess, "run", side_effect=command):
+                with self.assertRaisesRegex(TrialError, "recorded a loss"):
+                    owner.check_focus()
+            self.assertFalse(any("--activate" in argv for argv in commands))
+
+    def test_startup_waits_for_marker_and_handshake_before_loading_once(self):
+        # Simulated OS/process/socket boundaries exercise the actual lifecycle.
+        # A listening socket alone must never authorize loading the save.
+        import parsnip
+        native = {"screens": [{"index": 1, "builtin": True, "bounds_top_left": [0, 0, 2056, 1329]}],
+                  "windows": [{"layer": 0, "bounds": {"X": 0, "Y": 39, "Width": 2056, "Height": 1290}}]}
+        for scenario in ("ready", "no_marker", "lost_handshake"):
+            with self.subTest(scenario=scenario), TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                profile = root / "profile"
+                profile.mkdir()
+                for name in ("startup_preferences", "default_options"):
+                    (profile / name).write_text("<Options><displayIndex>0</displayIndex><zoomLevel>0.75</zoomLevel></Options>")
+                owner = runtime.LocalRuntime(root, profile, root)
+                clock, sent = [0.0], []
+                raw = complete_scene()
+                raw["Player"]["Position"] = {"X": 9, "Y": 9}
+                raw["GameState"]["Time"] = 610
+                raw["Observation"].update(mode="radius3", tile_bounds=[6, 6, 12, 12])
+                def command(argv, **kwargs):
+                    if argv[0] == "lsof":
+                        return Mock(stdout="1234" if (root / "radius3-game.log").exists() else "", returncode=0)
+                    if argv[0] == "pgrep":
+                        return Mock(stdout=b"", returncode=1)
+                    # SMAPI can finish before a native window becomes visible.
+                    # Stable foreground must precede the on-screen placement check.
+                    if "--display" in argv and clock[0] < 5:
+                        return Mock(stdout=json.dumps({**native, "windows": []}), returncode=0)
+                    return Mock(stdout=json.dumps(native if "--display" in argv else {"focus": "foreground"}), returncode=0)
+                def launch(argv, **kwargs):
+                    return Mock(pid=1234, poll=lambda: None)
+                def sleep(seconds):
+                    clock[0] += seconds
+                    if clock[0] >= 2 and scenario != "no_marker":
+                        (root / "radius3-game.log").write_text("Type 'help' for help")
+                def connection(*args, **kwargs):
+                    conn = MagicMock()
+                    conn.__enter__.return_value = conn
+                    def send(data):
+                        self.assertIn("Type 'help' for help", (root / "radius3-game.log").read_text())
+                        sent.append(data.decode())
+                        if data.startswith(b"load_game_record"):
+                            self.assertEqual(sent[0], "observe_v3%radius3")
+                    conn.sendall.side_effect = send
+                    conn.recv.side_effect = lambda size: b"" if scenario == "lost_handshake" else (json.dumps(raw) + "<EOF>").encode()
+                    return conn
+                with patch.object(runtime.subprocess, "run", side_effect=command), \
+                        patch.object(runtime.subprocess, "Popen", side_effect=launch), \
+                        patch.object(runtime.os, "getpgid", return_value=1234), \
+                        patch.object(runtime.time, "monotonic", side_effect=lambda: clock[0]), \
+                        patch.object(runtime.time, "sleep", side_effect=sleep), \
+                        patch.object(parsnip.socket, "create_connection", side_effect=connection):
+                    try:
+                        if scenario == "ready":
+                            owner.start("radius3")
+                            self.assertEqual(sum(s.startswith("load_game_record") for s in sent), 1)
+                            self.assertIn("pause", sent[-1])
+                            self.assertIn("<displayIndex>1</displayIndex>", (profile / "startup_preferences").read_text())
+                        else:
+                            with self.assertRaises((TrialError, ConnectionError)):
+                                owner.start("radius3")
+                            self.assertFalse(any(s.startswith("load_game_record") for s in sent))
+                    finally:
+                        for stream in owner.logs:
+                            stream.close()
+
+    def test_builtin_display_selection_and_actual_window_placement(self):
+        # A same-sized game window on the external primary screen must fail.
+        # Display indices can change when the laptop becomes primary.
+        native = {"screens": [
+            {"index": 0, "builtin": False, "bounds_top_left": [0, 0, 3840, 2160]},
+            {"index": 1, "builtin": True, "bounds_top_left": [1076, 2160, 2056, 1329]}],
+            "windows": [{"layer": 0, "bounds": {"X": 0, "Y": 39, "Width": 2056, "Height": 1290}}]}
+        self.assertEqual(runtime.builtin_display(native)["index"], 1)
+        with self.assertRaisesRegex(TrialError, "built-in"):
+            runtime.require_builtin_window(native)
+        native["windows"][0]["bounds"].update(X=1076, Y=2199)
+        runtime.require_builtin_window(native)
+        native["screens"][1]["index"] = 0
+        self.assertEqual(runtime.builtin_display(native)["index"], 0)
+        native["screens"] = []
+        with self.assertRaisesRegex(TrialError, "built-in"):
+            runtime.builtin_display(native)
+
+    def test_yaml_preview_equals_actual_episode_wire_request(self):
+        # HTTP is intercepted at the transport boundary. Real projection, memory,
+        # guidance, episode construction and SDK serialization still run.
+        import httpx2
+        class SceneGame(Game):
+            def __init__(self, mode):
+                super().__init__()
+                self.observation_mode = mode
+            def observe(self):
+                raw = complete_scene()
+                raw["Observation"]["mode"] = self.observation_mode
+                if self.observation_mode == "radius3":
+                    raw["Observation"]["tile_bounds"] = [2, 2, 9, 9]
+                next(t for t in raw["SurroundingsData"] if t["position"] == [9, 5])["tile_properties"] = "Water: True; "
+                return json.dumps(raw)
+
+        sent = []
+        def reply(request):
+            sent.append(json.loads(request.content))
+            body = response("wait", seconds=1, current_plan=None)
+            body.update(id="offline", object="response", usage={"input_tokens": 1000, "output_tokens": 200,
+                        "total_tokens": 1200, "input_tokens_details": {"cached_tokens": 0, "cache_write_tokens": 0}})
+            return httpx2.Response(200, json=body)
+
+        guidance = StardewGuidance.load()
+        budget = ComparisonBudget(calls_per_arm=1)
+        with TemporaryDirectory() as tmp, patch.object(httpx2.HTTPTransport, "handle_request", side_effect=reply):
+            for mode in ("radius3", "viewport"):
+                budget.begin_arm(mode)
+                game = SceneGame(mode)
+                expected = runtime.comparison.request_preview(pilot.observe(game), mode, guidance)
+                outcome = pilot.trace_episode(game, "offline-not-a-key", Path(tmp) / f"{mode}.jsonl",
+                    features=FEATURES, horizon=pilot.CALL_LIMIT, spend_limit=1, guidance=guidance, budget=budget,
+                    reasoning_effort="medium", max_output_tokens=4096)
+                self.assertEqual(outcome, "budget_exhausted")
+                self.assertEqual(sent[-1], expected)
+        self.assertEqual(len(sent), 2)
+
     def test_profile_restoration_after_exception_includes_original_absence(self):
         # Only one original file exists. Cleanup must restore bytes and remove newly created files.
         with TemporaryDirectory() as tmp:
@@ -138,8 +366,11 @@ class PreparationTests(unittest.TestCase):
         raw["Observation"]["viewport"][1] = 1
         client = Mock(observation_mode="viewport")
         client._post_message.return_value = json.dumps(raw)
-        with self.assertRaisesRegex(TrialError, "Camera or display changed"):
+        with self.assertRaisesRegex(TrialError, "Camera or display changed") as caught:
             runtime.TrialGuard(client, lambda: None)(world, "after_dispatch")
+        self.assertEqual(pilot.failure_event(caught.exception, 1)["state_mismatch"], {
+            "phase": "after_dispatch", "differences": {"coverage.viewport": {
+                "expected": world["coverage"]["viewport"], "observed": raw["Observation"]["viewport"]}}})
 
     def test_matching_but_nonstandard_menu_display_is_rejected(self):
         # Matching observations alone cannot authorize a run at the wrong zoom.
@@ -149,8 +380,11 @@ class PreparationTests(unittest.TestCase):
         raw["Observation"].update(status="menu", tile_bounds=[0, 0, 0, 0], zoom=.75)
         client = Mock(observation_mode="viewport")
         client._post_message.return_value = json.dumps(raw)
-        with self.assertRaisesRegex(TrialError, "Fixed display drift"):
+        with self.assertRaisesRegex(TrialError, "Fixed display drift") as caught:
             runtime.TrialGuard(client, lambda: None)(pilot.view(raw), "before_request")
+        self.assertEqual(pilot.failure_event(caught.exception, 1)["state_mismatch"], {
+            "phase": "before_request", "differences": {
+                "coverage.zoom": {"expected": 1.0, "observed": .75}}})
 
     def test_guard_stops_dispatch_after_model_thinks(self):
         # Focus/display loss after a reply must prevent action, not only the next API call.
@@ -194,6 +428,34 @@ class PreparationTests(unittest.TestCase):
             with self.assertRaisesRegex(TrialError, "Paid execution requires"):
                 runtime.run_session(Path(tmp) / "must-not-exist", None, paid=True)
             self.assertFalse((Path(tmp) / "must-not-exist").exists())
+
+    def test_paid_hold_and_missing_preview_stop_before_lifecycle(self):
+        # Even supplying credentials and a matching protocol cannot bypass this
+        # preparation-only protocol. No runtime object is needed to reject it.
+        with TemporaryDirectory() as tmp:
+            output = Path(tmp) / "must-not-exist"
+            with self.assertRaisesRegex(TrialError, "on hold"):
+                runtime.run_session(output, None, paid=True, key="offline-not-a-key",
+                                    reviewed_protocol=runtime.comparison.protocol(), reviewed_preflight=Path(tmp))
+            with self.assertRaisesRegex(TrialError, "reviewed offline preview"):
+                runtime.run_session(output, None)
+            self.assertFalse(output.exists())
+
+    def test_runtime_dll_must_match_preview_before_profile_or_game_access(self):
+        # A caller can name its own DLL, but that must not bypass the experiment's
+        # reviewed build. The mismatching file is temporary, never the installed mod.
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            preview = root / "preview"
+            runtime.comparison.preview(preview)
+            wrong = root / "wrong.dll"
+            wrong.write_bytes(b"different-build")
+            owner = Mock(build=wrong, mods=runtime.REVIEWED_MODS)
+            with self.assertRaisesRegex(TrialError, "Runtime DLL"):
+                runtime.run_session(root / "must-not-exist", owner, reviewed_preview=preview)
+            owner.require_stopped.assert_not_called()
+            owner.start.assert_not_called()
+            self.assertFalse((root / "must-not-exist").exists())
 
     def test_launch_defaults_to_reviewed_build_and_refuses_a_mismatch(self):
         # The comparison must keep its reviewed build unless a caller names another.
@@ -249,26 +511,36 @@ class PreparationTests(unittest.TestCase):
         self.assertEqual([c.args[1] for c in kill.call_args_list], [runtime.signal.SIGTERM, runtime.signal.SIGKILL])
         self.assertIsNone(owner.process)
 
-    def test_last_shutdown_failure_cannot_publish_passing_preflight(self):
+    def test_pair_preflight_checks_menu_hints_restoration_and_shutdown(self):
         # Simulate game boundaries, including real projection and payload construction.
-        # All three openings succeed before the last owned-process shutdown fails.
+        # Both openings succeed before the last owned-process shutdown fails.
         class OpeningGame(Game):
             def __init__(self, mode):
                 super().__init__()
                 self.observation_mode = mode
+                self.position = [9, 9]
+
+            def move_offset(self, dx, dy):
+                self.position = [self.position[0] + dx, self.position[1] + dy]
+                return "True"
+
+            def interact(self, direction):
+                return "Message received"
 
             def _raw(self, mode):
                 raw = complete_scene()
-                raw["Player"]["Position"] = {"X": 9, "Y": 9}
+                raw["Player"]["Position"] = dict(zip(("X", "Y"), self.position))
                 raw["GameState"]["Time"] = 610
                 raw["CurrentMenuData"] = self.menu
+                raw["Furnitures"] = [{"position": "9, 8", "name": "Bed"}]
                 raw["Observation"]["mode"] = mode
                 if mode == "legacy":
                     raw.pop("Observation")
                 elif self.menu["type"] == "Map":
                     raw["Observation"].update(status="menu", tile_bounds=[0, 0, 0, 0])
                 elif mode == "radius3":
-                    raw["Observation"]["tile_bounds"] = [6, 6, 12, 12]
+                    x, y = self.position
+                    raw["Observation"]["tile_bounds"] = [max(0, x - 3), max(0, y - 3), min(12, x + 4), min(12, y + 4)]
                 return json.dumps(raw)
 
             def observe(self):
@@ -288,8 +560,11 @@ class PreparationTests(unittest.TestCase):
                 return base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aOuoAAAAASUVORK5CYII=")
 
         class FakeRuntime:
-            def __init__(self, profile):
+            def __init__(self, profile, fail):
                 self.profile, self.stops = profile, 0
+                self.fail = fail
+                self.build = runtime.PROJECT / runtime.comparison.BUILD
+                self.mods = runtime.REVIEWED_MODS
             def require_stopped(self):
                 pass
             def check_focus(self):
@@ -298,22 +573,58 @@ class PreparationTests(unittest.TestCase):
                 return OpeningGame(mode)
             def stop(self):
                 self.stops += 1
-                if self.stops >= 3:
+                if self.fail and self.stops >= 2:
                     raise TrialError("simulated shutdown failure")
 
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             profile = root / "profile"
             profile.mkdir()
-            output = root / "preflight"
-            with self.assertRaisesRegex(TrialError, "shutdown"):
-                runtime.run_session(output, FakeRuntime(profile))
-            result = json.loads((output / "result.json").read_text())
-            self.assertEqual(len(result["results"]), 3)
-            self.assertFalse(result["all_arms_passed"])
+            preview = root / "preview"
+            runtime.comparison.preview(preview)
+            for fail in (False, True):
+                with self.subTest(shutdown_failure=fail):
+                    output = root / f"preflight-{fail}"
+                    if fail:
+                        with self.assertRaisesRegex(TrialError, "shutdown"):
+                            runtime.run_session(output, FakeRuntime(profile, fail), reviewed_preview=preview)
+                    else:
+                        runtime.run_session(output, FakeRuntime(profile, fail), reviewed_preview=preview)
+                        self.assertTrue(all(json.loads((output / "restoration.json").read_text())["original_files_match"].values()))
+                    result = json.loads((output / "result.json").read_text())
+                    self.assertEqual(set(result["results"]), {"radius3", "viewport"})
+                    self.assertEqual(result["all_arms_passed"], not fail)
+                    for mode in ("radius3", "viewport"):
+                        opening = json.loads((output / mode / "opening.request.json").read_text())
+                        menu = json.loads((output / mode / "map.request.json").read_text())
+                        self.assertIn("local_guidance", json.loads(opening["input"]))
+                        # Image requests wrap the serialized state in a text block.
+                        self.assertNotIn("local_guidance", json.loads(menu["input"][0]["content"][0]["text"]))
 
 
 class MeasurementTests(unittest.TestCase):
+    def test_mechanic_outcomes_keep_missing_flags_and_unresolved_actions_distinct(self):
+        world = pilot.observe(Game())
+        events = []
+        for turn, action in enumerate(("use", "use", "use", "interact", "interact"), 1):
+            events.append({"event": "dispatch", "turn": turn, "action": action})
+            if turn == 3:
+                continue
+            outcome = {"event": "observed", "turn": turn, "state": world}
+            if turn == 1:
+                outcome.update(effects={"no_observed_change": True}, action_result="nothing_selected_to_ship")
+            if turn == 4:
+                outcome.update(effects={"no_observed_change": False}, action_result=None)
+            events.append(outcome)
+        metrics = measure(events)["mechanics"]
+        self.assertEqual((metrics["use"]["resolved"], metrics["use"]["unresolved"]), (2, 1))
+        self.assertEqual(metrics["use"]["no_observed_change_rate"], .5)
+        self.assertEqual(metrics["use"]["no_observed_change"]["unreported"], 1)
+        self.assertEqual(metrics["use"]["action_results"], {"nothing_selected_to_ship": 1})
+        self.assertEqual(metrics["interact"]["action_result_null"], 1)
+        self.assertEqual(metrics["interact"]["action_result_absent"], 1)
+        self.assertIsNone(measure([])["mechanics"]["use"]["no_observed_change_rate"])
+
     def test_crop_changes_money_and_blocked_move_use_observed_evidence(self):
         # Two use actions plant then water the same visible tile. A following
         # move returns to the identical position and belongs in the failure rate.

@@ -1,25 +1,33 @@
 // Passive macOS foreground observer for one Stardew process during a bounded run.
 // Standard output is a JSONL timeline for the connection auditor.
 import AppKit
+import CoreGraphics
 
 @MainActor final class FocusAudit: NSObject {
     let pid: pid_t
     let clock = ISO8601DateFormatter()
     var previous: String?
     var lastWrite = ProcessInfo.processInfo.systemUptime
+    let includeForegroundIdentity: Bool
+    var foregroundApplication: NSRunningApplication?
 
-    init(pid: pid_t) {
+    init(pid: pid_t, includeForegroundIdentity: Bool = false) {
         self.pid = pid
+        self.includeForegroundIdentity = includeForegroundIdentity
         clock.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         clock.timeZone = TimeZone(secondsFromGMT: 0)
     }
 
-    /// Write a UTC observation to stdout. Only the target's foreground status is
-    /// retained so unrelated applications never appear in the audit log.
+    /// Write foreground status. Startup checks may include the active application's
+    /// process and bundle identifiers, but never window titles or document contents.
     func emit(_ event: String, state: String, reason: String? = nil) {
         var row: [String: Any] = ["utc": clock.string(from: Date()), "pid": pid,
                                   "event": event, "focus": state]
         if let reason = reason { row["reason"] = reason }
+        if includeForegroundIdentity, let front = foregroundApplication {
+            row["foreground_pid"] = front.processIdentifier
+            row["foreground_bundle_id"] = front.bundleIdentifier
+        }
         do {
             var data = try JSONSerialization.data(withJSONObject: row, options: [.sortedKeys])
             data.append(0x0A)
@@ -35,7 +43,8 @@ import AppKit
     /// unavailable reading is distinct from seeing a different foreground PID.
     func sample() {
         let state: String
-        if let front = NSWorkspace.shared.frontmostApplication {
+        foregroundApplication = NSWorkspace.shared.frontmostApplication
+        if let front = foregroundApplication {
             state = front.processIdentifier == pid ? "foreground" : "background"
         } else {
             state = "unknown"
@@ -52,10 +61,30 @@ import AppKit
 }
 
 let args = CommandLine.arguments
+// Inventory only the target's windows. Screen identity survives primary-display changes.
+if args.count == 3 && args[1] == "--display" {
+    guard let pid = Int32(args[2]), pid >= 0 else { exit(2) }
+    let mainHeight = NSScreen.screens.first?.frame.height ?? 0
+    let screens: [[String: Any]] = NSScreen.screens.enumerated().compactMap { index, screen in
+        guard let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber else { return nil }
+        return ["index": index, "builtin": CGDisplayIsBuiltin(number.uint32Value) != 0,
+                "bounds_top_left": [screen.frame.minX, mainHeight - screen.frame.maxY,
+                                    screen.frame.width, screen.frame.height]]
+    }
+    let entries = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+    let windows: [[String: Any]] = entries.compactMap { entry in
+        guard pid > 0, (entry[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid,
+              let bounds = entry[kCGWindowBounds as String] as? [String: Any] else { return nil }
+        return ["bounds": bounds, "layer": entry[kCGWindowLayer as String] ?? -1]
+    }
+    let data = try JSONSerialization.data(withJSONObject: ["pid": pid, "screens": screens, "windows": windows], options: [.sortedKeys])
+    print(String(data: data, encoding: .utf8)!)
+    exit(0)
+}
 // One-shot checks use the same native identity and focus readings as the audit.
-if args.count == 3 && (args[1] == "--check" || args[1] == "--activate") {
+if args.count == 3 && ["--check", "--check-startup", "--activate"].contains(args[1]) {
     guard let pid = Int32(args[2]), pid > 0 else { exit(2) }
-    let audit = FocusAudit(pid: pid)
+    let audit = FocusAudit(pid: pid, includeForegroundIdentity: args[1] == "--check-startup")
     guard let target = NSRunningApplication(processIdentifier: pid),
           target.bundleIdentifier == "com.concernedape.stardewvalley", !target.isTerminated else {
         audit.emit("end", state: "unknown", reason: "target_unavailable")

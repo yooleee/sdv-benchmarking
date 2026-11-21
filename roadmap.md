@@ -12,9 +12,11 @@ Further out, the project could become a benchmark where any model is plugged in 
 
 ## Principles
 
+- **Make live execution observable across displays.** The intended setup keeps Codex progress visible on one screen while gameplay runs on the other. The current fixed comparison setup keeps the game on the laptop and permits passive viewing of Codex on the external display. Interacting with another application during measured gameplay requires separately validated background operation.
 - **The evaluator stays out of the model's inputs.** Route distances, collision snapshots and scores are for analysis only.
 - **Reward execution, not outcomes.** A reward based on money or crops would teach the model what to want and end free play. A training reward would judge whether the model carried out what it chose. Outcome measures appear only in evaluation.
 - **The action interface defines what is measured.** Primitive actions measure the model's own control. Macro tools and controllers measure the model together with the controller. Every result states which one it belongs to.
+- **Move toward player-available controls.** The intended direction is for the model to act and pause only through mechanisms available to a human player, such as inventory, chest and shop menus. The current harness pauses during inference independently of the model's chosen action. Removing that assistance is a separate future change, not part of the current observation comparison or hang investigation. Diagnostic fixture warps remain evaluator-only.
 - **Claims are checked against observed effects.** A note in the model's memory records intent. Inventory, tile, location and day changes establish what happened.
 - **Change one thing at a time.** When a comparison changes several things at once, say so and treat the result as descriptive.
 

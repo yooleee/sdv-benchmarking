@@ -39,7 +39,7 @@ index c4cafc2..d1a4eba 100644
 \ No newline at end of file
 +}
 diff --git a/StardojoMod/actions/Actions.cs b/StardojoMod/actions/Actions.cs
-index f1d6de6..b1bfa60 100644
+index f1d6de6..6941310 100644
 --- a/StardojoMod/actions/Actions.cs
 +++ b/StardojoMod/actions/Actions.cs
 @@ -81,6 +81,7 @@ namespace ActionSpace.actions
@@ -50,7 +50,7 @@ index f1d6de6..b1bfa60 100644
          static int[] currentViewport = new int[] {Game1.viewport.X, Game1.viewport.Y };
          static int sampleRate = 100; //percentage
          static int dayStartTimes = 0;
-@@ -129,7 +130,12 @@ namespace ActionSpace.actions
+@@ -129,11 +130,13 @@ namespace ActionSpace.actions
              Game1.player.FacingDirection = direction;
          }
 
@@ -62,9 +62,41 @@ index f1d6de6..b1bfa60 100644
 +        /// </remarks>
 +        public static string? interact(Mod mod)
          {
-             var position = Game1.player.position;
-             var mousePos = new Vector2(position.X, position.Y);
-@@ -172,11 +178,22 @@ namespace ActionSpace.actions
+-            var position = Game1.player.position;
+-            var mousePos = new Vector2(position.X, position.Y);
+-            var tileP = Game1.player.TilePoint;
+             var direction = Game1.player.FacingDirection;
+             var tileSize = Game1.tileSize;
+             var xOffset = 0;
+@@ -141,25 +144,22 @@ namespace ActionSpace.actions
+             switch (direction)
+             {
+                 case 0:
+-                    mousePos.Y -= tileSize * 1.5f;
+                     yOffset = -1;
+                     break;
+                 case 1:
+-                    mousePos.X += tileSize * 1.5f;
+                     xOffset = 1;
+                     break;
+                 case 2:
+-                    mousePos.Y += tileSize * 1.5f;
+                     yOffset = 1;
+                     break;
+                 case 3:
+-                    mousePos.X -= tileSize * 1.5f;
+                     xOffset = -1;
+                     break;
+                 default:
+                     break;
+             }
+-            Vector2 screenPosition = Game1.GlobalToLocal(new Vector2(((int)mousePos.X), ((int)mousePos.Y)));
++            Vector2 screenPosition = Game1.GlobalToLocal(
++                DirectionalInput.FacingTileCenter(Game1.player.TilePoint, direction, tileSize));
+
+             if (Game1.player.currentLocation.Name == "Farm")
+             {
+@@ -172,11 +172,22 @@ namespace ActionSpace.actions
                  if ((difX == 1 && difY == 0) || (difY == 1 && difX == 0) || (difY == 2 && difX == 0) || (difX == 1) && (difY == 1))
                  {
                      var item = Game1.player.CurrentItem;
@@ -89,7 +121,7 @@ index f1d6de6..b1bfa60 100644
                      }
                  }
 
-@@ -195,7 +212,7 @@ namespace ActionSpace.actions
+@@ -195,7 +206,7 @@ namespace ActionSpace.actions
                              if (planted)
                              {
                                  Game1.player.reduceActiveItemByOne();
@@ -98,7 +130,7 @@ index f1d6de6..b1bfa60 100644
                              }
                          }
                      }
-@@ -206,6 +223,7 @@ namespace ActionSpace.actions
+@@ -206,6 +217,7 @@ namespace ActionSpace.actions
 
              mod.Monitor.Log($"rightClick: x={screenPosition.X}, y={screenPosition.Y}");
              rightClick((screenPosition.X).ToString(), (screenPosition.Y).ToString(), mod);
@@ -106,7 +138,30 @@ index f1d6de6..b1bfa60 100644
          }
 
          public static void rightClick(string x, string y, Mod mod)
-@@ -1899,6 +1917,8 @@ namespace ActionSpace.actions
+@@ -1557,11 +1569,6 @@ namespace ActionSpace.actions
+
+         public static void exit_menu()
+         {
+-            if (Game1.activeClickableMenu is null)
+-            {
+-                return;
+-            }
+-            Game1.activeClickableMenu.clickAway();
+-            Game1.exitActiveMenu();
++            MenuDismissal.CloseCurrent();
+         }
+
+@@ -1795,6 +1802,9 @@ namespace ActionSpace.actions
+         // Auto-pathing method
+         public static void StartAutoPathing(Vector2 targetTile, Action<bool> onComplete, Mod mod)
+         {
++            // Keep the original destination while the game's stand-up animation changes the origin.
++            if (SeatedMovement.TryPrepare(targetTile, onComplete, mod,
++                    () => StartAutoPathing(targetTile, onComplete, mod))) return;
+             mod.Monitor.Log("Attempting to auto-path player.", LogLevel.Info);
+             LogToFile("Attempting to auto-path player.", mod);
+             // Calculate the path
+@@ -1899,6 +1909,8 @@ namespace ActionSpace.actions
          {
              public string Name { get; set; }
              public int? Quantity { get; set; }
@@ -115,7 +170,7 @@ index f1d6de6..b1bfa60 100644
          }
 
          public class CurrentInventoryData
-@@ -1952,6 +1972,7 @@ namespace ActionSpace.actions
+@@ -1952,6 +1964,7 @@ namespace ActionSpace.actions
              public FarmData Farm { get; set; }
              // public ProgressionData Progression { get; set; }
              public CurrentMenuData CurrentMenuData { get; set; }
@@ -123,7 +178,7 @@ index f1d6de6..b1bfa60 100644
              public byte[]? ScreenShot { get; set; }
              public List<BuildingInfo> Buildings { get; set; }
              public List<CropInfo> Crops { get; set; }
-@@ -1961,6 +1982,8 @@ namespace ActionSpace.actions
+@@ -1961,6 +1974,8 @@ namespace ActionSpace.actions
              public CallBackData CallBackData { get; set; }
              public List<TileInfo> SurroundingsData { get; set; }
              public List<FurnitureInfo> Furnitures { get; set; }
@@ -132,7 +187,7 @@ index f1d6de6..b1bfa60 100644
          }
 
          public class CallBackData
-@@ -2063,7 +2086,78 @@ namespace ActionSpace.actions
+@@ -2063,7 +2078,78 @@ namespace ActionSpace.actions
              return j_info;
          }
 
@@ -212,7 +267,7 @@ index f1d6de6..b1bfa60 100644
          {
              Console.WriteLine("time_point_0: "+ DateTime.Now.ToString("HH:mm:ss.fff"));
              var playerData = GetPlayerData();
-@@ -2080,7 +2174,7 @@ namespace ActionSpace.actions
+@@ -2080,7 +2166,7 @@ namespace ActionSpace.actions
              Console.WriteLine("time_point_6: " + DateTime.Now.ToString("HH:mm:ss.fff"));
              var gameMetaData = GetGameMetaData();
              Console.WriteLine("time_point_7: " + DateTime.Now.ToString("HH:mm:ss.fff"));
@@ -221,7 +276,7 @@ index f1d6de6..b1bfa60 100644
              Console.WriteLine("time_point_8: " + DateTime.Now.ToString("HH:mm:ss.fff"));
 
 
-@@ -2352,7 +2446,8 @@ namespace ActionSpace.actions
+@@ -2352,7 +2438,8 @@ namespace ActionSpace.actions
                  FacingDirection = Game1.player.facingDirection.Value,
                  Inventory = Game1.player.Items.Select(item => new InventoryItem {
                      Name = item?.Name,
@@ -231,7 +286,7 @@ index f1d6de6..b1bfa60 100644
                  }).ToList(),
                  CurrentInventory = new CurrentInventoryData
                  {
-@@ -2690,6 +2785,24 @@ namespace ActionSpace.actions
+@@ -2690,6 +2777,24 @@ namespace ActionSpace.actions
              public string? exit_info { get; set; }
              public string? npc_info { get; set; }
              public bool? placeable { get; set; }
@@ -256,7 +311,7 @@ index f1d6de6..b1bfa60 100644
          }
 
          public static TileInfo GetTileInfo(string x, string y)
-@@ -2815,6 +2928,7 @@ namespace ActionSpace.actions
+@@ -2815,6 +2920,7 @@ namespace ActionSpace.actions
              var tile_info = new TileInfo
              {
                  position = position,
@@ -264,7 +319,7 @@ index f1d6de6..b1bfa60 100644
                  object_at_tile = object_info,
                  terrain_at_tile = terrain_info,
                  building_info = builing_info,
-@@ -2830,7 +2944,12 @@ namespace ActionSpace.actions
+@@ -2830,7 +2936,12 @@ namespace ActionSpace.actions
              return tile_info;
          }
 
@@ -278,7 +333,7 @@ index f1d6de6..b1bfa60 100644
          {
              var playPoint = Game1.player.TilePoint;
              int xI = playPoint.X;
-@@ -2844,6 +2963,11 @@ namespace ActionSpace.actions
+@@ -2844,6 +2955,11 @@ namespace ActionSpace.actions
              int maxX = Math.Min(mapWidth - 1, xI + size);
              int minY = Math.Max(0, yI - size);
              int maxY = Math.Min(mapHeight - 1, yI + size);
@@ -290,7 +345,7 @@ index f1d6de6..b1bfa60 100644
 
              var tileInfoList = new List<TileInfo>();
 
-@@ -2920,6 +3044,8 @@ namespace ActionSpace.actions
+@@ -2920,6 +3036,8 @@ namespace ActionSpace.actions
          private static CurrentMenuData? GetCurrentMenuData()
          {
              var menu = Game1.activeClickableMenu;
@@ -299,7 +354,7 @@ index f1d6de6..b1bfa60 100644
              List<SaleItemInfo> shopMenuData = new List<SaleItemInfo>();
              if (menu is ShopMenu shopMenu)
              {
-@@ -3035,9 +3161,50 @@ namespace ActionSpace.actions
+@@ -3035,9 +3153,50 @@ namespace ActionSpace.actions
              }
          }
 
@@ -352,7 +407,7 @@ index f1d6de6..b1bfa60 100644
          }
 
          public static void initSampleRate(int rate)
-@@ -3047,6 +3214,7 @@ namespace ActionSpace.actions
+@@ -3047,6 +3206,7 @@ namespace ActionSpace.actions
 
          public static void updatePixelData(Mod mod)
          {
@@ -361,7 +416,7 @@ index f1d6de6..b1bfa60 100644
              {
                  var random = new Random();
 diff --git a/StardojoMod/actions/ActionsAPI.cs b/StardojoMod/actions/ActionsAPI.cs
-index bfc3478..53da34c 100644
+index bfc3478..c7e118b 100644
 --- a/StardojoMod/actions/ActionsAPI.cs
 +++ b/StardojoMod/actions/ActionsAPI.cs
 @@ -17,6 +17,56 @@ using StardewValley.Objects;
@@ -421,7 +476,15 @@ index bfc3478..53da34c 100644
  	public static class ActionsAPI
  	{
          private static void LogToFile(string message, Mod mod)
-@@ -125,13 +175,14 @@ namespace ActionSpace.actions
+@@ -113,6 +163,7 @@ namespace ActionSpace.actions
+             {
+                 return;
+             }
++            using var input = new DirectionalInput(mod);
+             Actions.useWithAnim(mod);
+         }
+
+@@ -125,13 +176,15 @@ namespace ActionSpace.actions
              Actions.turn(int.Parse(direction), mod);
          }
 
@@ -435,11 +498,12 @@ index bfc3478..53da34c 100644
 +                return null;
              }
 -            Actions.interact(mod);
++            using var input = new DirectionalInput(mod);
 +            return Actions.interact(mod);
          }
 
          public static void craft(string item, Mod mod)
-@@ -257,6 +308,19 @@ namespace ActionSpace.actions
+@@ -257,6 +310,19 @@ namespace ActionSpace.actions
              return data;
          }
 
@@ -459,7 +523,7 @@ index bfc3478..53da34c 100644
          public static byte[]? observe(string sizeS, Mod mod)
          {
              var size = int.Parse(sizeS);
-@@ -360,13 +424,160 @@ namespace ActionSpace.actions
+@@ -360,13 +426,160 @@ namespace ActionSpace.actions
 
          public static void open_map(Mod mod)
          {
@@ -623,7 +687,7 @@ index bfc3478..53da34c 100644
          public static async Task<bool> navigate(string name, Mod mod)
          {
              foreach (Warp warp in Game1.currentLocation.warps.ToList())
-@@ -522,6 +733,7 @@ namespace ActionSpace.actions
+@@ -522,6 +735,7 @@ namespace ActionSpace.actions
              var tile_info = new
              {
                  position = position,
@@ -631,6 +695,137 @@ index bfc3478..53da34c 100644
                  object_at_tile = object_info,
                  terrain_at_tile = terrain_info,
                  building_info = builing_info,
+diff --git a/StardojoMod/actions/DirectionalInput.cs b/StardojoMod/actions/DirectionalInput.cs
+new file mode 100644
+index 0000000..4dd0d93
+--- /dev/null
++++ b/StardojoMod/actions/DirectionalInput.cs
+@@ -0,0 +1,85 @@
++// Gives directional API actions an explicit adjacent mouse target without moving
++// the desktop pointer. The game still owns interaction rules and tool animations.
++using System;
++using Microsoft.Xna.Framework;
++using Microsoft.Xna.Framework.Input;
++using StardewModdingAPI;
++using StardewValley;
++
++namespace ActionSpace.actions
++{
++    internal sealed class DirectionalInput : IDisposable
++    {
++        private readonly IReflectedField<MouseState> currentMouse;
++        private readonly MouseState savedCurrent;
++        private readonly MouseState savedPrevious;
++        private readonly bool savedVisible;
++        private readonly float savedTransparency;
++        private readonly Farmer player;
++        private readonly Vector2 savedClick;
++
++        /// <summary>Compute the center of the adjacent tile in world pixels.</summary>
++        /// <param name="tile">The farmer's reported ground tile.</param>
++        /// <param name="direction">Up, right, down or left, encoded as 0 through 3.</param>
++        /// <param name="tileSize">World pixels per tile.</param>
++        /// <returns>The aim point matching the model's adjacent-tile contract.</returns>
++        /// <remarks>Tile centers avoid the previous 1.5-tile pixel offset landing beyond a door.</remarks>
++        internal static Vector2 FacingTileCenter(Point tile, int direction, int tileSize)
++        {
++            switch (direction)
++            {
++                case 0: tile.Y--; break;
++                case 1: tile.X++; break;
++                case 2: tile.Y++; break;
++                case 3: tile.X--; break;
++                default: throw new ArgumentOutOfRangeException(nameof(direction));
++            }
++            if (tileSize <= 0)
++                throw new ArgumentOutOfRangeException(nameof(tileSize));
++            return new Vector2((tile.X + 0.5f) * tileSize, (tile.Y + 0.5f) * tileSize);
++        }
++
++        /// <summary>Temporarily aim game input at the farmer's adjacent facing tile.</summary>
++        /// <param name="mod">SMAPI reflection access to the game's cached mouse state.</param>
++        /// <remarks>
++        /// The engine reads both current and previous mouse states. Setting facing
++        /// alone leaves a nearby desktop cursor free to override the action target.
++        /// Use a synchronous using scope so input is restored even if the action throws.
++        /// </remarks>
++        internal DirectionalInput(Mod mod)
++        {
++            player = Game1.player;
++            Vector2 target = FacingTileCenter(player.TilePoint, player.FacingDirection, Game1.tileSize);
++            Vector2 local = Game1.GlobalToLocal(target);
++            float scale = Game1.uiMode ? Game1.options.uiScale : Game1.options.zoomLevel;
++            currentMouse = mod.Helper.Reflection.GetField<MouseState>(Game1.input, "_currentMouseState");
++            savedCurrent = currentMouse.GetValue();
++            savedPrevious = Game1.oldMouseState;
++            savedVisible = Game1.wasMouseVisibleThisFrame;
++            savedTransparency = Game1.mouseCursorTransparency;
++            savedClick = player.lastClick;
++            MouseState aimed = new MouseState((int)(local.X * scale), (int)(local.Y * scale),
++                savedCurrent.ScrollWheelValue, savedCurrent.LeftButton, savedCurrent.MiddleButton,
++                savedCurrent.RightButton, savedCurrent.XButton1, savedCurrent.XButton2);
++            currentMouse.SetValue(aimed);
++            Game1.oldMouseState = aimed;
++            Game1.wasMouseVisibleThisFrame = true;
++            Game1.mouseCursorTransparency = 1f;
++            // Early object/NPC checks consult GetToolLocation() before the engine
++            // records its new click, so the previous action must not steer them.
++            player.lastClick = target;
++        }
++
++        /// <summary>Restore cached input after dispatch without undoing gameplay effects.</summary>
++        /// <remarks>An active tool animation retains its selected click until it finishes.</remarks>
++        public void Dispose()
++        {
++            currentMouse.SetValue(savedCurrent);
++            Game1.oldMouseState = savedPrevious;
++            Game1.wasMouseVisibleThisFrame = savedVisible;
++            Game1.mouseCursorTransparency = savedTransparency;
++            if (!player.UsingTool)
++                player.lastClick = savedClick;
++        }
++    }
++}
+diff --git a/StardojoMod/actions/MenuDismissal.cs b/StardojoMod/actions/MenuDismissal.cs
+new file mode 100644
+index 0000000..9e6b51c
+--- /dev/null
++++ b/StardojoMod/actions/MenuDismissal.cs
+@@ -0,0 +1,34 @@
++using StardewValley;
++using StardewValley.Menus;
++using Microsoft.Xna.Framework.Input;
++
++namespace ActionSpace.actions
++{
++    /// <summary>Dispatch menu dismissal without changing the game's control flags.</summary>
++    internal static class MenuDismissal
++    {
++        /// <summary>Dismiss the current menu through its appropriate game input path.</summary>
++        /// <remarks>
++        /// No arguments or return value: the active menu owns the resulting state.
++        /// Keeping this boundary separate allows routing checks without a running game.
++        /// </remarks>
++        internal static void CloseCurrent()
++        {
++            var menu = Game1.activeClickableMenu;
++            if (menu is null)
++                return;
++            if (menu is DialogueBox dialogue)
++            {
++                // Native input preserves typing, queued pages, callbacks and event vetoes.
++                // Escape delegates cancellation, including any game-defined response callback.
++                if (dialogue.isQuestion)
++                    dialogue.receiveKeyPress(Keys.Escape);
++                else
++                    dialogue.receiveLeftClick(0, 0);
++                return;
++            }
++            menu.clickAway();
++            Game1.exitActiveMenu();
++        }
++    }
++}
 diff --git a/StardojoMod/actions/ObservationGeometry.cs b/StardojoMod/actions/ObservationGeometry.cs
 new file mode 100644
 index 0000000..55be166
@@ -713,6 +908,95 @@ index 0000000..55be166
 +                    return new[] { x, y == -1 ? 0 : height - 1 };
 +            }
 +            return null;
++        }
++    }
++}
+diff --git a/StardojoMod/actions/SeatedMovement.cs b/StardojoMod/actions/SeatedMovement.cs
+new file mode 100644
+index 0000000..19ceffd
+--- /dev/null
++++ b/StardojoMod/actions/SeatedMovement.cs
+@@ -0,0 +1,83 @@
++using System;
++using System.Diagnostics;
++using Microsoft.Xna.Framework;
++using StardewModdingAPI;
++using StardewModdingAPI.Events;
++using StardewValley;
++
++namespace ActionSpace.actions
++{
++    /// <summary>Coordinate native standing before the existing movement path starts.</summary>
++    internal static class SeatedMovement
++    {
++        /// <summary>Take ownership of a seated request until native standing completes or fails.</summary>
++        /// <param name="target">Original absolute destination, computed before standing changes the tile.</param>
++        /// <param name="complete">Existing movement completion callback.</param>
++        /// <param name="mod">Mod owning game-update events and diagnostics.</param>
++        /// <param name="startPath">Start the existing pathfinder toward the unchanged target.</param>
++        /// <param name="elapsedSeconds">Optional elapsed clock for deterministic boundary checks.</param>
++        /// <returns>True if this helper owns the request, false for an already-standing farmer.</returns>
++        /// <remarks>Native standing respects seat exits. Never force position or control flags.
++        /// The deadline is checked on game updates, keeping all engine access on the game thread.</remarks>
++        internal static bool TryPrepare(Vector2 target, Action<bool> complete, Mod mod, Action startPath,
++                                        Func<double>? elapsedSeconds = null)
++        {
++            var player = Game1.player;
++            if (!player.IsSitting()) return false;
++            var location = Game1.currentLocation;
++            var timer = Stopwatch.StartNew();
++            elapsedSeconds ??= () => timer.Elapsed.TotalSeconds;
++            bool finished = false;
++
++            void Finish(bool ready)
++            {
++                if (finished) return;
++                finished = true;
++                mod.Helper.Events.GameLoop.UpdateTicked -= OnTick;
++                mod.Helper.Events.GameLoop.ReturnedToTitle -= OnTitle;
++                if (!ready)
++                {
++                    mod.Monitor.Log("Seated movement stopped before native standing completed.", LogLevel.Warn);
++                    complete(false);
++                    return;
++                }
++                // Standing can itself land on the requested tile. Do not report an empty path as failure.
++                if (player.TilePoint.X == target.X && player.TilePoint.Y == target.Y)
++                    complete(true);
++                else
++                {
++                    try { startPath(); }
++                    catch (Exception exc)
++                    {
++                        mod.Monitor.Log($"Path startup after standing failed: {exc.GetType().Name}", LogLevel.Error);
++                        complete(false);
++                    }
++                }
++            }
++
++            void OnTitle(object? sender, ReturnedToTitleEventArgs e) => Finish(false);
++
++            void OnTick(object? sender, UpdateTickedEventArgs e)
++            {
++                if (elapsedSeconds() >= 2 || !Context.IsWorldReady
++                    || !ReferenceEquals(Game1.player, player) || !ReferenceEquals(Game1.currentLocation, location)
++                    || Game1.activeClickableMenu != null || Game1.paused)
++                {
++                    Finish(false);
++                    return;
++                }
++                if (!player.IsSitting() && player.CanMove) Finish(true);
++            }
++
++            mod.Helper.Events.GameLoop.UpdateTicked += OnTick;
++            mod.Helper.Events.GameLoop.ReturnedToTitle += OnTitle;
++            try { player.StopSitting(); }
++            catch (Exception exc)
++            {
++                mod.Monitor.Log($"Native standing failed: {exc.GetType().Name}", LogLevel.Error);
++                Finish(false);
++            }
++            return true;
 +        }
 +    }
 +}
