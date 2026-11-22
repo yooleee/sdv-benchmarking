@@ -59,7 +59,7 @@ Compiled checks exercise the real native-standing helper against simulated game/
 
 The [candidate chair regressions](runs/20261120-seated-regression/attempt-1/result.json) passed in both Radius3 and Viewport. Each covered sitting, explicit standing, movement away, clock progression, direct movement while seated, a destination reached by standing alone, a blocked table destination, and subsequent recovery. The checks use the laptop at 100% zoom, 100% UI scale and a 2056×1329 framebuffer. They cover this chair/save and do not establish every furniture, event, seat-exit layout or operating system.
 
-The full 59-action menu/dialogue regression passed on this DLL, including overnight recovery. An independent reviewer accepted the bounded evidence and this document. Results and limitations are recorded in the existing [project progress report](PROGRESS.md#november-20-native-standing-before-movement). Paid runs remain separate from these checks and require refreshed matching previews/preflight and approval.
+The full 59-action menu/dialogue regression passed on this DLL, including overnight recovery. An independent reviewer accepted the bounded evidence and this document. Results and limitations are recorded in the existing [project progress report](PROGRESS.md#harness-faults-found-and-fixed). Paid runs remain separate from these checks and require refreshed matching previews/preflight and approval.
 
 ## Build and maintenance
 

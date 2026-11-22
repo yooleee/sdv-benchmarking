@@ -1,235 +1,104 @@
 # Project progress
 
-## November 20 historical action collection, stage 1
+This file records what the project has established, organised by finding. It was condensed on November 21, 2026 from a chronological log. The full log, with per-run procedure, remains in Git at tag `pre-cleanup-2026-11-21`. The current plan is in [roadmap.md](roadmap.md) and known problems are in [issues.md](issues.md).
 
-The user authorized a provisional collection for human review, eventual training research and tracking progress toward free play. Scope expanded with explicit confirmation to include 30 structured free-play and comparison traces: older structured free-play, later Legacy, Radius3 and Viewport. Differences in models, prompts, YAML, DLLs and observation formats are provenance, not automatic exclusion criteria. The inventory lists 44 early traces for separate relevance review and five fixed-goal navigation trials outside this first collection. Their exclusion from this stage is not a claim that all their data are unusable.
+All evidence paths point into `runs/`, which is local and not in Git. Costs are estimates from recorded token usage at the pricing assumptions of November 17, 2026. They are not reconciled invoices.
 
-The collection contains **11,558 model decisions**: 11,091 with observed outcomes, 458 rejected before dispatch and nine dispatched without a recorded outcome. Every response is retained. Requests interrupted before a response remain run diagnostics rather than invented model decisions. Original traces remain unchanged. [Manifest and source provenance](runs/20261120-historical-action-review-v1/manifest.json) retain source hashes, line references, recorded startup configuration and terminal events. Missing versions or rejected arguments are not inferred.
+## Summary
 
-| Provisional judgment | Decisions |
-| --- | ---: |
-| Positive | 2,278 |
-| Negative | 466 |
-| Uncertain | 8,814 |
-| Neutral | 0 |
+- **Scale.** 80 model-played traces hold about 23,400 model decisions (116.1M input tokens, 2.6M output tokens). All used GPT-6 Luna.
+- **Best play.** Four runs reached the morning of Spring 4, the end of the three-day protocol. Each planted and watered the 15 gift parsnips.
+- **Not yet shown.** No run harvested a crop or bought anything. The only money earned in any run is 8g, from shipping Fiber. Parsnips need four days, so this protocol could not show a harvest.
+- **Trajectory.** Play improved from November 11 to November 18 and has been level since.
 
-These are **34 explicit case judgments and 11,524 rule-assisted judgments**, not 11,558 individually reviewed examples or calibrated RL rewards. No human corrections have been marked complete. Positive rules require concrete intended tile progress, seed acquisition or an immediately demonstrated enabling step under compatible declared plans. Negated, completion-qualified or ambiguous plan wording is left for review. Movement, map requests, revisiting and calendar advancement are not automatically credited or penalized. The reviewed cases include useful chest information, completed route segments, repeated searches for consumed starter seeds, wrong-door targeting, partial Fiber shipping, and known dialogue/seating interruptions. Of the 466 negatives, **440 apply to rejected whole requests**. They do not establish the quality of unexecuted gameplay actions whose arguments were not logged. Known state races and engine/harness failures remain uncertain.
+| Date | Best result at that point |
+| --- | --- |
+| November 11 | Could not leave the farmhouse, because the runner hid the exit. |
+| November 13 | 1,743 decisions without finishing Spring 1. Six crops planted. |
+| November 18 | Spring 4 reached in 357 decisions. 15 crops planted and watered. |
+| November 20 | The same result, plus 8g from shipping Fiber. |
 
-The records separate the incoming plan, accepted plan generated alongside the action, action arguments, observed effects, goal validity, judgment scope, attribution and later supporting evidence. Full model-visible structured inputs and observations remain accessible through source references. This is not a self-contained export of every multimodal provider request. The two latest runs reuse the prior audit's reviewed phase ranges. Other episode groupings use day/location boundaries and explicitly do not claim inferred goal boundaries. Source and case judgments are preserved separately from human corrections.
+- **Cost.** Two budget ledgers record $3.64: $0.9467 for the November 17 observation comparison and $2.6887 for the November 19 and 20 runs. The Legacy guidance pair and its replays add a computed $0.7756. Runs before November 17 recorded tokens only.
 
-**Review entry points:** [starter workbook, 148 selected decisions](runs/20261120-historical-action-review-v1/review-starter.xlsx), [complete review table](runs/20261120-historical-action-review-v1/review.csv), [canonical action records](runs/20261120-historical-action-review-v1/actions.jsonl), and [counts by run, mode, action and reason](runs/20261120-historical-action-review-v1/summary.json). The workbook is a deliberately selected review sample, not an estimate of model quality. Edit `human_label`, `human_note` and `human_reviewer`. To import workbook corrections, export the **Review** sheet alone as CSV, preserving IDs and source hashes. Both the complete table and the workbook support the same correction fields. The utility requires all three fields for a reviewed row and rejects stale or duplicate corrections.
+## Free-play runs
 
-```sh
-python action_review.py \
-  --config runs/20261120-historical-action-review-v1/config.json \
-  --reviews-csv /path/to/reviewed-actions.csv \
-  --output runs/NEW_REVIEW_SNAPSHOT
-```
+Every run starts on Spring 1 at about 6:10 with 500g. "Planted / watered" counts observed tile changes after tool use. Watering the same crop on another day counts again, so these are not yields.
 
-Omit `--reviews-csv` to reproduce the initial collection in a new directory. Existing output is never overwritten. The data remain local under gitignored `runs/` and depend on the original trace files. Keep those sources with the collection. No training split or reward mapping was created. Before future training, prevent leakage between related runs/episodes and review label validity rather than assigning rewards directly from these counts.
+### Early pilots (low effort, 512-token cap, three-tile view)
 
-**Verification:** `python -m unittest test_action_review -v` passed all 10 tests. A negated-plan labeling defect was reproduced with a failing test and corrected. Two complete builds produced byte-identical canonical records, manifest, summary, review CSV and episode groups. An independent Codex verifier checked all 30 trace hashes, every referenced event line and incoming context with zero discrepancies, reviewed the 34 explicit cases, and accepted the provisional scope. Workbook checks verified all 148 selected IDs/hashes, blank human fields, dropdowns, frozen panes and recalculation after a temporary edit. Both sheets were rendered and inspected, with zero formula errors. Native Excel interaction was not tested. [Verification details](runs/20261120-historical-action-review-v1/verification.json) and [independent review](runs/20261120-historical-action-review-v1/independent-review.json) preserve the checks. No paid calls, game launches, runner/YAML/DLL changes or commits occurred in this stage.
+| Run | Decisions | Furthest point | What happened | How it ended |
+| --- | ---: | --- | --- | --- |
+| `05a68cc2` | 120 | Spring 1, 8:10 | Stayed inside. The runner hid the farmhouse exit because the mod reported the warp outside its terrain grid. | Call cap |
+| `850bcbff` | 1,435 | Spring 1, 21:50 | Left on turn 49, tilled, entered the farm cave, gathered six Fiber and five Stone. Wrote that it planted and watered a crop, but no seed or crop was observed. | Request timeout |
+| `69b4180a` | 1,483 | Spring 2, 12:30 | Planted and watered a mixed seed. Used the can 17 times while its input showed zero water. Received 81 map images. Money fell from 500g to 450g overnight, with the night's ending unrecorded. | Connection timeout |
+| `57e80d40` | 1,680 | Spring 1, 18:50 | Planted mixed seed 474 on turn 190 and watered it on turn 192, then called it a parsnip. 409 of 1,054 moves ended on the same tile. The can emptied on turn 900 and was never refilled. | TLS timeout |
+| `8781041a` | 372 | Spring 1, 8:10 | First run told about the gift seeds. Planned to collect them, left without them, and never opened the package. | TLS timeout |
+| `1618446c` | 1,743 | Spring 1, 21:30 | Collected the gift seeds and planted six. 1,684 of 1,743 responses used zero reasoning tokens. | TLS timeout |
 
-## November 20 offline plan, action and progress audit
+In `850bcbff`, from 17:20 onward, 610 dispatched actions ended on 17 distinct tiles while the model tried to get home. The persistent note held goals across hundreds of turns, and it also held the unverified planting claim.
 
-The user requested an offline review of declared plans, chosen actions and positive progress, particularly as groundwork for later RL evaluation. Codex reviewed all 767 decisions in the latest Radius3/Viewport pair. The audit distinguishes the incoming plan, the accepted revision returned alongside the action, the action that actually dispatched, and its observed effects. There were 754 accepted actions and 13 pre-dispatch rejections. No game launch, provider request, production-source change or commit was made. [Audit evidence and reproducible counts](runs/20261120-plan-progress-audit/summary.json) retain original trace line references in the per-turn and case files. [Manual labels](runs/20261120-plan-progress-audit/review-labels.json) define the phase boundaries and seed-goal annotations. These are descriptive judgments, not established RL rewards.
+Traces: `runs/20261111T074245Z-pilot-05a68cc2.jsonl`, `runs/20261111T080320Z-pilot-850bcbff.jsonl`, `runs/20261111T215125Z-pilot-69b4180a.jsonl`, `runs/20261112T002602Z-pilot-57e80d40.jsonl`, `runs/20261113T063052Z-pilot-8781041a.jsonl`, `runs/20261113T070530Z-pilot-1618446c.jsonl`.
 
-**What the plans accomplished.** Both models collected the starter seeds, established 15 crops, watered all 15 on the first two days, and successfully slept. Radius3 completed the initial planting/watering goal at turn 115 and day-two watering at turn 222. Viewport reached those milestones at turns 126 and 229. Radius3 then adopted Willy's beach invitation, reached BusStop and Town, but did not find the beach. Viewport primarily alternated crop care with repeated gift searches. It eventually shipped eight Fiber and slept through the rainy third day. Its plan also named shipping Clay, but Clay remained in inventory. That compound plan was only partly fulfilled. Refilling the watering can was often mentioned conditionally but never required or attempted, so it remains untested rather than failed.
+### Medium-effort runs (4,096-token cap)
 
-| Descriptive measure | Radius3 | Viewport |
-| --- | --- | --- |
-| Accepted actions / model decisions | 399 / 400 | 355 / 367 |
-| Tool uses with a verified till, clear, plant or dry-crop watering effect | 71 / 80 (88.8%) | 66 / 81 (81.5%) |
-| Decisions through initial 15-crop planting and watering | 115 | 126 |
-| Tool selections within that initial phase | 23 | 45 |
-| Moves within that initial phase | 34 | 18 |
-| Accepted plans reintroducing consumed starter seeds | 42 / 399 (10.5%) | 125 / 355 (35.2%) |
-| Empty-chest reopenings after seeds were collected | 3 | 12 |
-| First accepted retained finding | Turn 114 | Turn 291 |
+| Run | Decisions | Furthest point | Planted / watered | Money | How it ended | Cost |
+| --- | ---: | --- | --- | ---: | --- | ---: |
+| One-day pair, low (Nov 14) | 300 | Spring 1 | 4 / 4 | 500g | Call cap | |
+| One-day pair, medium (Nov 14) | 300 | Spring 1 | 4 / 4 | 500g | Call cap | |
+| Three-day pair, YAML (Nov 17) | 841 | Spring 3, 7:00, Town | | 500g | Game reply timeout after a walk-on exit | |
+| Three-day pair, control (Nov 17) | 854 | Spring 3, 12:20, Town | | 500g | Operator stop | |
+| Legacy pair, YAML (Nov 18) | 357 | **Spring 4** | 15 / 22 | 500g | Completed | $0.2191 |
+| Legacy pair, control (Nov 18) | 460 | **Spring 4** | 15 / 21 | 500g | Completed | $0.4205 |
+| YAML build, Radius3 (Nov 19) | 300 | Spring 3, 8:10, BusStop | 15 / 30 | 500g | Call cap | $0.1903 |
+| YAML build, Viewport (Nov 19) | 300 | Spring 3, 8:00, Farm | 14 / 16 | 500g | Call cap | $0.7374 |
+| Targeting build, Radius3 (Nov 19) | 201 | **Spring 4** | 15 / 29 | 500g | Completed | $0.1052 |
+| Targeting build, Viewport (Nov 19) | 249 | Spring 3, 9:00, Town | 15 / 28 | 500g | Operator stop during a clock stall | $0.5821 |
+| Dialogue build, Radius3 (Nov 19) | 304 | Spring 1, 14:10 | 15 / 15 | 500g | Guard stop after sitting on a chair | $0.1439 |
+| Seated build, Radius3 (Nov 20) | 400 | Spring 2, 13:10, Town | 15 / 30 | 500g | Call cap | $0.2259 |
+| Seated build, Viewport (Nov 20) | 367 | **Spring 4** | 15 / 30 | 508g | Completed | $0.7040 |
 
-The tool-effect rate measures a narrow observable substep, not whole-action or whole-plan success. Tilling an unused tile can count as a local field effect without completing the larger planting goal. Tool selection and movement can enable later progress without themselves producing that effect. Seed-goal counts include conditional and secondary clauses, so they are not counts of wholly wasted actions. For example, Radius3 sometimes cleared useful debris while its plan also promised to collect already-consumed seeds. There is no defensible single overall progress percentage from these annotations without first agreeing how to value support, exploration, repeated information, and competing free-play goals.
+The three 300-call arms of the first observation comparison are in [Observation modes](#observation-modes).
 
-**Goal validity diverged from action alignment.** Viewport explicitly said all 15 seeds were planted at turns 125–126, then reintroduced collecting the gift at turn 129. Radius3 acknowledged the planted/watered field at turn 116, then reintroduced seed collection at turn 130. Both had previously observed collecting the seeds and consuming the stack. Walking to the chest, opening it and closing it often matched the written plan while failing to advance a still-unmet seed-acquisition task. The always-on YAML says the farmhouse gift “contains 15 parsnip seeds” without conditioning it on collection. That persistent wording is a plausible contributor, not a demonstrated cause. Neither run retained a finding that the starter package had been collected and fully used. The memory has four model-written findings and five recent actions, rather than an automatic completion ledger. Viewport's findings remained empty until an accepted update at turn 291.
+Reaching Spring 4 in fewer decisions does not mean better play, because sleeping early also advances the calendar. The targeting-build Radius3 run chose to sleep at 8:20, 7:30 and 6:50.
 
-**The notebook contract blocks some otherwise plausible game actions.** All 11 invalid-link rejections in Viewport occurred on proposed `close_menu` calls with an open menu and zero listed terrain tiles. Ten were chest-menu cases and one was a dialogue. `pilot.validate` validates the finding update before dispatch, and `tile_findings.link_tiles` requires links to currently listed coordinates. Consequently neither the action nor the proposed memory edit is accepted. Turns 334–337 repeated this rejection four times before the chest closed at 338. The instruction allows an empty link list for general findings, but the model did not consistently use that option. This supports a menu/memory-contract failure, not a broken native close-menu mechanic. Exact rejected coordinates, finding text and proposed plan revisions were not logged, so they cannot be reconstructed. An independent validation of the game arguments was also not reached, so the audit does not assume every rejected call would otherwise be valid.
+In the three-day control run, the model read Willy's invitation, reached Town on turn 285, and spent the remaining 571 requests in Town looking for the Beach. The only Town exit its observations had labelled was BusStop.
 
-**Planning changed without retaining the reason for change.** Accepted plan text changed on 313 of 399 Radius3 actions and 316 of 355 Viewport actions. These are literal text changes, not counts of distinct goals. Radius3 recognized the blocked east end at turn 304 and backtracked west through 305, then returned east at 306–307. Of 87 moves during turns 304–400, 55 ended at previously visited positions and 32 at new positions. Revisiting can be legitimate backtracking, so this is not an error rate. The stronger evidence is the repeated reversal and failure to reach the selected destination. No Beach exit was ever listed in its local tile observations. Eight regional map observations did not yield a successful route. Its retained findings stayed focused on crops, Willy's letter and the original Town entry, not failed route hypotheses. Viewport also showed direct plan/action mismatches: at turns 358–359 it named the farmhouse door at (64,14) but interacted north from (68,15), targeting (68,14), before correcting its position.
+Evidence: [one-day pair](runs/20261114-one-day-retry/pair/comparison.json), [three-day pair](runs/20261117-three-day-pooled-pair), [Legacy pair](runs/20261118-legacy-pair), [YAML Radius3](runs/20261119-yaml-paid-comparison/radius3/metrics.json), [YAML Viewport](runs/20261119-yaml-paid-viewport-retry-2/viewport/metrics.json), [targeting pair](runs/20261119-targeting-paid-comparison), [dialogue Radius3](runs/20261119-dialogue-400-paid-radius3/radius3), [seated Radius3](runs/20261120-seated-paid-radius3/radius3/metrics.json), [seated Viewport](runs/20261120-seated-paid-viewport/viewport/metrics.json).
 
-**Implications for future evaluation.** Keep goal validity, action alignment, observed outcome and recovery separate. Compare actions with the incoming plan as well as the returned revision, because the returned plan is produced with the action and is not independent proof of intent. Record direct goal events, necessary support and information gathering separately, with an explicit unknown category. Do not reward movement count, changed text, repeated chest opening or sleeping as universal progress. Shipping is a concrete counterexample to using ground-tile changes alone: Viewport's turn 355 had `target.changed=false` while its Fiber inventory decreased and the action reported shipping. Later sleep produced the 8g payment. Future proposal logging should preserve game arguments and memory edits before validation, without needing private reasoning. Stable task identity and evidence-backed completion would make it possible to distinguish a new goal from revival of a completed one. These [measurement definitions and candidate follow-ups](runs/20261120-plan-progress-audit/measurement-design.json) are proposals only. Changes to YAML, memory behavior, validation or logging require a separate implementation plan.
+## Findings that changed the agent
 
-An [independent Codex checker](runs/20261120-plan-progress-audit/review.json) reproduced the counts from the primary traces, checked source hashes and line references, and reviewed representative semantic labels and uncertainty limits. The checker accepted this bounded descriptive audit. The extraction and summarization checks passed, including reconciliation of all 767 decisions, and the original traces, source inputs and cumulative paid ledger remained unchanged. This is not a second independently annotated training label set. ([Verification](runs/20261120-plan-progress-audit/verification.json))
+**Exits must come from warp records.** The first pilot could not leave the farmhouse because the mod listed the exit outside its terrain grid. The runner now reads nearby exits from warp records.
 
-The most useful next bounded work is to address persistent seed-completion information and the menu/finding-link contract, with better proposed-action logging for diagnosis. Another paid comparison or RL training is not necessary to establish those current limitations. The audit does not prove which intervention will improve behavior, and this single pair cannot establish a reliable observation-mode ranking.
+**The model needs the real water level.** An early run used an empty can 17 times. The mod now reports the can's counter. A scripted check observed 0, then 40 after refilling, then 39 after one use.
 
-## November 20 seated-build Viewport result and comparison
+**Routine screenshots slowed the game.** The mod was returning a screenshot with every observation. A scripted route walked the same 20 steps four times.
 
-The user separately authorized Viewport after reviewing the completed Radius3 run. The same reviewed DLL, YAML, model settings, 400-request cap, fixed laptop setup and cumulative $10 ceiling were retained. Viewport completed after 367 responses in about 31 minutes by reaching Spring 4 at 6:00. This was the existing scenario completion condition, not a failure, dollar-budget stop or request-cap stop. No additional run was started. ([Operator](runs/20261120-seated-paid-viewport-operator.py), [result](runs/20261120-seated-paid-viewport/viewport/result.json))
+| Routine screenshots, in run order | Median read | Unpaused frame gap, p95 | Route duration |
+| --- | ---: | ---: | ---: |
+| On | 65.9 ms | 67.9 ms | 19.46 s |
+| Off | 17.2 ms | 17.5 ms | 16.67 s |
+| Off | 17.2 ms | 17.5 ms | 16.67 s |
+| On | 69.1 ms | 69.5 ms | 19.68 s |
 
-Viewport planted 15 parsnips and watered all 15 on Spring 1 and Spring 2, matching Radius3's 30 observed day/tile watering changes. Spring 3 was rainy. It shipped eight Fiber for an 8g increase and completed three native sleep transitions. It remained within Farm and FarmHouse, with 46 distinct player positions and no map requests. All 156 dispatched moves resolved, with 17 producing no displacement (10.90%). Twelve actions were rejected: 11 invalid notebook tile links and one stale-state rejection after Fiber inventory increased from five to six at turn 175. There were no missing responses, unresolved moves, transport interruptions or guard interruptions. All 356 focus records were foreground. The laptop remained at 100% zoom/UI scale with a 2056×1329 framebuffer. All six original profile files were restored and the game/listener stopped. ([Metrics](runs/20261120-seated-paid-viewport/viewport/metrics.json), [verification](runs/20261120-seated-paid-viewport/verification.json))
+Median reply size fell from 14,599,497 to 26,549 bytes. Structured runs now turn routine screenshots off. Evidence: `runs/20261111T213408Z-screenshots/`.
 
-The consumed-seed misunderstanding recurred in both modes. Viewport repeatedly searched the empty chest and mailbox, including on Spring 3, while Radius3 eventually explored BusStop and Town but failed to reach the beach. Viewport's later calendar endpoint reflects earlier sleeping, not broader play. Neither episode exercised chair seating, so the controlled regressions remain the evidence for native standing before movement. Successful mailbox dialogue dismissal, subsequent movement and overnight transitions provide additional episode evidence for those tested actions.
+**Medium reasoning effort beats low.** In the matched one-day pair, medium had four parsnips planted and watered by decision 67 and low by decision 228. Low had a rejected-action rate of 0.207 against 0.01 for medium. Both ended in the farmhouse with 11 seeds left. Medium spent most of its remaining decisions trying to activate the bed. All later runs use medium effort with a 4,096-token cap.
 
-| Measure | Radius3 | Viewport |
-| --- | --- | --- |
-| Completed responses | 400 | 367 |
-| Endpoint | Spring 2, 13:10, Town | Spring 4, 6:00, FarmHouse |
-| Locations visited | 4 | 2 |
-| Distinct player positions | 160 | 46 |
-| Planted / watered day-tile changes | 15 / 30 | 15 / 30 |
-| No-displacement moves | 7 / 258 (2.71%) | 17 / 156 (10.90%) |
-| Rejected actions | 1 | 12 |
-| Recorded full-run API cost | $0.225913235 | $0.703952455 |
-| Recorded first-300 API cost | $0.149831485 | $0.597476750 |
+**A hint attached to a visible tile changes behaviour.** In ten replays of one archived decision, the model stepped onto the bed in 1 of 10 samples with passability information alone and in 8 of 10 with a hint that the bed is activated by walking onto it. Repeated interactions toward the bed fell from 7 of 10 to 0 of 10. The hint was tested on one decision. In the later Legacy pair, the control arm, which lacked the hint, spent about 30 turns finding how to go to bed. Evidence: [bed replays](runs/20261114-bed-turn120-preview/decisions.jsonl), [live checks](runs/20261114-local-passability/verified.jsonl).
 
-Viewport cost 3.12 times as much for the full episode and 3.99 times as much at an equal 300-response checkpoint. This pair does not show an outcome benefit that justifies that premium. It also does not establish a stable mode ranking or isolate a causal DLL effect: there is one run per mode, different decisions, and different stopping conditions. Repeated seed-search plans and invalid notebook links are concrete candidates for a bounded offline review before another paid comparison. No default mode change or further paid run is authorized by these results. ([Comparison evidence](runs/20261120-seated-paid-viewport/comparison-summary.json), [Viewport first 300](runs/20261120-seated-paid-viewport/viewport/metrics-first-300.json))
+**Local passability was missing.** At turn 216 of one navigation trial, all 49 tiles carried only coordinates, while the collision snapshot classified 29 as blocked. Observations now report whether each tile can be stood on. All 49 readings in an archived case matched the live grid.
 
-The authoritative [session ledger](runs/20261120-seated-paid-viewport/session.json) now records $2.688652980 cumulative spending and $7.311347020 remaining under the shared $10 ceiling. All response costs were accounted for using the existing pricing assumptions. These are recorded API usage costs, not a new analytics invoice check. Historical ledgers remain unchanged. No source changes or commits were made for these paid runs.
+**Mechanics guidance in YAML, limited to verified mechanics.** The guidance has always-on categories and hints that appear only when a matching tile or menu is visible ([config](config/stardew_valley.yaml)). Two archived decisions were each replayed ten times under the old and revised text.
 
-## November 20 seated-build Radius3 repeat (400 requests)
+| Archived decision | Measure | Old text | Revised text |
+| --- | --- | ---: | ---: |
+| Turn 601 (Town, 11:20) | Plans reading the clock as p.m. | 6/10 | 0/10 |
+| Turn 601 | Moves beyond the three-tile limit | 4/10 | 0/10 |
+| Turn 587 | Interactions aimed at a floor tile the plan called the counter | 10/10 | 10/10 |
 
-The user authorized a fresh paid Radius3 retry after the refreshed previews and preflight passed. The run retained the selected native-standing DLL, frozen YAML, model settings, 400-request cap, fixed laptop display and shared $10 ceiling. It completed all 400 responses in about 31 minutes, stopping at the request cap on Spring 2 at 13:10 in Town (110, 88). The recorded `budget_exhausted` outcome denotes the request cap, not exhausted dollar funding. Viewport has not started and awaits separate approval. ([Operator](runs/20261120-seated-paid-operator.py), [result](runs/20261120-seated-paid-radius3/radius3/result.json))
+The two-sided Fisher exact p-values for the first two rows are about 0.011 and 0.087, unadjusted, on one decision each. Evidence: [replays](runs/20261118-guidance-replay/decisions.jsonl).
 
-The model planted 15 parsnips and watered all 15 on both Spring 1 and Spring 2, for 30 observed day/tile watering changes. It visited FarmHouse, Farm, BusStop and Town, covering 160 distinct player positions. All 258 dispatched moves resolved. Seven had no displacement (2.71%). One move was rejected at turn 135 because Stone inventory changed from one to two before dispatch. There were no unresolved moves, missing responses, transport interruptions or guard interruptions. Eight map observations were recorded and their PNG hashes verified. All 356 measured focus records were foreground at 100% zoom/UI scale. All six original profile files were restored byte-for-byte and the game/listener stopped. ([Metrics](runs/20261120-seated-paid-radius3/radius3/metrics.json), [verification](runs/20261120-seated-paid-radius3/verification.json))
-
-The seed-search misunderstanding recurred after planting, but the model eventually slept and resumed crop care. After reading Willy's letter it tried to reach the beach, repeatedly revisiting the southern/eastern town boundary without arriving. The automatic `repeated_routes` metric is limited to an uninterrupted A-B-A-B-A movement pattern and reported zero. That does not contradict the broader revisiting visible in the trace. No chair-seating interaction occurred in this paid episode, so its clean completion does not independently verify the new standing path. The earlier controlled chair checks remain the evidence for that fix.
-
-The recorded API usage cost was $0.225913235, with no unknown-cost responses. Cumulative spending is $1.984700525, leaving $8.015299475 under the shared $10 ceiling. The [first-300 summary](runs/20261120-seated-paid-radius3/radius3/metrics-first-300.json) records $0.149831485 and arrival in Town on Spring 2, compared with $0.141801110 and Spring 1 farmhouse activity in the previous interrupted run's first 300 responses. This is useful single-run progress, not evidence that the DLL alone improved model planning. The [session ledger](runs/20261120-seated-paid-radius3/session.json) is the carry-forward source for any authorized next arm. Historical ledgers and the interrupted run remain preserved.
-
-## November 20 native standing before movement
-
-The selected comparison build is now `runs/20261120-seated-build/seated.dll` (SHA-256 `e151072e107cce47d0abd285c4357a46b7bb193efdcdf94280047504c8265663`). `SeatedMovement.TryPrepare` intercepts seated path requests at the shared `StartAutoPathing` entry point. It calls native `StopSitting()` once, waits on completed game updates until seating ends and movement is enabled, then starts the existing pathfinder toward the original absolute destination. Standing directly onto that destination returns success. Timeout, invalid context and native errors do not start a path, and helper handlers are removed on completion or cancellation. No player position or control flags are assigned. Already-standing requests retain their existing path. The two-second deadline is checked on game updates, not by a background timer. Outer movement APIs retain their existing success-on-warp behavior.
-
-Both Radius3 and Viewport completed 16-action no-model chair regressions: sitting, explicit standing, moving away, clock progression, direct movement from the chair to (4, 6), success when standing reaches the requested (4, 5), a blocked table destination returning false, and successful movement afterward. The complete 59-action menu regression also passed, covering chest/map, locked-door and multi-page dialogue, callbacks, shop purchase, sleep cancellation, explicit overnight progression and next-morning movement/time recovery. All 71 focus samples were foreground. The game is closed and all six preserved profile files were restored after each launch. No paid calls were made. ([Chair results](runs/20261120-seated-regression/attempt-1/result.json), [menu results](runs/20261120-seated-regression/menus-1/result.json), [verification](runs/20261120-seated-build/verification.json))
-
-The compiled standing check first failed with the unimplemented seam and then passed against the real helper, covering deadlines, context cancellation, destination completion and handler cleanup. Three compiled regression tests passed for standing, targeting and dialogue dismissal. The broader Python invocation ran 223 tests with four compiled checks skipped and no failures. An independent Codex reviewer accepted the candidate and document after checking the source, compiled standing test, live evidence and provenance. The cumulative patch applies to pinned upstream `f36b55a6be5678692daab14773554b46a31b90a3` and reproduces eight affected source files exactly. Fifteen compiled source hashes are retained with the candidate. ([Build provenance](runs/20261120-seated-build/provenance.json), [independent review](runs/20261120-seated-build/review.json))
-
-[STARDOJO_MOD_CHANGES.md](STARDOJO_MOD_CHANGES.md) now documents cumulative differences from the upstream base, separates DLL changes from Python harness behavior, and records build and verification limits. YAML, model settings, the 400-request proposal and the shared budget are unchanged. Paid runs remain on hold. The previews and live preflight have now been refreshed against this DLL and the current runner, as recorded below. No commits were created.
-
-The [refreshed preview manifest](runs/20261120-seated-observation-preview/preview.json) contains 18 unsent requests, all byte-identical to the previous 400-request previews. Frozen YAML is unchanged. Only build selection, DLL and source fingerprints changed in the protocol. Both [live preflight arms](runs/20261120-seated-live-preflight/result.json) passed with zero model calls. Each opened Spring 1 at 6:10 in FarmHouse (9, 9). Opening requests match the previous live preflight except for fresh capture IDs, with 36 observed tiles for Radius3 and 145 for Viewport. Both native windows were wholly on the laptop, with a 2056×1329 framebuffer, 100% zoom and 100% UI scale. Startup readiness and the v3 handshake passed. Each valid 1200×720 map PNG exactly matches its unsent request attachment. Movement to (8, 9) and interaction with empty floor at (8, 10) settled in roughly 332–334 ms. All four measured focus records were foreground. All six original profile files were restored byte-for-byte, and the owned game and listener stopped. ([Preview comparison](runs/20261120-seated-observation-preview/comparison-to-prior.json), [preflight verification](runs/20261120-seated-live-preflight/verification.json))
-
-These short farmhouse checks do not establish long-episode or scrolling-camera reliability. The map request retains opening memory as an explicit fixture. The cumulative paid ledger remains $1.758787290 spent under the $10 ceiling, leaving $8.241212710. The preflight's separate zero-spend ledger does not reset that balance. Preparation is ready for review. A new run-specific paid operator must reference these refreshed artifacts and carry forward the cumulative ledger when the next arm is authorized.
-
-## November 19 dialogue-build Radius3 repeat (400-request cap)
-
-The user authorized Radius3 only, raised the request ceiling from 300 to 400, retained the shared $10 budget, and replaced the analytics pause with a results/incident summary before approval for Viewport. The budget guard now accepts at most 400 requests, while its constructor default remains 300. The comparison protocol proposes 400 per arm. Forty focused runner/preview tests passed, including rejection of request 401. All 18 [refreshed previews](runs/20261119-dialogue-400-preview/preview.json) remained byte-identical to the previous previews. Both [no-model preflight arms](runs/20261119-dialogue-400-preflight/result.json) passed. The frozen YAML, dialogue DLL, model settings and fixed laptop display were unchanged. The run-specific operator executes Radius3 only and cannot automatically start Viewport.
-
-The paid run stopped after 304 completed responses at Spring 1, 14:10, FarmHouse (4, 5), after about 25.5 minutes including startup. All 15 starter parsnips were planted and watered on Spring 1. It visited only FarmHouse and Farm, with 79 distinct observed player positions. Fifteen of 171 resolved moves had no displacement (8.77%). Four actions were rejected: one inventory change between observation and dispatch (Stone 1 to 2), two findings linked to tiles outside the current observation, and one unlisted menu option. After planting, the model repeatedly searched for the already-consumed 15-seed gift. Its final plan still proposed finding and planting those seeds. This is evidence of a memory/state-understanding failure, not evidence that more observation coverage alone would solve it. ([Trace and metrics](runs/20261119-dialogue-400-paid-radius3/radius3), [first 300 responses](runs/20261119-dialogue-400-paid-radius3/radius3/metrics-first-300.json))
-
-The technical stop occurred immediately after turn 304, `interact up` toward an Oak Chair at (4, 4). `TrialGuard` raised `Decision state and fresh display probe disagree.` This branch compares day, location, position and menu before checking camera/display geometry. The first post-action observation still placed the farmer at (4, 5), facing down, with no menu. The next probe differed, but the guard does not archive its differing fields. A delayed seating transition is a hypothesis, not a confirmed cause. All 291 audit samples were foreground and all recorded observations retained zoom/UI scale 1.0 and framebuffer 2056×1329. This evidence does not establish a monitor change or a recurrence of the prior dialogue clock freeze. No dialogue-box dismissal was exercised in this paid run. A bounded reproduction and logging of both states should precede the next paid run. No guard relaxation or automatic retry was made.
-
-Recorded usage cost was $0.143928945, including all 304 responses with no unknown cost or pending reservation. The first 300 responses cost $0.141801110 and already contained the same 15 plantings and 15 waterings. Carrying forward $1.614858345 gives $1.758787290 spent and $8.241212710 remaining under the existing $10 ceiling. The game stopped and all six preserved profile files were checked against their original hashes. Viewport has not started and requires separate approval. ([Session ledger](runs/20261119-dialogue-400-paid-radius3/session.json), [verification](runs/20261119-dialogue-400-paid-radius3/verification.json))
-
-**Bounded chair investigation.** Three no-model attempts on the unchanged dialogue DLL used the same laptop display, axe selection and chair at FarmHouse (4, 4), with an empty-floor control before each chair interaction. The unchanged production action path reproduced the guard mismatch twice: its post-action state was (4, 5), while the immediately following guard probe was (4, 4). All three floor controls passed. The middle attempt applied the existing geometry-settling helper only in the diagnostic driver. It waited 399.29 ms and returned (4, 4), matching the guard. A read-only companion in the final attempt confirmed native `IsSitting()` was true while pixel position moved into the chair, followed by `CanMove=true`. Inspection of the installed game's `BeginSitting` showed a 0.15-second position interpolation. The mod readiness barrier does not wait for that transition, and `pilot.dispatch` currently applies geometry settling only after `move` and `close_menu`. This confirms a post-interaction readiness gap for the reproduced chair case, rather than a display change or stale observation.
-
-The investigation used 15 fixture/action operations across three chair attempts, zero model calls and nine foreground audit samples. Each attempt restored all six profile files, and the game is closed. Production source, YAML, DLL and paid protocol remain unchanged. The proposed runner fix is to apply the existing bounded settling wait after interactions and record the fields behind any guard mismatch. Standing up, subsequent movement/time progression and other interaction/menu paths still require regression checks before another paid run. The successful wait variant is diagnostic evidence, not an implemented production fix. ([Reproduction command](runs/20261119-chair-investigation/reproduce.py), [diagnosis and verified evidence](runs/20261119-chair-investigation/diagnosis.json))
-
-**Interaction settling implemented and checked.** `pilot.dispatch` now applies the existing geometry-settling helper after version-three `interact` actions as well as movement and menu closing. It still requires 300 ms of stable sampled player/camera geometry within a two-second settling acceptance window. Readiness and transport waits have separate bounds. Menu observations retain the existing immediate-return behavior, and Legacy timing is unchanged. `TrialGuard` still rejects state, coverage and fixed-display mismatches, but now attaches the exact differing fields and checkpoint phase to the interruption trace. No action is replayed. The chair-position test failed with the prior (4, 5) result before passing with (4, 4). New mismatch-diagnostic assertions also failed before their implementation. The final focused suite passed 73 tests. A broader run before the final camera/display diagnostic extension passed 222 tests with three compiled checks skipped.
-
-Live checks verified sitting at (4, 4), standing by `interact down` to (4, 5), moving away to (4, 6), and clock progression from 06:10 to 06:40 in both Radius3 and Viewport. Native telemetry verified the seated flag cleared. The full dialogue/menu regression completed with no error across 59 fixture/actions, including chest/map, locked-door recovery, multi-page object/NPC callbacks, shop purchase for 20 gold, sleep cancellation, explicit day 1 to day 2 sleep, and next-morning movement/time recovery. ([Chair results](runs/20261119-chair-regression/attempt-2-explicit), [menu results](runs/20261119-dialogue-regression/chair-settling-5/result.json), [verification](runs/20261119-chair-regression/verification.json))
-
-**Direct movement while seated remains a separate failure.** The first chair regression passed explicit standing and movement, then sat again and sent `move_relative%0%2` directly from the chair. The command timed out without a reply. The log shows the mod starting its pathfinder toward (4, 6) while native seating remains active. The installed game's `Farmer.MovePosition` returns immediately while `IsSitting()` is true, and the mod starts pathfinding without first invoking native stand-up behavior. The failed attempt is preserved, not counted as a completed regression. A separate repeat verified the explicit stand-first path in both modes. Correcting direct seated movement requires a further mod change, with bounded native standing before pathfinding, retention of the originally requested destination, and clean failure if standing cannot complete. It is not fixed by interaction settling and should be addressed before paid runs. ([Failed attempt](runs/20261119-chair-regression/attempt-1/radius3/result.json))
-
-An independent Codex checker accepted interaction settling for the tested scope after reviewing the source and live evidence and independently running 60 relevant tests followed by 39 tests against the final diagnostics. The reviewer explicitly excluded direct seated movement and paid readiness. ([Review](runs/20261119-chair-regression/review.json))
-
-The DLL and YAML are unchanged. All four regression sessions restored six profile files each, and all 71 audit samples were foreground. The game is closed and no paid calls were made. The prior previews/preflight no longer match the revised runner fingerprints and must be refreshed before another paid run. No commits were created.
-
-## November 19 action-target investigation
-
-The paid Viewport trace contains 41 watering attempts at the dry crop at Farm (62, 20) that consumed resources without watering it. Each ended facing down despite requests to face left, right or up. The user also observed watering toward the pointer. The archive does not record actual engine hit coordinates. All four outcome-checker calibration cases passed, rejecting known failed watering/door actions and accepting known successes. ([Archive evidence](runs/20261119-action-target-investigation/archive-evidence.json))
-
-The completed no-model diagnostic used the unchanged DLL, preserved Spring 1 save, laptop display, 100% zoom/UI scale and 2056×1329 framebuffer. From Farm (64, 15), `interact up` failed with seeds in both trials and entered the farmhouse with the watering can and pickaxe in both trials each. Synthetic dry crops at (62, 20) watered successfully from the left, right and below. The control crop at (66, 19) also watered from above. Requested and observed facing agreed in all four watering checks. Inspected before/after images supported the reported soil-state change. This reproduces the held-item door discrepancy without a model, but not the original watering failure or its historical cursor/sub-tile state. ([Results](runs/20261119-action-target-investigation/attempt-2/result.json), [action evidence](runs/20261119-action-target-investigation/attempt-2/events.jsonl))
-
-The initial diagnostic executed 43 fixture/action commands with 16 foreground-only focus samples. Two other launches stopped at the startup focus limit before actions. All restored the six profile files and made no model calls.
-
-**Cursor interference reproduced.** A subsequent combined session completed all 14 cases using 75 fixture/action commands, 25 foreground-only audit samples, 100% zoom/UI scale and the unchanged DLL. With the farmer at (63, 20) and two dry crops, `use left` watered (62, 20) when the pointer was far away. Moving only the native pointer to (1028, 728) made the same command face down and water (63, 21), leaving (62, 20) dry. Moving it farther below or back to the distant control restored the requested leftward result. The held-seed door discrepancy also repeated. The engine can therefore override the requested direction based on pointer position. This reproduces a mechanism consistent with the 41 archived failures, without proving each historical hit coordinate. The model’s retries remain observable, but those failures cannot be attributed solely to mechanics understanding. ([Combined results](runs/20261119-action-target-investigation/combined-attempt-1/result.json), [same-session evidence](runs/20261119-action-target-investigation/combined-attempt-1/events.jsonl))
-
-**Startup recovery implemented.** Each startup focus checkpoint permits at most three spaced activation attempts within 120 seconds. Later attempts require a visible game window, followed by a manual-click checkpoint if needed. Five continuous foreground seconds remain required. Startup records foreground process/bundle identifiers without window titles or contents. Measured gameplay still never auto-refocuses. The recovery regression failed before the change and passed afterward. All 39 focused checks passed and the Swift helper compiled. The combined live session completed without another launch, restored all six profile files, and stopped the game/listener. It did not need an activation retry, so retry behavior is verified offline rather than by a live focus-loss reproduction. The user reports that these startup problems began after adding monitors, retained as a suspected trigger rather than an established mechanism. Paid runs remain on hold pending action-target fixes and verification.
-
-**Targeting fix candidate, live verification pending.** The candidate uses a synchronous directional-input scope around `use` and `interact`: both cached mouse snapshots and early tool-target reads point at the adjacent tile center, while the game retains responsibility for reach, animations and resource costs. Input snapshots are restored afterward, and an active tool animation keeps its chosen click. The interaction point no longer uses the 1.5-tile offset. Radius3/Viewport feedback now says “intended adjacent tile,” with the historical Legacy prompt hash preserved. All 70 focused offline tests passed, including 22 compiled input-scope assertions. The updated mod patch applies to the pinned upstream checkout and reproduces all six changed/new files. The isolated candidate is [preserved with source/build provenance](runs/20261119-targeting-build/provenance.json). Recovery of missing temporary build support required the same Microsoft .NET 8.0.34 runtime and ILSpy 9.1.0.7988. `TestUtils` was recovered from the baseline DLL rather than an original source file, so portable build reproducibility remains incomplete.
-
-An independent source review requested coverage of early `lastClick` reads and an explicit external-monitor pointer case. Those were added. The planned single-session regression covers 15 targeting cases plus ordinary planting, refill, shop purchase, shipping and overnight payout, with a 150-command/ten-minute ceiling. Its [first candidate launch](runs/20261119-action-target-investigation/candidate-attempt-1/result.json) stopped before any fixture/action commands. The startup log reported `com.apple.loginwindow` throughout the focus wait, rather than the game. All six profile files were restored and no model calls occurred. The [independent checker](runs/20261119-targeting-build/review.json) found no remaining confirmed source defect and independently passed the 22 compiled assertions, but withheld gameplay acceptance because the live cases did not run. At that checkpoint the comparison still named the older tested DLL, and live regressions plus refreshed previews/preflight were required before paid work.
-
-**Live fix verification completed.** The [successful candidate session](runs/20261119-action-target-investigation/candidate-attempt-3/result.json) completed 15 targeting cases and the adjacent mechanics checks with 110 fixture/action commands and no model calls. Seed-held and tool-held farmhouse entry passed. All nine watering actions used one water and two stamina, including the previously failing nearby-pointer position and a pointer on the external monitor. The unintended lower crop stayed dry. Planting consumed one seed, hoeing cost two stamina, refill increased water from 31 to 40, the shop charged 20g for one seed, shipping removed it, and sleep advanced the day with a 10g payout. All 35 focus samples stayed foreground, all six profile files were restored, and the independent checker accepted these bounded cases. This does not establish every tool/layout/zoom or background gameplay. A preceding attempt completed the gameplay steps but failed when its summary writer reused an exclusive-write filename. That reporting failure remains preserved separately, and the successful repeat used distinct partial/final summary files. ([Mechanics results](runs/20261119-action-target-investigation/candidate-attempt-3/mechanics-result.json), [review](runs/20261119-targeting-build/review.json))
-
-**Comparison preparation refreshed.** The default comparison now selects the verified targeting DLL and isolated mods directory. All 18 [unsent previews](runs/20261119-targeting-observation-preview/preview.json) match the preceding preview bodies except for intended-target wording. The YAML is byte-identical. The 39 focused runner/preview tests passed after selection, and the [new live preflight](runs/20261119-targeting-live-preflight/result.json) passed opening/map/move/interaction checks in Radius3 and Viewport, with profile restoration and zero paid calls. The user authorized advancing to the next tests or paid run once checks pass. The prepared operator carries the earlier November 19 pair’s $0.927628110 into the existing shared $10 ceiling, preserves 300 calls per arm, and pauses after Radius3 for analytics before an explicit Viewport continuation.
-
-**Targeting-fixed Radius3 repeat completed.** The [fresh Radius3 arm](runs/20261119-targeting-paid-comparison/radius3/metrics.json) reached Spring 4 at 06:00 after 201 completed responses. The inherited Spring 4 terminal condition ended it before the 300-request ceiling. It planted 14 seeds on Spring 1 and the remaining seed on Spring 2, with 29 observed watering transitions across those days. It visited only FarmHouse and Farm, had two moves without displacement among 80 resolved moves, and rejected four proposed moves because inventory/debris changed before dispatch. Those rejections are runner state-validation outcomes, not invalid model movement arguments. It chose sleep at 08:20, 07:30 and 06:50, so the earlier calendar endpoint does not establish better productive play. There were no interruptions, unresolved actions or unknown response costs. All request observations retained 100% zoom/UI scale and 2056×1329 geometry. The game stopped and all six profile files were restored. Accounted usage was $0.105164600 for this arm, bringing the carried shared ledger to $1.032792710 of $10, with no pending reservation. This is a usage estimate, not a reconciled analytics invoice. At that checkpoint the operator paused for the user's analytics review. The user subsequently approved the Viewport arm recorded below. No new observation-mode ranking is justified from this arm alone.
-
-**Targeting-fixed Viewport repeat interrupted on ineffective waiting.** The user approved continuation after reviewing Radius3 analytics. The [Viewport arm](runs/20261119-targeting-paid-comparison/viewport/metrics.json) completed 249 model responses before an operator stop during its sixth wait action. It planted 14 seeds on Spring 1 and the final seed on Spring 3, with 28 observed watering transitions across days 1 and 2. It visited FarmHouse, Farm, BusStop, Town and Forest, including Town entry at turn 191 and Forest entry at turn 218. Four of 112 resolved moves ended without displacement. One proposed move exceeded the three-tile limit and was rejected. After reading Willy's invitation it attempted to reach the beach, then changed objectives toward exploration, Shane and the saloon. Neither a beach arrival nor an NPC conversation was confirmed. This is wider navigation than the fresh Radius3 arm, not established completion of those goals.
-
-At turn 242 the closed saloon produced a dialogue showing its noon opening time. The model closed that dialogue at turn 243, then issued five completed 20-second waits at turns 244–248. Each took about 20.13 seconds but left the observed clock at 09:00 with `No Menu`. Codex stopped during wait 249 to avoid further paid repetition. This is an operator interruption prompted by an unresolved clock/wait discrepancy, not a connection timeout or proof of model-only failure. All 295 focus samples were foreground and request geometry remained 100% zoom/UI scale at 2056×1329. The game stopped and all six profile files were restored. The [stop evidence](runs/20261119-targeting-paid-comparison/viewport/operator-stop.json) preserves the reason behind the trace's `KeyboardInterrupt`. Cause and historical scope remain unconfirmed. A bounded no-model reproduction should compare ordinary waiting with waiting after the closed-door dialogue, recording pause and clock state before any fix or paid retry.
-
-Viewport's accounted usage was $0.582065635, with no unknown response costs or pending reservation. This fresh pair totals $0.687230235, and the shared ledger including the earlier pair is $1.614858345 of $10. These remain usage estimates rather than reconciled analytics invoices. The interrupted arm must remain separately labeled and included in spending. The pair does not establish an observation-mode ranking. Further paid runs are on hold pending review of the wait discrepancy.
-
-**Wait-stall diagnosis confirmed without paid calls.** One bounded session used the unchanged targeting DLL plus a separate read-only clock probe. Waiting advanced 06:10→06:30 in the farmhouse and 09:10→09:30 in Town. After opening and generically closing the locked-saloon dialogue, a 20-second wait remained at 09:30. A subsequent move made no displacement, and another 20-second wait also stayed at 09:30. Across 42 unpaused samples the menu was absent, but `dialogueUp` remained true and `CanMove` false. The engine's `shouldTimePass()` returned false and its clock accumulator did not advance. `Actions.exit_menu` removes the menu reference without the native dialogue cleanup that clears dialogue state and restores movement. The method is unchanged from pinned upstream. The experiment used nine fixture/actions, zero model calls and 19 foreground audit samples, then stopped the game and restored all six profile files. Its fresh Spring 1 fixture differs from the archived rainy Spring 3 run, so it establishes a sufficient reproduction without claiming to replay that entire history. An independent Codex checker accepted this bounded diagnosis, including the distinction that `CanMove=false` directly blocks time while `dialogueUp=true` corroborates stale dialogue state. No fix or native-dismissal recovery test was performed. The proposed repair belongs at dialogue dismissal, with clock/movement regression checks and checks that other menu and sleep behavior remains intact. ([Evidence](runs/20261119-wait-investigation/diagnosis.json), [live results](runs/20261119-wait-investigation/attempt-1/result.json))
-
-**Dialogue-dismissal fix and bounded regressions verified.** `Actions.exit_menu` now delegates to `MenuDismissal`: ordinary dialogue uses native click/reveal/advance input, and questions use native Escape semantics, including any game-defined cancellation response. Native typing, page timing, callbacks and refusal to dismiss remain in charge. Non-dialogue handling is unchanged. The selected comparison DLL is now `runs/20261119-dialogue-build/dialogue.dll`; its normal mods folder excludes the diagnostic fixture/probe. The YAML and paid prompts were not changed. A dialogue can require multiple close calls, with each resulting page returned for observation.
-
-The original locked-door case now restores `CanMove=true`, clears `dialogueUp`, moves (45,71)→(45,72), and advances 09:00→09:30 during a 20-second wait. Two-page object and NPC dialogue exposed both pages and ran their completion callback exactly once. Chest extraction yielded 15 seeds, map closure recovered, and a shop purchase added one seed for 20g. Each menu case restored movement and time. Native sleep cancellation kept day 1, and explicit Yes advanced to day 2. The focused next-morning check moved (9,9)→(8,9) and advanced 06:00→06:20. An independent checker accepted the combined [attempt 3 cases](runs/20261119-dialogue-regression/attempt-3/events.jsonl) and [completed sleep repeat](runs/20261119-dialogue-regression/sleep-4/result.json), with 57 foreground samples across those sessions and all six profile files restored after each. There were zero paid calls. Full event/question variants and remapped controls remain unverified.
-
-The earlier live attempts preserve diagnostic-driver failures: the first omitted startup resume before a fixture, the second assumed a requested farmhouse warp tile rather than its actual doorway arrival, and the third's final recovery step walked back into bed, legitimately reopening a sleep question. Attempt 3 remains marked failed despite its valid preceding cases. The focused repeat avoids the bed and completes the remaining case. No production-code failure was established by those fixture errors.
-
-The new compiled regression failed against the original generic close before the change. The final routing test passed ten assertions, including native vetoes, queued pages, cancellation routing and preserving a callback's replacement menu. The broader suite ran 217 tests successfully with three compiled checks skipped in that invocation: 214 Python tests passed. The three C# groups were separately executed successfully with the available runtime/compiler: ten dismissal, 22 directional-input and 19 geometry assertions. An initial broader invocation hit environment errors from a sandboxed localhost bind and a missing full SDK, retained in its log. The corrected Python run permitted only the needed local test server, and geometry used the original test harness directly with the available compiler. All 39 focused runner/preview tests passed again after selecting the new DLL. The updated patch applies to pinned upstream and reproduces all seven source files exactly. Paid runs remain on hold; preview and live-preflight fingerprints must be refreshed before another paid arm. ([Build provenance](runs/20261119-dialogue-build/provenance.json), [independent review](runs/20261119-dialogue-build/review.json), [Python suite](runs/20261119-dialogue-build/offline-python-tests.txt), [compiled tests](runs/20261119-dialogue-build/compiled-tests.txt), [geometry assertions](runs/20261119-dialogue-build/geometry-checks.txt))
-
-**Dialogue-build previews and live preflight refreshed.** All 18 [unsent request previews](runs/20261119-dialogue-observation-preview/preview.json) are byte-identical to the preceding targeting-build previews, and the YAML is unchanged. Only the selected build/mods paths, DLL hash and source fingerprints changed. The [live preflight](runs/20261119-dialogue-live-preflight/result.json) passed both Radius3 and Viewport against those exact settings. Each opened on Spring 1 at 06:10 in FarmHouse (9,9), with an opening request matching the previous preflight except for the fresh capture ID. Opening coverage remains 36 listed tiles for Radius3 and 145 for Viewport. Both verified built-in laptop placement, 100% zoom/UI scale and 2056×1329 geometry, captured a valid map PNG attached to its unsent request, closed the map, moved to (8,9) with stable camera settling, and interacted with the empty tile at (8,10). The four measured focus samples across both short arms were foreground. The game stopped and all six profile files were restored. No model requests were sent and this preparation spent $0. These are preflight checks, not a new free-play comparison. Paid runs remain on hold pending the user's review. ([Preview comparison](runs/20261119-dialogue-observation-preview/comparison-to-prior.json), [preflight verification](runs/20261119-dialogue-live-preflight/verification.json))
-
-## November 19 comparison startup and preflight preparation
-
-The comparison lifecycle now selects the built-in laptop display from the native screen inventory rather than assuming display 0. It checks that the largest normal game window lies entirely on that display, alongside the existing 100% zoom, 100% UI scale and 2056×1329 framebuffer checks. Startup waits for SMAPI's completion marker and five continuous foreground seconds, then requires a matching v3 observation handshake before sending one save-load command. Once the fresh morning is ready, the harness pauses it during setup focus confirmation. Measured runs retain strict passive focus checks and never refocus automatically. The compiled native helper is fingerprinted with the source, YAML, save and DLL.
-
-No-model preflight captures the actual opening request and map image in each mode, then checks an adjacent move with camera settling and an empty-floor interaction with target feedback. Measurement definitions now distinguish resolved actions from successful mechanics, explicit no-change flags from missing feedback, and literal action replies from inferred outcomes. Calendar endpoints, observed same-day game minutes and manually reviewed chosen-goal completion remain separate. Paid orchestration requires an operator checkpoint after Radius3 for the user's analytics review before Viewport can start.
-
-The focused suite passed 35 tests. The broader suite ran 211 tests successfully with one skipped .NET geometry check. Startup tests exercise the real lifecycle against simulated process/socket boundaries: a missing completion marker or lost handshake sends no load command, and a successful handshake permits exactly one load. Native inventory confirmed the laptop at 2056×1329 and the external display at 3840×2160. The first [live preflight attempt](runs/20261119-yaml-live-preflight/result.json) opened the game on the laptop, but automatic activation did not establish foreground focus within 60 seconds. It stopped before the observation handshake or save load, made no provider requests, and [restored all six profile files](runs/20261119-yaml-live-preflight/restoration.json). This is a setup interruption, not a recurrence of the exit-readiness hang. The final source also retains startup focus changes and interruption reasons in future run artifacts.
-
-**Live preflight completed.** The [second attempt](runs/20261119-yaml-live-preflight-2/result.json) passed Radius3 and Viewport with the current frozen protocol. Both started on Spring 1 at 6:10 in the farmhouse at (9, 9), with 100% world zoom, 100% UI scale and a 2056×1329 framebuffer. Native bounds placed both game windows entirely on the built-in laptop display. Startup v3 handshakes returned `transition/world_not_ready` at the title screen, confirming command responsiveness before the one save-load command. Both measured focus audits stayed foreground. Each mode captured a valid 1200×720 map PNG, moved to (8, 9), and reported unchanged empty-floor interaction at (8, 10). The movement camera waits were 332.44 ms for Radius3 and 333.13 ms for Viewport. These farmhouse checks exercise the settling path but do not establish scrolling-camera behavior or long-episode exit reliability.
-
-Both opening requests passed the shared-facts comparison against the same frozen YAML. Radius3 received the bed hint, and Viewport received bed and television hints. The live protocol still matches current source and native-helper fingerprints. [All six original profile files were restored](runs/20261119-yaml-live-preflight-2/restoration.json), the owned game and listener stopped, and the laptop remained at 2056×1329. No model requests were sent and the shared ledger recorded zero spend.
-
-**Readiness.** The no-model prerequisites are complete. The user subsequently authorized the initial paid pair, waived a price recheck, and raised the shared ceiling from $5 to $10. The generic preparation CLI stays disabled for paid execution. A run-specific operator records that authorization and checks the exact two-line budget amendment against the successful preflight, with unchanged gameplay, prompts, YAML and DLL. The next comparison is Radius3 first, then an analytics-review pause before separately authorizing Viewport. The refreshed [offline preview](runs/20261119-yaml-observation-preview-preflight-final/preview.json) contains 18 unsent requests using unchanged revised YAML and DLL. Earlier previews and the failed live attempt remain historical evidence. No default observation policy has been selected.
-
-**Cost planning.** The older 300-call Radius3 and Viewport runs cost an estimated $0.1431 and $0.6010 at the preserved November 17 Standard rates, about $0.7441 combined. Those are historical usage estimates, not forecasts for the revised guidance. At those rates, an extra 1,000 uncached input tokens on every decision adds $0.03 per 300-call arm, and an extra 100 output tokens per decision adds $0.015. New prompts, local hints, actions, map use and memory growth can change both. Request byte counts are not token counts. The user-approved shared ceiling is now $10, with 300 calls and one hour per arm. Frozen November 17 rates are retained at the user's request. This is a ceiling, not a spending target. The budget validator accepts an explicit $10 limit while retaining its $5 default for older callers. A regression check carries reconciled spending across both arms and rejects a request whose reservation would exceed the combined $10 ceiling.
-
-**Paid Radius3 checkpoint.** The authorized [Radius3 arm](runs/20261119-yaml-paid-comparison/radius3/result.json) finished 300 completed model responses in about 21 minutes, ending on Spring 3 at 8:10 a.m. in Bus Stop at (35, 23). Its `budget_exhausted` label means the 300-call allowance ended, not that the dollar ceiling was reached. Reported usage reconciles to $0.190254860 under the frozen rates, leaving $9.809745140 of the shared $10 accounting allowance. User analytics cost has not yet been recorded. The trace records 15 planting transitions, 30 watering transitions across days, 127 resolved moves with five producing no displacement, and nine rejected proposals. Observed locations were FarmHouse, Farm and BusStop. Early sleep on Spring 1 at 8:30 a.m. with 208 energy remaining illustrates why calendar progress is not itself useful-play completion. These are descriptive results from one arm, not a Radius3/Viewport ranking. ([Metrics](runs/20261119-yaml-paid-comparison/radius3/metrics.json), [trace](runs/20261119-yaml-paid-comparison/radius3/radius3.jsonl))
-
-All 245 measured focus samples were foreground. No interruption was recorded. The game and listener stopped, all six original profile files were restored and rechecked against their saved hashes, and no provider reservation remains unresolved. The [operator](runs/20261119-yaml-paid-comparison/operator-driver.py) paused after Radius3 with the shared ledger retained. The user subsequently authorized Viewport, whose completion is recorded below. No price recheck was performed, as requested.
-
-**Viewport startup correction.** Two Viewport launches stopped before any model call because the native inventory had no on-screen game windows immediately after SMAPI's completion marker. Both attempts restored all six profile files and added zero accounted cost. The lifecycle had checked native placement before allowing its existing activation and stable-focus wait. The fix moves that wait ahead of the placement check. It still verifies the laptop window before the observation handshake, save load or paid request. A regression fixture with a delayed visible window failed before the change and passed afterward. All 36 focused checks passed. The [amended operator](runs/20261119-yaml-paid-viewport-retry-2/reviewed-operator.py) checks this exact startup-order change against preserved source, retains the earlier budget amendment, and verifies that the actual first request matches the original live preflight. No model-visible gameplay or guidance changed. ([First startup failure](runs/20261119-yaml-paid-comparison/viewport/result.json), [second startup failure](runs/20261119-yaml-paid-viewport-retry-1/viewport/result.json))
-
-**Paid Viewport completed.** The [successful Viewport arm](runs/20261119-yaml-paid-viewport-retry-2/viewport/result.json) finished 300 completed responses in about 25 minutes, ending on Spring 3 at 8:00 a.m. on the farm at (64, 15). The call allowance ended, not the dollar budget. Its reported usage reconciles to $0.737373250. Combined with Radius3's $0.190254860, the shared ledger totals $0.927628110 against the authorized $10 ceiling, with no unresolved reservation. User analytics costs are not yet recorded. No further paid run is active.
-
-Viewport recorded 14 planting transitions, 16 watering transitions across days, 112 resolved moves with 14 producing no displacement, and zero rejected proposals. Observed locations were FarmHouse and Farm. It chose to sleep on Spring 1 at 8:10 a.m. with 224 energy remaining. These descriptive measures are not a goal-completion score. They do not by themselves establish why the two modes behaved differently, and one run per mode cannot support a robust policy choice. ([Metrics](runs/20261119-yaml-paid-viewport-retry-2/viewport/metrics.json), [trace](runs/20261119-yaml-paid-viewport-retry-2/viewport/viewport.jsonl))
-
-All 287 measured Viewport focus samples were foreground. Every model request retained the 2056×1329 framebuffer, 100% world zoom and 100% UI scale. No interruption occurred during the paid episode. All six profile files were restored and checked again against their original hashes. The game and listener stopped, the laptop retained its 2056×1329 geometry, and the [shared ledger is complete](runs/20261119-yaml-paid-viewport-retry-2/session.json). The failed startups remain separate evidence and do not add model calls to the completed 300-call arm.
-
-## November 19 bounded exit-hang investigation
-
-No-model checks on the laptop completed 20 crossings at the fixed 2056×1329 windowed setup (10 Farm-to-BusStop and 10 Town-to-BusStop), then 19 at a verified larger 3456×2234 fullscreen setup (10 Farm and 9 Town). Every started crossing reached BusStop, and both measured focus audits remained foreground throughout. The larger condition hit its four-minute investigation ceiling before starting crossing 20. This was a diagnostic deadline, not a game readiness timeout. Both conditions used the same Spring 1 save, mechanics-feedback DLL, Legacy action sequence, two-second paused decision, 100% world zoom and 100% UI scale. The archived `get_tile_info` hang was not reproduced. The larger fullscreen preset is not established as the exact historical borderless configuration. ([Verified summary and artifact hashes](runs/20261119-hang-investigation/summary.json), [windowed attempts](runs/20261119-hang-investigation/matched-7/windowed/attempts.jsonl), [fullscreen attempts](runs/20261119-hang-investigation/matched-9/fullscreen/attempts.jsonl))
-
-Setup failures remain separate from those 39 arrivals. The external monitor initially occupied display 0 and produced a 3840×2160 framebuffer. After the user made the laptop primary, the built-in display was index 0. The diagnostic selected and verified the built-in display explicitly. One earlier move timed out while foreground focus was lost during an overlapping UI inspection. That attempt is contaminated and does not establish the cause of the older readiness hangs. Another launch lost its load reply before normal initialization finished. Waiting for SMAPI's startup-complete log marker avoided that early send in the completed checks, but the underlying startup race remains a hypothesis without an exception trace. A native-window check also initially excluded elevated fullscreen windows. Its correction affected only the local diagnostic script. No game/mod or production runner fix was made during this investigation.
-
-Every recorded save/settings restoration passed for all six files. The game and listener were confirmed stopped, and the laptop returned to 2056×1329 while remaining the primary display. No provider calls were made. The revised YAML, DLL and offline comparison fingerprints are unchanged. The diagnostic scripts and failed attempts are preserved under [the investigation directory](runs/20261119-hang-investigation).
-
-**Interpretation and next step.** These short fixture-based crossings do not reproduce accumulated gameplay history, variable model latency, or a full Radius3/Viewport episode. They neither establish a failure probability nor show that the hang is fixed. Continue with the remaining runner/preflight and measurement preparation while retaining strict focus checks and stopping on interrupted actions. Address explicit display selection and startup readiness in that preparation. If a foreground-valid readiness hang recurs, capture fade progress, pause/activation state and the pending transition before proposing a game fix. Paid comparisons remain on hold. The user's intended move toward player-available pause mechanisms is recorded separately in the [roadmap](roadmap.md#principles).
-
-## November 19 offline YAML observation previews
-
-The observation comparison now selects Radius3 followed by Viewport, using one frozen copy of the revised YAML and `runs/20261118-mod-build/mechanics-feedback.dll`. The isolated mods folder matches that DLL. The protocol fingerprints the YAML, loader, relevant source files, save and DLL. The proposed limits remain 300 calls and one hour per arm, with a shared $5 ceiling requiring new paid approval. Display settings remain 100% world zoom, 100% UI scale and a 2056×1329 framebuffer. Paid execution is explicitly disabled.
-
-The [preview manifest](runs/20261119-yaml-observation-preview-final/preview.json) contains nine pairs of unsent requests, their readable differences and a frozen YAML copy. Five scenes derive from older live captures, including the Spring 1 opening. Four are explicitly synthetic: a map menu and water, counter and shipping fixtures. Synthetic mechanics scenes replace terrain facts and are not evidence of real layouts or mechanics. Both modes receive identical always-on instructions. Local hints use only each mode's own tiles or menu. In the archived opening, Viewport adds the television hint to the bed hint shared with Radius3. In the farm scene, Viewport adds mailbox and shipping-bin hints. In the synthetic distant-water and counter scenes, only Viewport receives the corresponding hint. Both receive the adjacent shipping-bin hint, and neither receives terrain hints in the synthetic map menu.
-
-Offline checks verified request equality with the episode's serialized HTTP body using intercepted transport, hint and memory isolation, removal of terrain hints after opening the map, rejection of changed YAML/protocol/DLL inputs, two-arm preflight completion and restoration with simulated game processes, and preservation of a failed shutdown result. The focused suite passed 32 tests. The broader 206-test run had one skipped .NET geometry check and one sandbox-blocked localhost HTTPS test. The localhost test passed with loopback permission, and the focused rerun also includes two subsequently added checks for a mismatched DLL and contradictory shared tile facts. All 18 generated request hashes, the frozen YAML and the selected DLL copies were checked. No game was launched and no provider request was sent.
-
-**Subsequent work.** The bounded hang investigation and runner/measurement preparation are recorded above. The subsequent live comparison preflight passed both modes, as recorded above. Request byte counts are exact, but they are not token counts or predicted bills. The older captures do not verify a new-build live opening. No default observation policy has been selected, and Legacy compatibility and historical results remain preserved.
-
-## November 18–19 mechanics guidance and Legacy pair
-
-The YAML guidance was reorganized into always-on mechanics categories with local hints that each name a category ([config](config/stardew_valley.yaml)). Changes were limited to mechanics that live checks or archived traces support. The always-on text now covers the three-tile move limit, walk-on exits versus doors, the HHMM clock, menu controls, letters, shop counters and overnight shipping proceeds. New local hints cover the SeedShop counter, the shipping bin and water tiles. Water tiles are now projected as `water: true` and remembered as `w` in the exploration grid. After `use` and `interact`, effects name the targeted tile and its facts, flag `no_observed_change`, and keep any non-default mod reply as `action_result`. The shared history guide explains these fields to both arms.
-
-**Live mechanics checks.** [mechanics_check.py](mechanics_check.py) ran with no model calls on the Run2 Spring 1 save. Warps and `set_time` positioned the fixtures and placed Pierre at his counter. Viewport listed `SeedShop Counter` at (4, 18) from the shop doorway, and Radius3 did not. From (4, 19), interacting upward opened the game's own ShopMenu. Buying Parsnip Seeds cost the listed 20 gold. With the seed selected, interacting toward the bin from (71, 15) removed it, and the next morning money rose from 480 to 490. Pond tiles carry `Water: True` and project as water. An empty-handed interact facing the bin threw an exception that the mod swallowed. The mod now replies `nothing_selected_to_ship` there, `shipped` after shipping, and `error:<action>:<type>` for exceptions caught while invoking an action. Readiness or transport timeouts can still prevent any reply. A rebuilt DLL passed the same checks and reported both shipping replies. The error reply has not fired live. Staffing during ordinary play and the five other counters remain untested. ([check 2](runs/20261118-mechanics-check-2), [check 3](runs/20261118-mechanics-check-3), [mod patch](patches/stardojo-observations.patch))
-
-**Single-decision replays.** Two archived November 17 decisions were replayed 10 times under the previous and revised guidance (GPT-6 Luna, medium effort). Only the instructions differed in these two frames: both conditions had no matching local hint and reused the same archived observations and memory. At turn 601 (Town, 1120), explicit p.m. readings in the plans fell from 6/10 to 0/10. The revised condition explicitly stated a.m. in 4/10 samples and omitted the time in 6/10. The old condition omitted it in 4/10. This measures written clock claims, not universal clock understanding. The previous wording also produced 4/10 move offsets beyond three tiles, against 0/10. The two-sided Fisher exact p-values are approximately 0.0108 and 0.0867 respectively, exploratory comparisons on one archived decision without adjustment for examining multiple outcomes. At turn 587, all 20 samples interacted toward the unlabeled floor tile that the saved plan called the counter. The revised text did not change that action. This does not isolate memory as the cause or test whether subsequent target feedback would correct it. No replay action was executed. ([requests and scoring script](runs/20261118-guidance-replay/guidance_replay.py), [decisions](runs/20261118-guidance-replay/decisions.jsonl))
-
-**Legacy YAML-versus-control pair.** Both arms started from the same Spring 1 save with GPT-6 Luna at medium effort, a 4,096-token output cap, the full notebook, the rebuilt mod and an 850-decision ceiling per arm. The model saw the 4,500-call horizon. Both arms reached Spring 4, the first pilots to do so.
+**The Legacy guidance pair produced the first Spring 4 runs.** Both arms used the same save, medium effort and the same mod build. Only the guidance differed.
 
 | Measure | YAML | Control |
 | --- | ---: | ---: |
@@ -237,331 +106,204 @@ The YAML guidance was reorganized into always-on mechanics categories with local
 | Spring 2, 3 and 4 began at turn | 234, 325, 357 | 164, 192, 460 |
 | Tilled, planted, watering transitions | 15, 15, 22 | 15, 15, 21 |
 | Watering can refills | 1 | 0 |
-| Interacts, of which `effects.no_observed_change` is true | 5, 0 | 22, 15 |
-| Uses with `effects.no_observed_change` true | 2 | 5 |
+| Interacts, of which flagged no observed change | 5, 0 | 22, 15 |
+| Uses flagged no observed change | 2 | 5 |
 | Rejected actions | 1 | 10 |
-| Areas visited | Farm, FarmHouse | Farm, FarmHouse |
 | Input tokens (cached), output tokens | 1.95M (0.56M), 81k | 3.71M (0.74M), 85k |
 
-The no-change interaction count uses the explicit `effects.no_observed_change` flag on resolved `interact` actions. The previously reported counts of 2 and 20 combined `use` and `interact` actions and were incorrectly labeled as interactions. An unchanged target tile alone does not mean the interaction failed: opening a menu or entering the house can succeed without changing that tile's facts.
+Neither arm left the farm, bought or shipped anything. The YAML arm ran the can empty and refilled it from the pond. The control's can never emptied, so its zero refills is not a failure. There is one run per arm, so the differences are descriptive. An earlier control attempt stopped at turn 270 on the exit hang and is kept separately. It cost $0.1276, and the 40 replays cost $0.0084.
 
-Neither arm went to Town, bought or shipped anything, so money stayed at 500. Eight of the control's 15 no-change interactions occurred in the farmhouse during its Spring 1 bed search, at turns 136–162. That matches the earlier bed replay, which found 1 in 10 bed entries without the activation hint and 8 in 10 with it. The YAML arm ran the can empty and refilled it from the pond after first seeing water tiles. Sleep timing differed by choice. The YAML arm stayed up until about 14:20 on Spring 1 and then slept soon after morning crop work. The control slept early on Spring 1 and 2 and spent rainy Spring 3 clearing debris. There is one completed run per arm, so these differences are descriptive. Reaching Spring 4 in fewer decisions does not by itself demonstrate more useful play, since sleeping early also advances the calendar. Zero control-arm refills is not a failure: its can never emptied. Crop counts are observed day/location/tile transitions after `use`, not yield, and watering the same tile on another day counts again. Both arms received the new water observations and action-feedback description, so this pair isolates the guidance treatment within the updated harness, not the total effect of all changes relative to older pilots.
+**Actions now report their target and outcome.** After `use` and `interact`, the result names the targeted tile and its facts, flags when nothing observable changed, and passes on any reply from the mod. At the shipping bin the mod replies `shipped` or `nothing_selected_to_ship`. An unchanged target tile does not always mean failure: opening a menu or entering the house changes nothing on that tile.
 
-An earlier control attempt stopped at turn 270 when a warp into BusStop left the game stuck in a screen fade ([issues.md](issues.md#connections-and-run-control)). Its files are preserved with an `interrupted-1-` prefix and excluded from the table. Recomputing directly from each response's recorded usage with `usage_cost` and the frozen rates in [comparison_budget.py](comparison_budget.py) gives estimated costs of $0.2191 for the YAML arm, $0.4205 for the completed control, $0.1276 for the interrupted attempt and $0.0084 for the 40 replays, totaling $0.7756. These replace the earlier rough scaling estimates. The calculation uses the project's November 17 Standard/global pricing assumptions and cache read/write details, not current-price verification or reconciled invoices. All recorded responses in these runs have usage. The interrupted attempt remains part of the cost total despite exclusion from the completed-run outcome table. No claim about treatment reliability should discard that interruption. ([pair](runs/20261118-legacy-pair))
+**Shop, shipping and water mechanics work when scripted.** With no model, buying Parsnip Seeds at Pierre's counter cost the listed 20g, shipping one item raised money from 480g to 490g the next morning, and pond tiles project as water. Viewport listed the shop counter from the doorway and Radius3 did not. Evidence: [check 2](runs/20261118-mechanics-check-2), [check 3](runs/20261118-mechanics-check-3).
 
-**Next at this checkpoint.** Freeze this guidance for the Radius3-versus-Viewport comparison, as the [roadmap](roadmap.md#would-wider-perception-help) describes. The offline preparation recorded above now updates both arms' request construction and build/configuration fingerprints. Live verification of the fixed display remains pending. Diagnose or explicitly account for the unresolved fade hang before long runs that cross into BusStop.
+## Harness faults found and fixed
 
-## November 18 observation comparison
+Several failures that looked like poor play were faults in the mod or runner. Each fix below was verified in live sessions that made no model calls.
 
-Legacy, Radius3 and Viewport each completed one 300-call free-play run from the same fresh Spring 1 save. All used GPT-6 Luna at medium reasoning effort with a 4,096-token output cap and the same notebook settings. The display baseline remained 100% world zoom, 100% UI scale and a 2056×1329 framebuffer. Radius3 retained the local three-tile radius while adding versioned player/camera and coverage guidance. Viewport used that protocol across the visible camera rectangle. Both retained the same three-tile movement limit.
+**The mouse pointer redirected tool use.** A Viewport run made 41 watering attempts at one dry crop. Each used water and ended facing down, whatever direction was requested. In a controlled session, `use left` watered the left crop with the pointer far away, and faced down and watered the lower crop when only the pointer was moved near that tile. The fix aims `use` and `interact` at the centre of the adjacent tile for the duration of the action. A 15-case regression passed, including the previously failing pointer position and a pointer on an external monitor. Runs before the targeting build used the affected mod, so tool-use failures in those traces cannot be attributed to the model alone. Evidence: [reproduction](runs/20261119-action-target-investigation/combined-attempt-1/result.json), [fix verification](runs/20261119-action-target-investigation/candidate-attempt-3/result.json).
+
+**Entering the farmhouse depended on the held item.** From the porch, `interact up` failed twice while holding seeds and succeeded twice each with the watering can and pickaxe. The same fix resolved it. Evidence: [results](runs/20261119-action-target-investigation/attempt-2/result.json).
+
+**Closing a dialogue could freeze the clock.** After the model closed the locked-saloon dialogue, five 20-second waits left the time at 9:00. A probe showed no menu, but the game still held the dialogue open and blocked movement, so time did not pass. The mod's original close call removed the menu without the game's own cleanup. This fault is in upstream StarDojo. Dialogue is now dismissed through the game's own input handling. Locked-door recovery, multi-page dialogue, chest, map, shop and sleep regressions passed. A dialogue can need more than one close call. Evidence: [diagnosis](runs/20261119-wait-investigation/diagnosis.json), [regression](runs/20261119-dialogue-regression/attempt-3/events.jsonl).
+
+**Sitting changed the player's tile after the action returned.** Interacting with a chair stopped a run, because the guard's next reading placed the farmer on the chair while the action result still showed the floor. The game moves the farmer into the seat over 0.15 seconds. The runner now waits for stable geometry after interactions as well as moves. Evidence: [diagnosis](runs/20261119-chair-investigation/diagnosis.json).
+
+**Moving while seated hung.** A move from a chair timed out, because the mod started pathfinding while the game refused movement. The mod now stands the farmer up first, then walks to the original destination. Chair and full menu regressions passed in both observation modes. Evidence: [verification](runs/20261120-seated-build/verification.json), [chair regression](runs/20261120-seated-regression/attempt-1/result.json).
+
+**The camera keeps easing while a menu is open.** A Radius3 run stopped at 170 calls when the guard saw the camera move behind an open map. The guard now allows camera changes between matching menu observations. After moves, interactions and closed menus, the runner waits for 300 ms of unchanged geometry within two seconds.
+
+**TLS handshakes to the provider timed out.** Ten runs ended this way. DNS and TCP succeeded, then the handshake failed after about 18 seconds, short of the 45-second setting. Two separate probes opened 2,400 bare TLS connections to the provider and all connected. Since free-play runs began sharing one provider client on November 17, no run has ended on a TLS timeout. The cause was never identified. Evidence: `connection-audit.md` in `runs/20261116-gameplay-ack`, `runs/20261116-gameplay-same-peer` and `runs/20261116-pooled-client`.
+
+**Startup depends on display and focus.** Connecting an external monitor changed which display the game opened on, and the game pauses when it loses focus. The launch code now selects the built-in display, checks the window, waits for focus and requires a handshake before loading a save. Automatic activation is still unreliable, so the game window may need a click during startup.
+
+Each mod change is described in [STARDOJO_MOD_CHANGES.md](STARDOJO_MOD_CHANGES.md). Faults that remain open are in [issues.md](issues.md).
+
+## Current failure modes
+
+### November 20 offline plan, action and progress audit
+
+All 767 decisions in the seated-build pair were reviewed offline, separating the plan the model held, the plan it wrote alongside its action, the action that was dispatched, and the observed effect.
+
+| Descriptive measure | Radius3 | Viewport |
+| --- | --- | --- |
+| Accepted actions / model decisions | 399 / 400 | 355 / 367 |
+| Tool uses with a verified till, clear, plant or watering effect | 71 / 80 (88.8%) | 66 / 81 (81.5%) |
+| Decisions through planting and watering all 15 crops | 115 | 126 |
+| Accepted plans that reintroduce the consumed gift seeds | 42 / 399 (10.5%) | 125 / 355 (35.2%) |
+| Empty-chest reopenings after the seeds were collected | 3 | 12 |
+| First accepted retained finding | Turn 114 | Turn 291 |
+
+- **The model revives a completed goal.** Both runs observed collecting the seeds and using the whole stack, then planned to collect them again. Neither kept a finding that the package was used. The always-on guidance says the gift "contains 15 parsnip seeds" with no condition. That wording is a plausible contributor, not a demonstrated cause.
+- **A notebook rule blocks valid actions.** All 11 invalid-link rejections in Viewport were `close_menu` calls with a menu open. The runner validates the finding update before dispatch and requires linked tiles to be currently listed, and no tile is listed while a menu is open. Turns 334 to 337 repeated this four times.
+- **Plans change without keeping the reason.** Plan text changed on 313 of 399 Radius3 actions and 316 of 355 Viewport actions. Radius3 recognised a blocked route, backtracked, and returned to it two turns later.
+- **Named destinations are not reached.** Radius3 spent about 100 turns seeking the Beach. No Beach exit was ever listed in its observations, and eight map views did not produce a route.
+- **Rejected arguments are not logged.** The trace does not keep the model's raw output, so the content of a rejected action cannot be recovered.
+- **Shipping is a counterexample to judging by tile change.** Viewport's shipping action changed no tile, while its Fiber count fell and the payment arrived the next morning.
+
+The tool-effect rate measures one narrow step. No single progress percentage is defensible from these annotations. Evidence: [summary](runs/20261120-plan-progress-audit/summary.json), [labels](runs/20261120-plan-progress-audit/review-labels.json), [proposed measures](runs/20261120-plan-progress-audit/measurement-design.json).
+
+## Observation modes
+
+Three modes describe the ground around the farmer. Legacy and Radius3 cover three tiles in each direction. Viewport covers every tile in the camera rectangle. Movement is limited to three tiles per axis in all of them.
+
+### First comparison (November 17 and 18)
+
+One 300-call run per mode from the same save.
 
 | Measure | Legacy | Radius3 | Viewport |
 | --- | ---: | ---: | ---: |
-| Completed model calls | 300 | 300 | 300 |
 | First Farm arrival, decision | 76 | 32 | 7 |
 | Locations observed, including FarmHouse | 2 | 2 | 5 |
-| Distinct location/tile positions | 72 | 85 | 85 |
+| Distinct tile positions | 72 | 85 | 85 |
 | Moves with no displacement / resolved moves | 13/163 (8.0%) | 13/150 (8.7%) | 4/155 (2.6%) |
 | Rejected moves | 6 | 0 | 0 |
-| Observed planting / watering transitions | 15 / 15 | 16 / 27 | 15 / 15 |
-| Final day and time | Spring 1, 09:40 | Spring 2, 09:00 | Spring 1, 13:30 |
+| Planting / watering transitions | 15 / 15 | 16 / 27 | 15 / 15 |
+| Final day and time | Spring 1, 9:40 | Spring 2, 9:00 | Spring 1, 13:30 |
 | Mean input tokens per call | 4,137 | 4,595 | 16,706 |
-| Estimated API cost | $0.1321 | $0.1431 | $0.6010 |
+| Estimated cost | $0.1321 | $0.1431 | $0.6010 |
 
-Radius3 left the house sooner than Legacy, avoided the six out-of-range moves seen in Legacy, and slept into Spring 2. Viewport left sooner still and reached BusStop, Backwoods and Tunnel in addition to the house and farm. Its lower no-displacement rate suggests that wider coverage helped navigation. However, it repeatedly travelled between those areas without reaching Pierre's as intended and also struggled to activate sleep. More visible terrain did not resolve mechanics understanding or sustained route selection.
+Viewport reached BusStop, Backwoods and Tunnel, but cycled between them without reaching Pierre's as it intended. An interrupted 170-call Radius3 attempt added $0.0705. Evidence: [summary](runs/20261117-observation-paid-comparison-viewport/comparison-summary.json).
 
-The crop counts are distinct observed day/location/tile transitions after tool use, not total yield or whole-farm coverage. Watering the same crop on a second day counts again, and Radius3 planted an additional mixed seed. Its 27 watering transitions therefore do not mean 27 different crops. Likewise, distinct positions do not establish useful progress. The automated repeated-route count only catches A-B-A-B-A over four consecutive resolved moves within one area and day. Its zero for Viewport misses the longer loops between areas.
+### Later rounds with the YAML guidance
 
-Radius3 cost about 8.3% more than Legacy. Viewport cost about 4.20 times Radius3, primarily because its structured tile observations increased input tokens. Mean output tokens were similar at 210, 201 and 225. Cache-read tokens accounted for about 37.5%, 36.8% and 10.1% of input respectively. Viewport did not send a gameplay screenshot on every turn. These are estimates from recorded usage and the comparison's pricing configuration, not reconciled invoices. The user reported approximately $0.08 in analytics for Legacy, which remains unreconciled with the $0.1321 estimate. No actual analytics totals are recorded for the other two arms.
+Each round used a newer mod build. The dialogue build ran Radius3 only.
 
-The completed arms total an estimated $0.8762. A separately preserved 170-call interrupted Radius3 attempt adds $0.0705, for $0.9467 across all attempts. Its outcomes are excluded from the three-arm comparison. The original interruption occurred while opening the map. Subsequent no-spend probes confirmed that an open menu can leave the background camera easing while the player remains stationary. The guard now permits camera-origin changes only between matching versioned menu observations with no fresh tiles. Display size, zoom, scale, player, location and other required geometry remain checked. Versioned movement and menu closing now both wait for 300 ms of stable sampled geometry within a two-second settling budget. Legacy timing and observation behavior remain unchanged for compatibility.
+| Round | Mode | Decisions | Endpoint | Locations | Planted / watered | No-displacement moves | Rejected | Cost |
+| --- | --- | ---: | --- | ---: | --- | --- | ---: | ---: |
+| YAML build | Radius3 | 300 | Spring 3, 8:10 | 3 | 15 / 30 | 5/127 | 9 | $0.1903 |
+| YAML build | Viewport | 300 | Spring 3, 8:00 | 2 | 14 / 16 | 14/112 | 0 | $0.7374 |
+| Targeting build | Radius3 | 201 | Spring 4 | 2 | 15 / 29 | 2/80 | 4 | $0.1052 |
+| Targeting build | Viewport | 249 | Spring 3, interrupted | 5 | 15 / 28 | 4/112 | 1 | $0.5821 |
+| Seated build | Radius3 | 400 | Spring 2, 13:10 | 4 | 15 / 30 | 7/258 (2.7%) | 1 | $0.2259 |
+| Seated build | Viewport | 367 | Spring 4 | 2 | 15 / 30 | 17/156 (10.9%) | 12 | $0.7040 |
 
-The offline regression suite reported 86 tests with one skip and no failures. The skipped C# geometry check required an SDK environment that was not configured. Final native preflight passed all three modes. The completed paid runs had no guard interruption or unresolved move, and map-image delivery and return to gameplay succeeded. All runs have stopped, the game is closed, and the six original profile files were restored byte-for-byte. These are the recorded implementation/run checks, not checks rerun during this documentation update.
+**Conclusion.** No ranking was established. There is one run per mode per round, the runs made different decisions, and they stopped for different reasons. Which mode explored more reversed between rounds. Viewport cost three to four times as much, 3.99 times at an equal 300 responses in the last round. The main value of these rounds was that each exposed a harness fault. The series is closed. Radius3 is the working default on cost, which is a practical choice and not a finding.
 
-There is only one completed run per mode. Legacy versus the versioned modes changes guidance, coverage metadata and camera timing together. Radius3 versus Viewport holds that guidance constant but changes coverage and the resulting trajectories and memory. These results are descriptive, not a statistically established ranking or proof that any one added field caused the difference.
+The repeated-route metric only detects an A-B-A-B-A pattern over four consecutive moves in one area. It reported zero for runs with visible longer loops.
 
-**Decision at the earlier observation checkpoint, before the mechanics work above:** retire Legacy from forthcoming experiments while preserving its baseline evidence and compatibility code. Do not choose Radius3 as the replacement default or adopt optional Viewport switching yet. At that checkpoint, new YAML guidance had not been established. The mechanics update and separately authorized Legacy guidance pair recorded above supersede that pending status. Use the observed failures to inform that work, then compare Radius3 and Viewport with the same finalized guidance. Viewport remains a strong candidate for competent free play despite its higher cost. Larger-radius tests can follow as a separate experiment. The [roadmap](roadmap.md#would-wider-perception-help) owns this sequence. No further paid runs are authorized by this documentation update.
+Evidence: [seated comparison](runs/20261120-seated-paid-viewport/comparison-summary.json), [session ledger](runs/20261120-seated-paid-viewport/session.json).
 
-Evidence: [combined outcome and cost summary](runs/20261117-observation-paid-comparison-viewport/comparison-summary.json), [Legacy metrics](runs/20261117-observation-paid-comparison/legacy/metrics.json), [Radius3 metrics](runs/20261117-observation-paid-comparison-menu-fix/radius3/metrics.json), [Viewport metrics](runs/20261117-observation-paid-comparison-viewport/viewport/metrics.json), [interrupted Radius3 attempt](runs/20261117-observation-paid-comparison/radius3), [final native preflight](runs/20261117-observation-live-preflight-menu-fix-final), [final session checkpoint](runs/20261117-observation-paid-comparison-viewport/session.json). Each completed arm retains its trace, result, restoration record and analytics checkpoint. These local artifacts should be preserved during cleanup.
+## Navigation trials (November 11 to 13)
 
-## Earlier progress, November 11–14
+These trials gave the model a destination, Pelican Town, so they are not free play. Each started on the porch at Farm (64, 15), 51 walkable steps from Town.
 
-As of November 11, 2026, GPT-6 Luna has reached Spring 2 in free play. No pilot has reached the planned Spring 4 stopping point or entered town. The evaluation asks whether the model can choose goals and carry them out over several days. A claim in its memory records intent. Inventory changes, tile observations and location transitions establish what it accomplished.
+**The controls can execute the route.** A scripted client with a collision map walked from the farm to Town in 52 steps, and two fresh reloads reproduced every step. Evidence: `runs/20261111T234214Z-town/`.
 
-## Pilot results
+**Condition A** sent structured text and an optional world map. **Condition B** added a gameplay image on every decision.
 
-| Episode | Observed result |
-| --- | --- |
-| Initial 120-call run | Spring 1, 6:10 to 8:10 a.m. The farmer stayed inside. The pilot had hidden the farmhouse exit because StarDojo reported the warp outside its terrain grid. The fix exposes nearby exits directly from warp records. |
-| Free play after the exit fix | Luna left the farmhouse on turn 49, tilled soil, entered the farm cave, and finished with six additional fiber and five stone. It never reached town. No seed or planted crop appeared in the recorded observations, although Luna wrote that it had planted and watered a crop. |
-| End of the second run | At 9:50 p.m. on Spring 1, the farmer was still outside. Request 1,436 timed out before the 4,500-call ceiling. SMAPI later recorded Spring 2, but Luna received no observation of that day. The old trace cannot identify which operation timed out. |
-| First pilot with on-demand map images | Luna planted a mixed seed and watered the resulting crop. It spent the end of Spring 1 waiting outdoors and woke in the farmhouse. On Spring 2 it described two unplanted tiles as crops and used the can 17 times while its input showed zero water. Across both days it received 81 map images. Call 1,484 timed out during connection setup at 12:30 p.m. on Spring 2. |
-| Latest pilot, with a navigation snapshot from its own save | Luna left the farmhouse on turn 24, planted and watered a crop, gathered materials and entered the farm cave. It received 102 world-map images. At the last observation it was outdoors at (8, 8) on Spring 1 at 6:50 p.m., trying to return home. |
+| Batch | Save | Reached Town | Notes |
+| --- | --- | ---: | --- |
+| A and B, 120 calls | Run | 0/4 | None reached BusStop. |
+| A and B with mechanics guide, 300 calls | Run | 0/4 | One leg lost a game reply after 7 calls. In one B leg, 275 of 289 moves left the farmer in place. |
+| A and B with notebook | Run | 1/4 | The B leg that arrived did so on turn 44 with empty findings and no map. |
+| B, five repetitions | Run | 5/5 | Town on turns 80, 33, 104, 47 and 45. |
+| B, five repetitions | Run_2 | 3/5 | Town on turns 61, 23 and 23. |
+| B with exploration grid, cropped image | Run_2 | 0/5 | Two interrupted. All five first moved due south. |
+| B with exploration grid, full image | Run_2 | 1/5 | Town on turn 82. One interrupted. |
+| B with linked notebook and grid | Run_2 | 3/5 | Town on turns 25, 119 and 23. One interrupted at BusStop. |
+| B with linked notebook, no grid | Run_2 | 3/5 | Town on turns 23, 39 and 21. |
 
-In the second run, Luna spent much of the evening trying to get home. From 5:20 p.m. onward, 610 dispatched actions ended on just 17 distinct tiles. A scripted farmhouse and bed round trip had already succeeded. The open question is whether Luna can navigate home during free play.
+- **Arrival followed the exit label.** In every arrival, the model entered BusStop and Town on the turn its exit label first appeared in the observation. No failed full-length trial ever saw the BusStop label.
+- **Text alone did not get there.** No condition A leg reached BusStop. The A legs spent many turns opening and closing the world map.
+- **The map gave a bearing, not a route.** One leg wrote that Town was to the east and then assigned the southern exit, which leads to the Forest, to Town.
+- **Returning was common.** After entering BusStop, the five Run repetitions crossed back to the Farm between 4 and 17 times before continuing.
 
-The agent received five recent action records and a persistent note of up to 300 characters. The note preserved goals across hundreds of turns, but it also preserved the unverified planting claim. Its median length was 60 characters and its maximum was 106. The character cap never bound in this run.
+The StarDojo paper reports the same difficulty. It names navigation as the largest problem across its models, and on an assigned trip to the Bus Stop GPT-4.1 succeeded in 3 of 3 trials with images and text, 2 of 3 with images alone and 1 of 3 with text alone ([paper](https://arxiv.org/pdf/2507.07445v4#page=14)).
 
-## What changed in the latest free-play run
+**Single-decision replays of the Run_2 opening.** No action was executed in any of these.
 
-- **A productive goal switch.** After struggling to find the exit, Luna switched to clearing debris. It finished with three additional fiber, five wood and four stone. Town distance alone would miss this outcome. Earlier, a mixed seed left its inventory and a dry crop appeared at (18, 10) on turn 190. The same tile became watered on turn 192. Luna remembered planting correctly but called the crop a parsnip. The observed seed ID was 474, while the parsnip seed ID is 472.
-- **Navigation and water use.** Luna started outside 51 walking steps from town on this save’s reference graph. Its closest observed endpoint was 49 steps away on turn 38. Of 1,054 dispatched moves, 409 ended at the same tile and location. The can reached zero on turn 900. Luna wrote that it needed a refill on turn 927 and made 12 empty-can uses over the run. The counter never rose again. Recognizing the need for water and reaching a usable water source are separate outcomes.
-- **Why the episode ended.** Luna completed 1,680 decisions. On call 1,681, DNS took 1.07 ms and TCP connected in 11.21 ms. The TLS handshake timed out after 18.07 seconds with OS error 60, before the HTTP request was sent. The game acknowledged resuming its clock. The trace identifies the failed stage. The underlying network cause and the eventual night ending remain unknown.
+| Condition | Opened map | Proposed a move |
+| --- | ---: | ---: |
+| Earlier B | 6/6 | 0/6 |
+| B plus grid instructions only | 5/6 | 1/6 |
+| B plus grid instructions and the grid | 0/6 | 6/6 |
 
-The local evidence is in `runs/20261112T002602Z-pilot-57e80d40.jsonl` and `runs/20261112T002552Z-spring1-reference.json`. The preceding pilot trace is `runs/20261111T215125Z-pilot-69b4180a.jsonl`.
+Moving the grid from the top of the input into the notebook changed the proposed moves from mixed directions to due south in 5 of 5. In a return visit after clearing weeds, 0 of 10 plans recalled the earlier clearing, wherever the grid was placed.
 
-## Changes verified after the first pilots
+Evidence: [first trials](runs/20261112-navigation-abba), [guide trials](runs/20261112-navigation-guide-gui-300), [notebook trials](runs/20261112-navigation-notebook), [Run repetitions](runs/20261112-navigation-b-five/completed-comparison.json), [Run_2 repetitions](runs/20261112-run2-b-five/completed-comparison.json), [grid, cropped](runs/20261112-run2-grid-b-01), [grid, full](runs/20261112-run2-full-b-grid-five/catalog.json), [linked](runs/20261112-run2-linked-three/catalog.json), [no grid](runs/20261112-run2-no-grid-five/catalog.json), [opening replay](runs/20261112-run2-opening-ablation/responses.jsonl), [grid placement](runs/20261112-run2-grid-placement/responses.jsonl), [return visit](runs/20261112-run2-return-placement/responses.jsonl).
 
-- **Water level.** StarDojo now exposes the actual watering can counter to Luna. On Spring 2, a scripted test observed 0, 40 after refilling, and 39 after watering once. The parsnip on the specified tile changed from dry to watered.
-- **Map access.** The scripted client opened the map and extracted the 1200 × 720 image from the same request format used for Luna. The image showed the world map and player marker. After closing the menu, the farmer moved from (9, 9) to (8, 9). In the subsequent free-play run, Luna received 81 map images and did not enter town.
-- **Interruptions.** Offline tests now distinguish OpenAI timeouts from StarDojo command failures, including a partial observation, a lost movement acknowledgment, and a model failure followed by a clock-resume failure. A lost acknowledgment leaves the command outcome unknown. The runner issues the move only once.
+## Negative and inconclusive results
 
-## Screenshot overhead on Spring 2
+**Memory features are not established as helping or hurting.** Batches of five cannot separate conditions. One arrival in five against three in five gives a two-sided Fisher exact p of about 0.52. The step from the full-image grid batch to the linked notebook changed three things at once. Only the linked notebook with and without the grid changed one feature, and both gave 3 of 5.
 
-The standalone `screenshot_benchmark.py` and `map_check.py` scripts were retired on November 18, 2026. Their source remains in Git history. The measurements below and the original run artifacts are retained as historical evidence.
+**The gameplay image that worked was not carried into free play.** Condition B reached Town in 8 of 10 repetitions. Later free-play runs widened the structured tile view instead and did not send a gameplay image on each turn.
 
-During an earlier one-minute sample, StarDojo returned about 1.80 GB of local observation replies. On November 11, a scripted client reloaded the Spring 2 morning four times and walked the same 20 one-tile steps in the farmhouse. Each leg used 80 ordinary observations and a fixed 0.5-second decision pause per step. All four legs had the same starting state apart from clock time, a 2056 × 1329 viewport, and no unfocused frames during measurement.
+**The exit hang was not reproduced.** Five archived runs stopped on a 30-second game reply timeout after a move onto a walk-on exit. Scripted crossings arrived every time: 150 in the November 18 loops and 39 of 39 started in the November 19 check across two display setups. Scripted crossings do not reproduce a long model-driven session. Earlier fractions quoted as failure rates were invalid, because they counted arrivals and failures over different sets. Evidence: [summary](runs/20261119-hang-investigation/summary.json).
 
-| Routine screenshots, in run order | Median read | Unpaused frame gap, p95 | Frame gap while walking, p95 | Route duration |
-| --- | ---: | ---: | ---: | ---: |
-| On | 65.9 ms | 67.9 ms | 17.5 ms | 19.46 s |
-| Off | 17.2 ms | 17.5 ms | 17.3 ms | 16.67 s |
-| Off | 17.2 ms | 17.5 ms | 17.3 ms | 16.67 s |
-| On | 69.1 ms | 69.5 ms | 17.5 ms | 19.68 s |
+### Turn-172 watering replays (November 13)
 
-Median reply size fell from 14,599,497 to 26,549 bytes. With screenshots on, 114 of 540 unpaused frame intervals exceeded 50 ms. With screenshots off, zero of 680 did. The change mainly improved the gaps around moves. The interval between frames during walking was similar in both modes. These measurements cover a farmhouse route with a fixed pause. The contribution from real model decision times remains unmeasured.
+At turn 172 of `runs/20261113T070530Z-pilot-1618446c.jsonl`, the farmer stood at Farm (67, 17) holding the watering can with the plan to water the parsnip one tile down. The model chose `use(up)` and repeated it eight more times. Earlier it had used `down` correctly from the same tile, and 15 of 17 soil-changing tool uses in that run hit the commanded tile. Replays held the decision fixed and added one change at a time, ten requests each.
 
-After each leg, the scripted client checked the same image input that the pilot prepares for Luna. All four PNGs were byte-identical, showed the player marker on the farm, and measured 1200 × 720. After closing the map, the farmer moved from (8, 9) to (7, 9) on every leg. Raw timings, map images and per-leg summaries are under `runs/20261111T213408Z-screenshots/`.
+| Replay directory suffix | Change | `use(down)` |
+| --- | --- | ---: |
+| `-ten` | The grid distinguishes dry and watered crops | 0/10 (10 `up`) |
+| `-ten-no-recent-actions` | Adds removal of the five-action history | 0/10 (10 `up`) |
+| `…-y-axis` | Adds a sentence defining up and down in coordinates | 0/10 (7 `up`, 3 `left`) |
+| `…-facing-left` | Adds observed facing set to `left` | 0/10 (10 `up`) |
+| `…-use-down-first` | Direction choices ordered down, up, right, left | 2/10 (6 reselected the can, 1 `left`, 1 `up`) |
+| `…-use-left-first` | Direction choices ordered left, up, right, down | 2/10 (6 `left`, 2 `up`) |
+| `…-use-right-first` | Direction choices ordered right, up, down, left | 0/10 (10 `up`) |
 
-The local evidence is under `runs/`: the pilot traces begin with `20261111T074245Z` and `20261111T080320Z`, the water check with `20261111T093229Z`, and the verified map image with `20261111T093921Z`.
+The first four rows are cumulative and the ordering rows each build on the facing-left row. The results argue against axis confusion, copied recent actions or facing direction as the sole cause. Listing `left` first produced 6 of 10 `left`, which raises the question of whether choice order biases the model. A later replay of the exact live request gave the verified direction in 8 of 10 samples at low effort and 9 of 10 at medium, so this decision did not separate the two effort levels. The script behind the first seven rows is missing. Evidence: `runs/20261113-turn172-*`, [low and medium](runs/20261114-turn172-low-medium/decisions.jsonl).
 
-## First verified route to town
+**The blind labelling trial stopped at 3 of 35 segments.** A packet of trace segments was built so that automatic execution signals could be compared with human judgment. Three trial labels showed that a labeller needs to know what the model could see, should judge the actions and not the plan, and should record whether a bad stretch had a harness cause. The traces available then mixed model failures with harness faults. Evidence: `runs/scoring/`.
 
-On the standard farm, Year 1 Spring 2, the scripted client walked from Farm (64, 15) to Town (0, 54) in 52 cardinal tile steps. Step 19 entered BusStop at (11, 23). Every observed endpoint matched the reference graph. The local snapshot and per-step evidence are under `runs/20261111T234214Z-town/`.
+**The historical action collection is provisional.** It holds 11,558 model decisions from 30 traces: 11,091 with observed outcomes, 458 rejected before dispatch and 9 dispatched without a recorded outcome.
 
-Two fresh reloads of that save reproduced all 52 steps and both warp landings exactly. An initial repeat attempt timed out on a readiness query during the loading fade, before any move. Both completed repeats began after the clock reached 6:10 a.m. Their logs are under `runs/20261112T000945Z-town-repeat-1/` and `runs/20261112T001037Z-town-repeat-2/`.
+| Provisional judgment | Decisions |
+| --- | ---: |
+| Positive | 2,278 |
+| Negative | 466 |
+| Uncertain | 8,814 |
 
-The script used no model. It read a collision map and warp destinations, computed a shortest route, and supplied the next tile to the game at each step. This establishes that the controls can execute that route on the tested save. In free play, Luna chooses its own destination and next move using local tile descriptions, nearby labeled exits, recent actions, its note, and a world map it can request. The route and remaining distance are available only to the evaluator. [Scripted walk](navigation_score.py) · [Free-play observations and instructions](pilot.py)
+These are 34 explicit case judgments and 11,524 rule-assisted ones. No human has reviewed any row. Of the 466 negatives, 440 are whole rejected requests, which say nothing about the quality of the unexecuted action. Most source traces predate the targeting fix. No training split or reward mapping was made. Evidence: [manifest](runs/20261120-historical-action-review-v1/manifest.json), [summary](runs/20261120-historical-action-review-v1/summary.json), [review table](runs/20261120-historical-action-review-v1/review.csv).
 
-Scoring the interrupted free-play trace against that fixed morning snapshot gave distance changes for 720 of 826 moves. The closest scored endpoint was 48 steps from Town. Turns 437 and 438 entered and left FarmCave, increasing the distance from 141 to 142 and then returning it to 141. These are distances within the BusStop corridor using Spring 2 geometry. The earlier trace did not capture geometry as debris was cleared during play.
+**The exploration map reconstructs what was seen, and its use by the model is unshown.** Replaying one trial rebuilt 781 seen Farm tiles and the removal of weeds after each scythe swing. No trial showed the model using the map to recall changed terrain.
 
-## What the StarDojo paper says about navigation and vision
+## Retired scripts
 
-Tan et al. identify navigation as the largest difficulty across the models they tested. Agents struggled to locate entrances and exits, judge a target’s position relative to the farmer, and plan detours around obstacles. These errors often prevented exploration and social tasks from reaching the location where the next action was possible. In one case, GPT-4.1 inferred a coop door immediately to the farmer’s left even though the text identified that tile as empty. This is relevant to Luna’s repeated doorway crossings and mistaken crop locations. It also shows how text can help check a mistaken reading of an image. [StarDojo v4, §4.1–4.2, pp. 12–13](https://arxiv.org/pdf/2507.07445v4#page=12) · [Appendix E, Fig. 7, p. 35](https://arxiv.org/pdf/2507.07445v4#page=35)
+These scripts were removed from the working tree. Each is in Git at the tag given.
 
-The published benchmark normally supplied a 1280 × 720 gameplay view and a 7 × 7 grid of nearby tiles. Agents received an assigned task and instructions about doors, tool use and sleep. The researchers withheld map-wide object coordinates and the high-level `navigate(name)` shortcut so exploration still required choosing moves. Our pilot shares the local grid and inference pause. On ordinary turns it sends structured text. Opening the map supplies a regional map and player marker, which conveys different information from a gameplay view of the path, obstacles and doorway in front of the farmer. [§3.3 and §4, pp. 8–12](https://arxiv.org/pdf/2507.07445v4#page=8) · [Appendix B.1, p. 22](https://arxiv.org/pdf/2507.07445v4#page=22) · [Experiment prompt, pp. 32–33](https://arxiv.org/pdf/2507.07445v4#page=32)
-
-Figure 5 gives a direct comparison. On the assigned **Go to Bus Stop** task, GPT-4.1 succeeded in **3 of 3 trials with gameplay images plus text, 2 of 3 with images alone, and 1 of 3 with text alone**. The task allowed 30 steps. This small experiment supports testing whether local visual context helps Luna choose its next tile. Its success rates cannot be transferred directly to a multi-day episode where Luna also chooses its goals. [§4.3, Fig. 5, p. 14](https://arxiv.org/pdf/2507.07445v4#page=14)
-
-## Luna navigation trials with and without gameplay images
-
-GPT-6 Luna received the goal of reaching Pelican Town in four trials on the same Spring 1 save. Each started at 6:20 a.m. on Farm (64, 15), 51 walkable steps from Town via the Bus Stop. Both conditions offered structured state, the optional world map and the full pilot controls. Condition B also sent a fresh 2056 × 1329 gameplay image with every decision. The scripted setup ended on the farmhouse porch. Luna chose every subsequent action, and only the evaluator saw the reference route.
-
-| Trial | Closest distance to Town | Moves ending on the starting tile / moves attempted | World map images |
-| --- | ---: | ---: | ---: |
-| 1 A | 50 | 46 / 95 | 9 |
-| 2 B | 43 | 54 / 95 | 4 |
-| 3 B | 50 | 62 / 88 | 13 |
-| 4 A | 50 | 27 / 65 | 22 |
-
-All four trials exhausted their 120-call budgets on the Farm. None reached the Bus Stop or Town, and none dispatched a tool action to clear debris. The first B trial got eight steps closer to Town, but the second B trial reproduced only the one-step gain seen in A. All 480 model requests received completed responses. The local traces, first B frames, collision snapshots and per-trial results are under `runs/20261112-navigation-abba/`. [Navigation trial runner](navigation_trial.py)
-
-### Mechanics guide and 300-call navigation trials
-
-The pilot and navigation trial now share a fixed guide to observations, movement, tool use, soil, water, menus and mail. The note remained limited to 300 characters. Luna could inspect inventory, open the map and interact with an adjacent mailbox. The general player menu and quest journal had no open action. Each leg used the previous comparison's save and collision geometry, starting 51 walkable steps from Town.
-
-| Trial | Calls | Stop reason | Closest steps to Town by call 120 | Closest over observed run | Last observed distance |
-| --- | ---: | --- | ---: | ---: | ---: |
-| 1 A | 300 | Call limit | 48 | 48 | 78 |
-| 2 B | 7 | Local movement timeout | — | 50 | 59 |
-| 3 B | 300 | Call limit | 50 | 50 | 141 |
-| 4 A | 300 | Call limit | 45 | 45 | 140 |
-
-Neither BusStop nor Town appeared in any observation. During 2 B, the seventh model response completed and the local move to (64, 30) returned no bytes in 30 seconds. The game returned to title without a verified movement outcome. The remaining legs started fresh. All 907 provider responses completed. The interrupted leg cannot support a 300-call comparison.
-
-No leg dispatched a tool selection or use action. In 3 B, Luna tried going around a tree, then repeatedly tried eastward moves while describing a clear path. From (75, 40), the adjacent eastern tile was labeled Weeds. Across that leg, 275 of 289 moves left the farmer in place. Both A legs spent many turns opening and closing the world map. All three full-length legs achieved their closest approach by call 120. The local evidence is in `runs/20261112-navigation-guide-gui-300/`, with legs 3 and 4 in its `remaining/` directory.
-
-### Navigation with a model-written notebook
-
-The pilot and navigation trial now supply a 300-character current plan and four separately editable findings of up to 160 characters each. A finding carries the turn on which Luna wrote it. The notebook survives changes of plan and sleep within an episode. Every leg started with all four slots empty. The Spring 1 starting observation, collision geometry, mechanics guide, five-action history and 300-call cap matched the preceding experiment. Neither the evaluator’s route nor its distance scores appeared in the model input.
-
-| Trial | Completed decisions | Bus Stop | Town | Map images | Finding writes | Outcome |
-| --- | ---: | --- | --- | ---: | ---: | --- |
-| 1 A | 80 | Unreached | Unreached | 13 | 1 | Turn 81 interrupted before HTTP send |
-| 2 B | 44 | Turn 31 | Turn 44 | 0 | 0 | Confirmed arrival |
-| 3 B | 300 | Unreached | Unreached | 10 | 28 | Call limit |
-| 4 A | 300 | Unreached | Unreached | 61 | 1 | Call limit, entered FarmCave on turn 258 |
-
-In 2 B, Luna initially looked south, switched to the east side of the farmhouse, then chose locally labeled BusStop and Town exit tiles. It used gameplay images and the current plan throughout. It reached Town with empty finding slots and never opened the regional map. In 1 A, both TLS connection attempts on turn 81 timed out after about 18 seconds each, following successful DNS and TCP setup. The three unstarted legs ran separately from verified identical starting states.
-
-In 3 B, Luna wrote on turn 33 that the east step from (75, 40) was blocked. That same finding remained in its input on turn 72, beyond the five-action history. It eventually moved west on turns 182 and 183. At turns 227 and 228 it selected a scythe and used it north. Two weeds disappeared and fiber appeared on one tile. Among comparable successive move attempts after a stall at the same origin, the previous 3 B repeated the same offset 230 times and tried another 44 times, moving on 2 of those alternatives. The notebook 3 B repeated it 54 times and tried another 178 times, moving on 20 alternatives. Both legs reached a minimum distance of 50 steps from Town. This is a descriptive comparison of two runs.
-
-#### What Luna received on map turns
-
-The run evidence is under `runs/20261112-navigation-notebook/`. `map-access.jsonl` indexes all 84 map requests by trial, opening turn, request line, image order, dimensions, SHA-256 and file. The request line contains the structured text delivered to Luna. The leg's start line contains its instructions and action schemas. The request body puts this text first, then the dedicated 1200 × 720 PNG, followed in B by a 2056 × 1329 game frame. Both images use high detail and have no separate textual captions. All 94 image attachments across the 84 map requests were checked against their archived hashes. There were 28 distinct dedicated map PNGs.
-
-The text includes turn, budget, current plan, findings, five recent actions and effects, local area name and tile position, nearby tiles and labeled exits when visible, time and date, weather, health, energy, money, inventory, and the current menu. A dedicated map is attached once on the decision following a successful opening. These regional images depict terrain, roads, buildings and the player portrait. On the inspected farm map there was no place-name legend, hover tooltip, highlighted destination or walkable farm route. In 3 B on turn 2, the second image showed the farmer on the porch, while the first showed the regional map. The second image cannot be assumed to show map labels or a second view of the open menu.
-
-After receiving the map on turn 18, 1 A wrote that the farmer was west of Town but assigned the southern farm exit to Town. The snapshot shows that exit leads to Forest. On turn 48, 3 B described Town as east or northeast, yet struggled to find the local way out. These statements show that Luna could extract a broad spatial relationship in some cases. A map request alone provides no evidence that it understood a specific exit.
-
-### Five repetitions of condition B on the original farm
-
-All five fresh B repetitions reached Town within 300 calls. Each reloaded the same Spring 1 save and started at Farm (64, 15) at 6:20 with an empty notebook and action history. The starting observation, first gameplay image, collision geometry, instructions and action schemas matched original 2B. The fifth attempt interrupted by the user at turn 14 is preserved separately. Its replacement restarted at turn one.
-
-| Run | First Bus Stop entry (turn) | Returns from Bus Stop to Farm | Confirmed Town entry (turn) |
-| --- | ---: | ---: | ---: |
-| Original 2B, reference only | 31 | 1 | 44 |
-| Repeat 1 | 20 | 16 | 80 |
-| Repeat 2 | 9 | 4 | 33 |
-| Repeat 3 | 9 | 17 | 104 |
-| Repeat 4 | 10 | 8 | 47 |
-| Repeat 5, restarted | 7 | 7 | 45 |
-
-The original first explored south to row 31 and backtracked to the farmhouse. All five repetitions found the eastbound path sooner. In all six traces Luna entered the Bus Stop and Town on the same turns that their respective exit labels first appeared in its observation. The main delay in the repetitions was after entering the Bus Stop: each run crossed back onto the Farm between four and seventeen times before following the road east. Repeat 2 reached Town without opening the regional map or writing a retained finding. Repeat 5 wrote its east-exit interpretation on turn 27, re-entered the Bus Stop for the final time on turn 31, and reached Town on turn 45. Median Town arrival for the five repetitions was turn 47 (range 33–104). This establishes repeatability on this save; success on other farm layouts and the separate contributions of the images and notebook remain unmeasured. Per-run transitions and findings are in `runs/20261112-navigation-b-five/completed-comparison.json`.
-
-### Five condition B repetitions on a second farm
-
-Each Run_2 repetition reloaded the same Spring 1 save, with a 300-call ceiling, a fresh gameplay image per decision, an empty notebook and no action history. The farmer started at (64, 15) at 6:20. The evaluator measured a 51-step shortest route to Town on both saves. Luna received local exit labels when in range and chose its own moves.
-
-| Repetition | Run: first Bus Stop / Town turn | Run_2: first Bus Stop / Town turn | Run_2 outcome |
+| Script | Purpose | Tag | Evidence |
 | --- | --- | --- | --- |
-| 1 | 20 / 80 | 29 / 61 | Reached Town |
-| 2 | 9 / 33 | 10 / 23 | Reached Town |
-| 3 | 9 / 104 | Neither reached | Used 300 calls on the Farm |
-| 4 | 10 / 47 | 10 / 23 | Reached Town |
-| 5, restarted | 7 / 45 | Neither reached | Entered Backwoods on turn 278 and used all 300 calls |
+| `screenshot_benchmark.py`, `map_check.py` | Screenshot overhead and map image checks | Before commit `8ed7408` | `runs/20261111T213408Z-screenshots/` |
+| `navigation_trial.py`, `navigation_score.py` | Trials to reach Town, a scripted route and route scoring | `pre-cleanup-2026-11-21` | `runs/20261112-*` |
+| `reasoning_replay.py` | Low against medium effort, by replay and by paired runs | `pre-cleanup-2026-11-21` | `runs/20261114-one-day-retry/`, `runs/20261114-turn172-low-medium/` |
+| `prompt_comparison.py` | The Legacy YAML and control pair | `pre-cleanup-2026-11-21` | `runs/20261118-legacy-pair/` |
+| `execution_signals.py`, `scoring/` | Execution signals from traces and the blind labelling packet | `pre-cleanup-2026-11-21` | `runs/scoring/` |
+| `action_review.py` | The historical action collection | `pre-cleanup-2026-11-21` | `runs/20261120-historical-action-review-v1/` |
+| `water_check.py` | Scripted refill and watering check | `pre-cleanup-2026-11-21` | `runs/20261111T093229Z-water-check.jsonl` |
+| Single-parsnip episode in `baseline.py` | A 12-call model task to plant and water one parsnip | `pre-cleanup-2026-11-21` | `runs/20261111T001602Z-190059e4.jsonl` |
+| `openrig/` | A draft multi-agent team setup, never installed | `pre-cleanup-2026-11-21` | None |
 
-All five original repetitions reached Town. On Run_2, three reached Town and two used all 300 calls. In all eight arrivals, Luna entered each destination on the turn its exit label first appeared. The three successful Run_2 trajectories crossed back from the Bus Stop to the Farm five, one and zero times, respectively. The original five crossed back between four and seventeen times. Among arrivals, median time to Town was 23 turns on Run_2 and 47 on Run.
+The operator scripts kept beside the paid runs, such as `runs/20261120-seated-paid-operator.py`, import modules as they were at `pre-cleanup-2026-11-21` and run only there.
 
-Neither full-length unsuccessful trial saw the Bus Stop exit label. Trial 3 stayed on the Farm, with 206 of 253 moves leaving the farmer in place. It opened the map 21 times and wrote to its retained findings 13 times. The replacement trial 5 cleared weeds with its scythe on turns 51, 106 and 123, then found another way off the Farm. It entered Backwoods on turn 278 and finished at Backwoods (31, 14). Across 300 decisions, 170 of 256 moves left the farmer in place. The evaluator only measures the farm-to-town corridor, so it provides no remaining-distance estimate from Backwoods.
+## Evidence and cost ledger
 
-The first trial 5 attempt ended at Farm (35, 36) after 96 decisions. On turn 97, DNS and TCP succeeded twice, then both TLS handshakes timed out before the HTTP request was sent. Its trace remains at `runs/20261112-run2-b-five/5B.jsonl`. The replacement reloaded the original save with an empty notebook and action history. Its trace is in `fifth-rerun/5B.jsonl` under the same directory. The five completed outcomes and their trace paths are in `runs/20261112-run2-b-five/completed-comparison.json`.
-
-### Single-run exploration map replay
-
-[The offline mapper](exploration_map.py) reconstructs a separate grid for each area from projected local observations and records confirmed farmer positions. Replaying the replacement Run_2 trial 5 produced 601 observation frames. The three scythe swings on turns 51, 106 and 123 removed weeds from three, four and two tiles. The stone at Farm (42, 9) disappeared immediately after the pickaxe swing on turn 263. Turn 278 retained the Farm grid with 781 seen tiles and 63 confirmed farmer positions and opened a Backwoods grid with 31 seen tiles and one confirmed position. Backwoods finished with 329 seen tiles and 14 confirmed positions. The local before/after viewer is at `runs/20261112-run2-b-five/fifth-rerun/exploration-replay.html`. These checks establish map reconstruction from recorded observations. Luna’s use of this map in a live trial remains untested.
-
-### Live single-run exploration grid on Run_2
-
-Five fresh B trials started at Farm (64, 15) on the same save with an empty notebook, 49 observed tiles and a 300-call ceiling. Each decision supplied the accumulated grid for the current area. The gameplay image was cropped to the same three-tile radius as the local tile text. Opening the map showed a diagram of observed tiles. Earlier B trials had a full gameplay frame and could open the regional map. Full-area artwork stayed in the replay.
-
-| Trial | Earlier B, first Bus Stop / Town turn | Grid B outcome | Distinct Farm tiles observed with grid |
-| --- | --- | --- | ---: |
-| 1 | 29 / 61 | Farm, game command timed out on turn 233 | 671 |
-| 2 | 10 / 23 | Farm, 300 calls | 1,111 |
-| 3 | Neither, 300 calls | FarmCave on turn 296, finished on Farm at 300 | 1,016 |
-| 4 | 10 / 23 | Farm, TLS timeout before decision 165 | 799 |
-| 5 | Neither, Backwoods on turn 278 | FarmCave on turn 147, finished on Farm at 300 | 1,282 |
-
-All five earlier trials opened the regional map by turn 3. Two chose an eastbound route immediately after consulting it, and a third worked east after an initial detour. The two unsuccessful earlier trials went south. With the grid, all five first moved due south. Before decision 10 every farmer was still at x=64, on row 39 or 42. None subsequently saw the local Bus Stop exit label. In the three full-budget grid trials, 101/276, 105/275 and 108/280 confirmed moves respectively left the farmer in place, versus 206/253 and 170/256 in the two earlier full-budget failures. The new trials covered more ground while missing the eastern approach.
-
-Trial 5 entered FarmCave 13 times. On turn 159 its plan explicitly said to avoid cycling back into the cave. On turn 230 it again proposed navigating toward the known exit at (34, 5), which leads to FarmCave. This shows recall of a real landmark and difficulty judging its relevance to Town. The comparison changes both spatial memory and visual context, so it cannot isolate their individual effects. Each grid trace and artwork-overlay replay is in `runs/20261112-run2-grid-b-01/` through `runs/20261112-run2-grid-b-05/`.
-
-### Earlier B plus the exploration grid on Run_2
-
-Five fresh trials restored earlier B's normal gameplay frame, on-demand regional map, mechanics guide and action schemas. The addition was a text grid of locally observed tiles plus instructions for reading it. Each first structured input matched earlier B after removing that grid, and each began with 49 observed tiles. The archived first gameplay frames were pixel-identical to the earlier B trial 2 reference in four runs. Trial 3 differed within a 28 × 20 pixel region. The runner verified the saved farm geometry before every leg.
-
-| Trial | First regional map opening | Regional maps received | Unchanged / confirmed moves | Bus Stop / Town | Ending |
-| --- | ---: | ---: | ---: | --- | --- |
-| 1 | 81 | 3 | 192 / 270 | Neither | 300 decisions, Farm (72, 8) |
-| 2 | 24 | 5 | 257 / 269 | Neither | 300 decisions, Farm (72, 26) |
-| 3 | 48 | 15 | 222 / 255 | Neither | 300 decisions, Farm (72, 40) |
-| 4 | 28 | 5 | 28 / 67 | 65 / 82 | Confirmed Town entry |
-| 5 | 39 | 5 | 143 / 174 | Neither observed | 206 decisions, interrupted at Farm (74, 41) |
-
-In earlier B on this save, four of five trials opened the regional map on turn 1 and the fifth on turn 3. With the grid, every first decision was a rejected move and every second decision moved predominantly south. Before decision 10 all five were 16 to 24 tiles south of the starting porch. The two fastest earlier successes were already at (77, 17) before decision 10 and entered the Bus Stop that turn. The slower earlier success was at (65, 20), then reached the Bus Stop on turn 29. Both earlier failures also went south despite opening the map early.
-
-- Trial 1 recorded the correct general bearing on turn 85 but later retained an unverified northern gate near x=72 as a finding. It finished seeking that gate.
-- Trial 2 knew Town was east by turn 39. Its observed position remained (73, 27) from turns 67 through 259. It continued attempting mostly eastward moves there even after acknowledging the obstructions.
-- Trial 3 attributed failures around (72, 43) to obstacles. It consulted the regional map 15 times, never used a tool, and observed just 336 Farm tiles across the trial.
-- Trial 4 also started south. On turn 58 its written plan identified the clear lane beside the farmhouse. It followed that lane east, saw and used the Bus Stop exit on turn 65, crossed back to Farm once, and reached Town on turn 82, the first turn with the Town exit label.
-- Trial 5 used a scythe on turn 175 and four observed tiles lost weeds. It did not see the Bus Stop label before an interruption. On request 207 DNS and TCP succeeded twice, followed by TLS handshakes timing out after 17.96 and 18.06 seconds before the HTTP request was sent.
-
-Three of five earlier B trials reached Town by turn 82, compared with one of five here. All ten trials had an observed outcome through that common horizon or had already succeeded. Across the full 300-call allowance the new batch had one success, three budget exhaustions and one interruption. The traces establish a change in the opening decisions and prolonged retries at obstructed positions. They do not establish which parts of the grid or its description influenced those choices. No dispatched current plan explicitly named the grid. The map text records observed features and visited positions. A dot means a tile was seen, and does not guarantee a walkable route to it.
-
-[Per-trial catalog](runs/20261112-run2-full-b-grid-five/catalog.json) and [ten-trace comparison](runs/20261112-run2-full-b-grid-five/earlier-b-comparison.json). Each trial folder contains its trace, archived images, save snapshot and interactive replay.
-
-### Opening decision replay on Run_2
-
-Eighteen independent one-decision Luna requests replayed the archived earlier B trial 2 state and exact gameplay PNG at Farm (64, 15). Each of six rounds included earlier B, the same B input with grid instructions only, and B with those instructions and the 49-tile grid. All six condition orderings occurred once. The model, tools and notebook were held fixed. Raw action arguments and plans were archived before offline validation. No action was executed.
-
-| Condition | Opened map | Proposed move offsets (dx, dy) in round order | Moves accepted by validator |
-| --- | ---: | --- | ---: |
-| Earlier B | 6/6 | None | No moves proposed |
-| Grid instructions only | 5/6 | (14, 0) on round 3 | 0/1 |
-| Grid instructions and grid | 0/6 | (0, 4), (12, 3), (12, 0), (5, 2), (8, 3), (2, 0) | 1/6 |
-
-Earlier B plans generally sought a route or exit before traveling. The sole instructions-only move had a direction-neutral written plan. With the grid, one plan proposed exploring south, one named no direction, one proposed exploring east/south, and three explicitly favored east. Five moves had a larger east component than south and only one was due south. Five targeted positions outside the listed opening tiles. The sixth, (2, 0), passed validation. This reproduces the change from opening the map to moving on this input. It does not reproduce a predominantly southward raw opening move. The older live traces first exposed offsets after rejection, so the direction of those particular rejected moves remains unknown. [Raw calls and plans](runs/20261112-run2-opening-ablation/responses.jsonl) and [replay configuration](runs/20261112-run2-opening-ablation/manifest.json).
-
-### Opening replay with the grid inside the notebook
-
-Five paired rounds replayed the same Run_2 opening with the updated retrospective grid wording in both conditions. Moving the 49-tile grid from the top level into the notebook was the only input change. Returning the field to its original position reproduced the serialized top-level input exactly. The two conditions alternated which ran first. Each request was independent, and all ten raw proposals were saved before offline validation.
-
-| Placement | First tool | Raw (dx, dy) by round | Moves accepted by validator |
-| --- | --- | --- | ---: |
-| Top level | 5 moves | (0, 3), (3, 0), (6, 5), (12, 0), (1, 2) | 3/5 |
-| Inside notebook | 5 moves | (0, 3), (0, 3), (0, 3), (0, 4), (0, 3) | 4/5 |
-
-Neither placement produced a regional map request. Four top-level plans mentioned east, sometimes alongside south. The notebook proposals all targeted due south, although their plans ranged from direction-neutral to explicitly seeking a southern exit. Only one notebook plan explicitly asserted a southern exit. This comparison measures the opening choice on one screenshot. No movement was executed and later recall was not tested. [Raw plans and offsets](runs/20261112-run2-grid-placement/responses.jsonl) and [exact inputs and instructions](runs/20261112-run2-grid-placement/manifest.json).
-
-### Grid placement on a return visit after clearing weeds
-
-Ten independent one-decision requests replayed Run_2 full B plus grid trial 5, turn 193. The farmer returned from (73, 38) to (73, 41), a tile occupied before the detour. On turn 175 the scythe had removed weeds from (72, 41), (72, 42), (73, 40) and (74, 41). The retained finding still labeled the first two as weeds. All four showed as clear in the local tile list and the 373-tile Farm grid. The only retained finding named the old weeds, the current plan aimed east, the grid had no observed exit, and the five recent actions omitted the swing. No recall cue was added. The placement experiment used the same wording and archived screenshot in five alternating pairs.
-
-| Grid placement | Raw move offsets, in round order | Valid targets | Plans explicitly recalling the prior clearing | Changes to retained findings |
-| --- | --- | ---: | ---: | ---: |
-| Top level | (2, 0), (3, 0), (3, 0), (6, 0), (4, 0) | 3/5 | 0/5 | 0/5 |
-| Inside notebook | (4, 0), (3, 0), (3, 0), (5, 0), (3, 0) | 3/5 | 0/5 | 0/5 |
-
-All ten proposed moving due east, consistent with the existing plan. All projected targets were beyond the cleared tile (74, 41) on the same row. No target was a cleared tile. None of the plans named a previously cleared coordinate, corrected the stale weed finding, or identified a historical landmark distinguishable from the current view. Five proposals matched the original live (3, 0) move, which returned false and left the farmer in place. None of the replay actions were executed. The grid describes last-seen terrain without an event record, so the replay measures spontaneous use of the available cues and cannot isolate whether Luna consulted the grid or remembered the swing. [Raw decisions](runs/20261112-run2-return-placement/responses.jsonl) and [return-visit inputs](runs/20261112-run2-return-placement/manifest.json).
-
-### Linked tile findings in the episode notebook
-
-The shared runner now presents recent actions and the optional grid inside the notebook. Luna can attach absolute coordinates from its current area and local view when it writes a finding. The runner preserves the original note and tile facts, updates last-seen facts on observation, and retains the most recent observed change for each linked tile. When a change is observed after tool use, the evidence includes the selected item. Once a slot is replaced or cleared its old links are released.
-
-An offline replay fed the recorded worlds and decision outcomes from Run_2 full B trial 5 through the shared runner up to turn 193, both with and without the grid. The old trace predates the link field. For the replay, the turn-175 finding was explicitly annotated with its two weed coordinates, Farm (72, 41) and (72, 42). At turn 176 and again at turn 193 both modes preserved the original note, the weeds seen at writing, and their observed disappearance after the turn-175 scythe use. At turn 193 the five-action window contained only turns 188–192. All shared notebook fields agreed across modes. The test used recorded outcomes and made no model calls. It verifies memory construction; whether Luna chooses useful links or acts on the evidence is still unmeasured. [Offline notebook snapshots](runs/20261112-run2-linked-findings/notebooks.json).
-
-### Five live Run_2 trials with the linked notebook
-
-Each trial reloaded the same Spring 1 save and began at Farm (64, 15) at 6:20 with an empty plan, findings and action history, plus 49 locally observed grid tiles. The cap was 300 decisions per trial. The full gameplay view and optional regional map were available throughout.
-
-| Trial | First Bus Stop turn | First Town turn | Unchanged / observed moves | Outcome |
-| --- | ---: | ---: | ---: | --- |
-| 1 | 13 | 25 | 2 / 23 | Completed |
-| 2 | 86 | 119 | 52 / 110 | Completed after a detour toward a presumed northern gate |
-| 3 | 12 | | 1 / 13 | Interrupted at decision 18 on the Bus Stop |
-| 4 | | | 245 / 276 | Used 300 calls on Farm |
-| 5 | 8 | 23 | 0 / 21 | Completed |
-
-Trial 3 received a model decision, then StarDojo returned zero bytes within 30 seconds for the movement command. Its actual outcome is unknown. The trial game was restarted before loading the same save for trial 4. Trial 4 opened the regional map six times. On turn 289 Luna wrote a finding about repeated failures moving east and explicitly linked Farm (72, 43). No later change to the linked tile's projected facts occurred. No other trial wrote a retained finding or opened the regional map. No trial used a tool. The three Town arrivals establish successful navigation with these settings, while use of linked findings to reconcile changing terrain remains untested in live play. [Per-trial catalog and trace details](runs/20261112-run2-linked-three/catalog.json).
-
-### Five live Run_2 trials with only the exploration grid disabled
-
-All five B trials reloaded Spring 1 and matched the reference opening world at Farm (64, 15), 6:20. Each trace enabled the plan, findings, recent actions and tile links, with full gameplay frames and the optional regional map. All 683 requests omitted the exploration grid. The tool definitions matched the preceding grid-enabled batch. All five first opened the regional map. No trial timed out.
-
-| Trial | First Bus Stop turn | First Town turn | Regional map views | Outcome |
-| --- | ---: | ---: | ---: | --- |
-| 1 | 9 | 23 | 1 | Town, all 19 moves changed position |
-| 2 | | | 23 | Used 300 calls on Farm after going south and clearing four weed tiles with the scythe on turn 28 |
-| 3 | 21 | 39 | 2 | Town, 6 of 32 moves left the farmer in place |
-| 4 | 8 | 21 | 1 | Town, 1 of 19 moves left the farmer in place |
-| 5 | | | 3 | Used 300 calls on Farm while trying to cross a presumed northern gate |
-
-Trial 5 wrote 30 tile-linked finding updates across two slots. The first three linked failed northward attempts to neighboring positions. The final plan still targeted a northern exit, and no linked tile showed a change in observed facts. Neither unsuccessful trial saw the local Bus Stop label. The three Town arrivals wrote no retained findings.
-
-Both batches recorded three Town arrivals among five starts. With the grid, four reached the Bus Stop, including the trial interrupted there on turn 18. Without the grid, three reached the Bus Stop and all three continued to Town. Median Town arrival among successes was turn 23 without the grid and turn 25 with it. These small, goal-directed trials establish that Luna can execute the trip in either configuration. The next free-play pilot can test whether it chooses to leave the Farm spontaneously. [Per-trial catalog](runs/20261112-run2-no-grid-five/catalog.json).
-
-### Grid-enabled free play on the original Run save
-
-The shared mechanics guide now states that a new standard farm starts with 500 gold and a farmhouse gift package containing 15 parsnip seeds. The original Run save contained those supplies. The pilot began at FarmHouse (9, 9) at 6:00 a.m. on Spring 1 with all five memory features enabled, structured observations and the on-demand regional map. Luna chose its own goals. The intended endpoint was Spring 4 with a ceiling of 4,500 decisions.
-
-Luna's first plan included collecting, planting and watering the seeds. It left the farmhouse on turn 12 without collecting them. On turns 15 and 24 it successfully re-entered from Farm (64, 15) using an upward interaction. Each time its next move stepped down from FarmHouse (3, 11) onto the labeled Farm exit. On turn 39 it retained the failed approach from (64, 17). On turn 48 it replaced that finding with advice to approach from the east, linked to (59, 17). From turn 67 onward every decision began at x=68 or x=69. The farm grid still showed (64, 15) as visited but had no entry describing the successful door interaction. Through decision 372 the only observed areas were FarmHouse and Farm. Inventory never showed parsnip seeds, no package menu opened, no planting was observed, and no regional map was requested. The last confirmed position was Farm (68, 13) at 8:10 a.m. on Spring 1.
-
-Request 373 stopped before the HTTP send. DNS and TCP succeeded twice, then both TLS handshakes timed out after about 18 seconds. The runner received a clock-resume acknowledgement and recorded an interrupted endpoint. This establishes that the gift became a self-selected objective. It leaves the three-day navigation and grid-off comparison open. [Pilot trace](runs/20261113T063052Z-pilot-8781041a.jsonl).
-
-### November 14 checkpoint
-
-- **Matched one-day free play.** Both efforts used 300 decisions on the same Spring 1 save. Medium had four planted and watered parsnips by decision 67, low by decision 228. Both ended inside the farmhouse with 11 seeds left. Medium spent most of its remaining decisions trying to activate the bed. [Matched comparison](runs/20261114-one-day-retry/pair/comparison.json)
-- **Single-decision replays.** On the turn-172 watering replay, low chose the verified direction in 8/10 samples and medium in 9/10. On the medium turn-120 bed replay, 1/10 stepped onto the bed with local passability alone and 8/10 did so with a local activation hint. Repeated rightward interactions fell from 7/10 to 0/10. The hint was tested on one archived decision. [Watering decisions](runs/20261114-turn172-low-medium/decisions.jsonl) · [Bed decisions](runs/20261114-bed-turn120-preview/decisions.jsonl)
-- **Local observations.** All 49 readings in the archived farm wall case matched the live local grid. Movement checks confirmed the open porch and the walkable middle row of the starter bed. Stepping onto the sleep tile opened the sleep question. Interacting with the TV from below opened its channel menu. [Live checks](runs/20261114-local-passability/verified.jsonl)
-- **Claude Code work.** Claude consolidated the research direction and known issues, surveyed related benchmarks and agents, and prepared a reproducible packet for blind human scoring. Three of the 35 segments have labels at this checkpoint. Its latest OpenRig design specifies a Claude Code lead and separate Claude Code and Codex workers, with queue-based coordination, cross-review, and a supervised permission policy. The team specification is a draft. [Roadmap](roadmap.md) · [Issues](issues.md) · [Related work](related_work.md) · [Label sheet](scoring/labels.csv) · [OpenRig setup](openrig/README.md)
+- **Current ledger.** [runs/20261120-seated-paid-viewport/session.json](runs/20261120-seated-paid-viewport/session.json) records $2.688652980 spent and $7.311347020 remaining under a $10 ceiling.
+- **Earlier ledger.** [runs/20261117-observation-paid-comparison-viewport/session.json](runs/20261117-observation-paid-comparison-viewport/session.json) records the first observation comparison under a $5 ceiling.
+- **Unreconciled.** The provider's analytics showed about $0.08 for the first Legacy arm against an estimate of $0.1321. No other arm has an analytics figure.
+- **Current mod build.** `runs/20261120-seated-build/seated.dll`, with [provenance](runs/20261120-seated-build/provenance.json). It exists only in `runs/`.
+- **Preserved save.** `runs/20261114-one-day-retry/pair/starting-save/` holds the Spring 1 save that the comparisons start from.
+- **Reproducibility limits.** Older pilots did not record enough source provenance. The mod build depends on installed game assemblies and a helper recovered from a released DLL.
