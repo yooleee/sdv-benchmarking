@@ -24,7 +24,7 @@ On the farm, control is no longer the main obstacle. In the two latest runs, 82%
 
 - Fresh Spring 1 save, starting in the farmhouse.
 - Farm and FarmHouse only. The runner refuses exits to other areas and the instructions say so.
-- The episode ends on the morning of Spring 7, or after 1,000 decisions. Parsnips planted on Spring 1 mature on Spring 5 and are paid for on Spring 6. The extra day allows for late planting.
+- The episode ends on the morning of Spring 7, or after 1,700 decisions. The cap is twice the 850 used for the three-day runs, because the episode covers six days. Parsnips planted on Spring 1 mature on Spring 5 and are paid for on Spring 6. The extra day allows for late planting.
 - Radius3 observations, medium reasoning effort, a 4,096-token output cap, the YAML guidance and the seated mod build.
 - The existing eight actions, unchanged.
 
@@ -55,7 +55,7 @@ Five episodes cannot detect a small difference between two configurations. The c
 
 - **Criterion met.** The stage is complete. The next decision is how the model should learn, and whether to add Town so it can buy seeds.
 - **Criterion not met after two interventions, or more than one episode in five interrupted.** Stop adjusting prompts and memory. Reconsider the action interface or the model.
-- **Budget.** Each batch needs explicit approval. Spending stays within the $7.31 remaining on the existing $10 ledger. An episode is estimated at $0.35 to $0.56 and about 80 minutes.
+- **Budget.** There is no standing project budget. Each batch needs explicit approval of its own spending ceiling before it starts. An episode that uses all 1,700 decisions is estimated at $0.60 to $0.95 and about 130 minutes, scaled from the three-day runs. Five such episodes cost $3.00 to $4.75.
 
 ## Deferred
 

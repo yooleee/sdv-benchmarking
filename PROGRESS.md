@@ -301,7 +301,7 @@ The operator scripts kept beside the paid runs, such as `runs/20261120-seated-pa
 
 ## Evidence and cost ledger
 
-- **Current ledger.** [runs/20261120-seated-paid-viewport/session.json](runs/20261120-seated-paid-viewport/session.json) records $2.688652980 spent and $7.311347020 remaining under a $10 ceiling.
+- **Current ledger.** [runs/20261120-seated-paid-viewport/session.json](runs/20261120-seated-paid-viewport/session.json) records $2.688652980 spent under a $10 ceiling. That ceiling was approved for the Radius3 and Viewport comparison only. It is not a project budget, and the unspent part does not carry over.
 - **Earlier ledger.** [runs/20261117-observation-paid-comparison-viewport/session.json](runs/20261117-observation-paid-comparison-viewport/session.json) records the first observation comparison under a $5 ceiling.
 - **Unreconciled.** The provider's analytics showed about $0.08 for the first Legacy arm against an estimate of $0.1321. No other arm has an analytics figure.
 - **Current mod build.** `runs/20261120-seated-build/seated.dll`, with [provenance](runs/20261120-seated-build/provenance.json). It exists only in `runs/`.
