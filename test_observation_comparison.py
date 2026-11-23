@@ -152,6 +152,40 @@ class BudgetTests(unittest.TestCase):
             ComparisonBudget(calls_per_arm=401)
         self.assertEqual(ComparisonBudget().calls_per_arm, 300)
 
+    def test_raised_maxima_admit_a_six_day_episode_and_still_bound_it(self):
+        # The farm stage needs 7,200 decisions over about nine hours, beyond the maxima set
+        # for one-hour comparison arms. The caller raises them explicitly, and the raised
+        # values are still enforced one request and one second past the edge.
+        now = [0]
+        budget = ComparisonBudget(limit_usd="25", calls_per_arm=7200, seconds_per_arm=34200,
+                                  max_usd="25", max_calls=7200, max_seconds=34200, clock=lambda: now[0])
+        budget.begin_arm("radius3")
+        payload = {"model": "gpt-6-luna", "max_output_tokens": 4096}
+        for _ in range(7200):
+            budget.reserve(payload)
+            budget.reconcile({"input_tokens": 1000, "output_tokens": 200})
+        with self.assertRaisesRegex(TrialError, "call, time, or uncertainty"):
+            budget.reserve(payload)
+        timed = ComparisonBudget(seconds_per_arm=34200, max_seconds=34200, clock=lambda: now[0])
+        timed.begin_arm("radius3")
+        now[0] = 34199
+        timed.reserve(payload)
+        timed.reconcile({"input_tokens": 1000, "output_tokens": 200})
+        now[0] = 34200
+        with self.assertRaisesRegex(TrialError, "call, time, or uncertainty"):
+            timed.reserve(payload)
+
+    def test_limits_beyond_the_stated_maxima_are_refused(self):
+        # A mistyped limit must not pass because a maximum was raised for something else,
+        # and the defaults must still refuse what they refused for the comparison runs.
+        for kwargs in ({"calls_per_arm": 7201, "max_calls": 7200},
+                       {"seconds_per_arm": 34201, "max_seconds": 34200},
+                       {"limit_usd": "25.01", "max_usd": "25"},
+                       {"calls_per_arm": 7200}, {"seconds_per_arm": 3601}, {"limit_usd": "10.01"},
+                       {"max_calls": 0}, {"max_seconds": 0}, {"max_usd": "nan"}):
+            with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
+                ComparisonBudget(**kwargs)
+
     def test_explicit_ten_dollar_budget_is_shared_and_cannot_exceed_ceiling(self):
         # Carry actual reconciled costs across arms instead of granting each $10.
         budget = ComparisonBudget(limit_usd="10")

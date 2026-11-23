@@ -150,7 +150,8 @@ REVIEWED_MODS = PROJECT / comparison.MODS
 class LocalRuntime:
     """Own an isolated mod launch, native foreground checks, and its shutdown."""
 
-    def __init__(self, game_root, profile, output, *, port=10783, mods=REVIEWED_MODS, build=None):
+    def __init__(self, game_root, profile, output, *, port=10783, mods=REVIEWED_MODS, build=None,
+                 audit_seconds=3900):
         """Record the launch inputs without starting anything.
 
         Args:
@@ -160,10 +161,19 @@ class LocalRuntime:
             port: StarDojo TCP port.
             mods: Isolated SMAPI mods folder to launch with.
             build: DLL the folder's StardojoMod.dll must match; the reviewed build by default.
+            audit_seconds: Whole seconds the foreground audit keeps sampling after launch.
+                It must exceed the episode deadline, because check_focus stops the run
+                once the audit process has exited. The default covers a one-hour arm.
         Why:
             The observation comparison keeps its reviewed build by default, while a
             no-model check can name a newer build explicitly instead of replacing it.
+            The audit lifetime is an input for the same reason: a longer protocol
+            names its own value instead of changing the comparison's.
         """
+        # focus_audit exits at once on a duration it cannot parse as a positive integer.
+        if type(audit_seconds) is not int or audit_seconds <= 0:
+            raise ValueError("The audit lifetime must be a positive whole number of seconds.")
+        self.audit_seconds = audit_seconds
         self.game_root, self.profile, self.output, self.port = game_root, profile, output, port
         self.mods = mods
         self.build = PROJECT / comparison.BUILD if build is None else build
@@ -258,7 +268,7 @@ class LocalRuntime:
                     self.focus_path = self.output / f"{mode}-focus.jsonl"
                     focus_log = self.focus_path.open("xb")
                     self.logs.append(focus_log)
-                    self.audit = subprocess.Popen([str(self.focus_tool), str(self.pid), "3900"], stdout=focus_log)
+                    self.audit = subprocess.Popen([str(self.focus_tool), str(self.pid), str(self.audit_seconds)], stdout=focus_log)
                     return client
             except (KeyError, json.JSONDecodeError, pilot.ObservationUnavailable):
                 pass
@@ -463,7 +473,7 @@ class TrialGuard:
             raise TrialError(f"Arm deadline reached during {phase} check.")
 
 
-def prepare_arm(client, guard, directory, guidance):
+def prepare_arm(client, guard, directory, guidance, *, call_limit=pilot.CALL_LIMIT):
     """Capture an actual paused opening and real map request without model calls.
 
     Args:
@@ -471,6 +481,8 @@ def prepare_arm(client, guard, directory, guidance):
         guard: Foreground/display/deadline checks.
         directory: New arm evidence directory.
         guidance: YAML loaded from the reviewed preview, shared by both arms.
+        call_limit: Decision cap written into the saved opening request. It must be the
+            cap of the episode that will later be compared with this opening.
     Returns:
         The opening request, plus local map-image evidence stored on disk.
     Why:
@@ -483,7 +495,7 @@ def prepare_arm(client, guard, directory, guidance):
         if world["time"] != 610 or world["position"] != [9, 9]:
             raise TrialError("Unexpected opening time or position.")
         raw = json.loads(client.observe())
-        opening = comparison.request_preview(world, client.observation_mode, guidance)
+        opening = comparison.request_preview(world, client.observation_mode, guidance, call_limit=call_limit)
         write_json(directory / "opening-raw.json", raw)
         write_json(directory / "opening.request.json", opening)
     client.open_map()

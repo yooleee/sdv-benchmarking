@@ -6,7 +6,12 @@ This file was trimmed to open problems on November 21, 2026. The earlier text, i
 
 ## Connections and run control
 
-**The current configuration has no tracked entry point.** `python pilot.py` uses Legacy observations, low reasoning effort, a 512-token cap and the built-in guide. Every result since November 18 used Radius3 or Viewport, medium effort, a 4,096-token cap and the YAML guidance, driven by one-off operator scripts kept under `runs/`. Those scripts import modules that were retired on November 21 and run only at tag `pre-cleanup-2026-11-21`. A tracked entry point is the first step of the [current stage](roadmap.md#steps).
+**The farm-stage entry point has not yet played a paid episode.** [farm_episode.py](farm_episode.py) replaced the one-off operator scripts on November 23. Its offline tests pass, and a live preflight with no model call passed on the same day ([evidence](runs/20261123-farm-preflight/result.json)). The following remain untested.
+
+- No episode has run past 400 decisions or one hour. The 7,200-decision cap, the 9.5-hour deadline and the matching lifetime of the foreground audit have been exercised only with a fake clock. The cost estimate assumes the November 20 cost per decision stays flat over a longer episode.
+- The area boundary refuses a move onto a tile whose exit label names another area. The live preflight confirmed this for the four BusStop exits. The exits to Forest, Backwoods and FarmCave carry the same kind of label in archived observations but were not visited live. If the farmer leaves the two areas by any other route, the runner stops the episode and records where the farmer was.
+- The preflight walks a fixed route on the fixed Spring 1 save. It fails, naming the step, if the save or the map changes.
+- `python pilot.py` still uses Legacy observations, low reasoning effort, a 512-token cap and the built-in guide. It is kept for compatibility and is not the stage's protocol.
 
 **A walk-on exit can precede a readiness timeout.** Five archived runs stopped on a 30-second `get_tile_info` timeout after a move onto a walk-on exit: `20261114-fresh-effort-pair/low.jsonl` turn 49, `20261116-gameplay-ack/yaml.jsonl` turn 501, `20261116-gameplay-same-peer-2/yaml.jsonl` turn 171, `20261117-three-day-pooled-pair/yaml.jsonl` turn 841, and `20261118-legacy-pair/interrupted-1-current.jsonl` turn 270. Four moves targeted BusStop and one targeted Farm. The latest interrupted run's game log repeatedly reports `fading True` during the wait. The five share a signature, which does not establish that they share a cause.
 

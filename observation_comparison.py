@@ -145,13 +145,15 @@ def scene_worlds(raw, *, menu=False, modes=MODES):
     return worlds
 
 
-def request_preview(world, mode, guidance=None):
+def request_preview(world, mode, guidance=None, *, call_limit=pilot.CALL_LIMIT):
     """Build an unsent API payload with fresh, coverage-specific episode memory.
 
     Args:
         world: Projected scene for the selected mode.
         mode: Observation mode controlling the shared runtime prompt builder.
         guidance: Frozen YAML treatment, or None for historical compatibility.
+        call_limit: Decision cap shown to the model. A protocol with another cap passes
+            its own, so its preview equals the request its episode will send.
     Returns:
         The actual text-only Responses request shape. No preview labels enter it.
     Why:
@@ -163,7 +165,7 @@ def request_preview(world, mode, guidance=None):
         grid.observe(world, turn)
     memory = {**pilot.empty_notebook(), "recent_actions": [],
               "exploration_grid": grid.grid(world["location"])}
-    inputs = {"turn": 1, "call_limit": pilot.CALL_LIMIT, "world": deepcopy(world), "notebook": memory}
+    inputs = {"turn": 1, "call_limit": call_limit, "world": deepcopy(world), "notebook": memory}
     if guidance is not None:
         pilot.apply_guidance(inputs, guidance)
     return {**action_payload(inputs, instructions=pilot.episode_instructions(FEATURES, mode, guidance),

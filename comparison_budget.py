@@ -63,7 +63,8 @@ def usage_cost(usage):
 class ComparisonBudget:
     """Hold a shared USD/call ledger and a separate monotonic deadline for each arm."""
 
-    def __init__(self, *, limit_usd="5", calls_per_arm=300, seconds_per_arm=3600, clock=time.monotonic):
+    def __init__(self, *, limit_usd="5", calls_per_arm=300, seconds_per_arm=3600, clock=time.monotonic,
+                 max_usd="10", max_calls=400, max_seconds=3600):
         """Initialize limits without starting an arm or making a provider request.
 
         Args:
@@ -71,15 +72,25 @@ class ComparisonBudget:
             calls_per_arm: Maximum requests reserved for each mode.
             seconds_per_arm: Maximum elapsed seconds before another request may start.
             clock: Monotonic clock, replaceable in offline deadline checks.
+            max_usd: Largest limit_usd this ledger accepts, as a decimal string.
+            max_calls: Largest calls_per_arm this ledger accepts.
+            max_seconds: Largest seconds_per_arm this ledger accepts.
         Returns:
-            None.
+            None. Limits outside their maxima, or invalid maxima, raise ValueError.
         Why:
             One shared ledger prevents accidentally granting each mode a fresh $5.
+            The maxima are a second check against a mistyped limit. Their defaults are
+            the values reviewed for the one-hour comparison arms. A longer protocol
+            states its own maxima where it is defined, so raising them is a visible
+            decision in that protocol and not a change to this shared default.
         """
-        self.limit_usd = Decimal(limit_usd)
-        if (not self.limit_usd.is_finite() or not 0 < self.limit_usd <= 10
-                or type(calls_per_arm) is not int or not 1 <= calls_per_arm <= 400
-                or not 0 < seconds_per_arm <= 3600):
+        self.limit_usd, max_usd = Decimal(limit_usd), Decimal(max_usd)
+        if (not max_usd.is_finite() or max_usd <= 0
+                or type(max_calls) is not int or max_calls < 1 or not max_seconds > 0):
+            raise ValueError("Invalid comparison budget maxima.")
+        if (not self.limit_usd.is_finite() or not 0 < self.limit_usd <= max_usd
+                or type(calls_per_arm) is not int or not 1 <= calls_per_arm <= max_calls
+                or not 0 < seconds_per_arm <= max_seconds):
             raise ValueError("Invalid comparison budget limits.")
         self.calls_per_arm, self.seconds_per_arm, self.clock = calls_per_arm, seconds_per_arm, clock
         self.spent_usd = Decimal(0)

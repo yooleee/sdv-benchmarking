@@ -131,15 +131,19 @@ class PreparationTests(unittest.TestCase):
         import parsnip
         native = {"screens": [{"index": 1, "builtin": True, "bounds_top_left": [0, 0, 2056, 1329]}],
                   "windows": [{"layer": 0, "bounds": {"X": 0, "Y": 39, "Width": 2056, "Height": 1290}}]}
-        for scenario in ("ready", "no_marker", "lost_handshake"):
+        # "long_audit" is a ready launch for an episode longer than the one-hour arms. The
+        # foreground audit must be told to outlive it, because check_focus stops the run
+        # as soon as the audit process has exited.
+        for scenario in ("ready", "long_audit", "no_marker", "lost_handshake"):
             with self.subTest(scenario=scenario), TemporaryDirectory() as tmp:
                 root = Path(tmp)
                 profile = root / "profile"
                 profile.mkdir()
                 for name in ("startup_preferences", "default_options"):
                     (profile / name).write_text("<Options><displayIndex>0</displayIndex><zoomLevel>0.75</zoomLevel></Options>")
-                owner = runtime.LocalRuntime(root, profile, root)
-                clock, sent = [0.0], []
+                owner = runtime.LocalRuntime(root, profile, root,
+                                             **({"audit_seconds": 34200} if scenario == "long_audit" else {}))
+                clock, sent, launched = [0.0], [], []
                 raw = complete_scene()
                 raw["Player"]["Position"] = {"X": 9, "Y": 9}
                 raw["GameState"]["Time"] = 610
@@ -155,6 +159,7 @@ class PreparationTests(unittest.TestCase):
                         return Mock(stdout=json.dumps({**native, "windows": []}), returncode=0)
                     return Mock(stdout=json.dumps(native if "--display" in argv else {"focus": "foreground"}), returncode=0)
                 def launch(argv, **kwargs):
+                    launched.append(argv)
                     return Mock(pid=1234, poll=lambda: None)
                 def sleep(seconds):
                     clock[0] += seconds
@@ -178,8 +183,10 @@ class PreparationTests(unittest.TestCase):
                         patch.object(runtime.time, "sleep", side_effect=sleep), \
                         patch.object(parsnip.socket, "create_connection", side_effect=connection):
                     try:
-                        if scenario == "ready":
+                        if scenario in ("ready", "long_audit"):
                             owner.start("radius3")
+                            # The audit is the last process launched. Its final argument is its lifetime.
+                            self.assertEqual(launched[-1][1:], ["1234", "34200" if scenario == "long_audit" else "3900"])
                             self.assertEqual(sum(s.startswith("load_game_record") for s in sent), 1)
                             self.assertIn("pause", sent[-1])
                             self.assertIn("<displayIndex>1</displayIndex>", (profile / "startup_preferences").read_text())
@@ -477,6 +484,13 @@ class PreparationTests(unittest.TestCase):
                 launch.assert_not_called()
             for log in owner.logs:
                 log.close()
+
+    def test_audit_lifetime_must_be_a_positive_whole_number_of_seconds(self):
+        # The audit tool exits at once on a duration it cannot parse, which would surface
+        # only later as "audit stopped unexpectedly" in the middle of a paid episode.
+        for bad in (0, -5, 3900.5, "3900", True):
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "audit"):
+                runtime.LocalRuntime(Path("/unused"), Path("/unused"), Path("/unused"), audit_seconds=bad)
 
     def test_audit_shutdown_failure_does_not_skip_game_cleanup(self):
         # External process operations are mocked so this check cannot signal a real PID.

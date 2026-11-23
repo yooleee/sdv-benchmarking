@@ -27,6 +27,7 @@ The model's control is direct but assisted. One `move` can cover up to three til
 | File | Responsibility |
 | --- | --- |
 | [pilot.py](pilot.py) | The play loop: observation, request, validation, execution and trace. |
+| [farm_episode.py](farm_episode.py) | The farm-stage protocol and the command that checks, preflights and runs one episode of it. |
 | [parsnip.py](parsnip.py), [overnight.py](overnight.py) | The game client, plus two scripted checks of the controls that use no model. |
 | [baseline.py](baseline.py), [pooled_provider.py](pooled_provider.py) | Model settings, the request body and the provider client. |
 | [provider_connection.py](provider_connection.py), [tls_ack.py](tls_ack.py), [tcp_ack.c](tcp_ack.c) | Connection timing diagnostics. |
@@ -67,7 +68,15 @@ No model call or game session should start without an approved budget. Only one 
 
 **Check the game connection.** Start the game through SMAPI and load a Spring 1 farmhouse morning with menus closed. `python pilot.py --check-start` verifies the connection without calling a model.
 
-**Free play.** `python pilot.py --env-file /path/to/.env` starts a paid episode using `OPENAI_API_KEY`. Use `--max-calls N` for a lower ceiling and Ctrl-C to interrupt. This command still uses the early defaults: Legacy observations, low reasoning effort, a 512-token output cap and the built-in mechanics guide. The configuration behind the results since November 18 (Radius3 or Viewport observations, medium effort, a 4,096-token cap and the YAML guidance) was driven by one-off operator scripts kept beside their runs. Those scripts work only at the tag above. A tracked entry point for that configuration is the first task of the [current stage](roadmap.md#steps).
+**Farm-stage episode.** [farm_episode.py](farm_episode.py) runs the [current protocol](roadmap.md#protocol): Spring 1 to the morning of Spring 7 on Farm and FarmHouse, Radius3 observations, medium effort, a 4,096-token cap, the YAML guidance and at most 7,200 decisions. It launches the game itself, so start with the game closed. It has three subcommands, used in this order.
+
+1. `python farm_episode.py check` is offline and free. It verifies that the pinned mod build is in place and prints the settings. Add `--preflight DIR` to confirm that an earlier preflight still matches the code.
+2. `python farm_episode.py preflight runs/NEW_PREFLIGHT` launches the game for about a minute and makes no model call. It saves the opening request, walks to the east edge of the farm, requires the exits to BusStop to be refused, re-enters the farmhouse and restores the profile and save.
+3. `python farm_episode.py run runs/NEW_EPISODE --preflight runs/NEW_PREFLIGHT --ceiling-usd X` plays one paid episode using `OPENAI_API_KEY`. The ceiling has no default. For a later episode under the same approved ceiling, add `--carry-in runs/PREVIOUS_EPISODE/result.json` so that earlier spending counts against it.
+
+A paid run refuses to start unless the preflight passed under exactly the current code, guidance, save and mod build. Any change to a source file therefore needs a new preflight. The run also refuses an output directory that already exists. It writes `episode.jsonl`, `metrics.json` and `result.json`, including when it is interrupted. The game must stay in the foreground on the built-in display for the whole episode, which can last up to 9.5 hours.
+
+**Free play with the early defaults.** `python pilot.py --env-file /path/to/.env` starts a paid episode against a game that is already running. Use `--max-calls N` for a lower ceiling and Ctrl-C to interrupt. This command uses Legacy observations, low reasoning effort, a 512-token output cap and the built-in mechanics guide. It is kept for compatibility. The results from November 18 to 20 were driven by one-off operator scripts kept beside their runs, which work only at the tag above.
 
 **Live checks without a model.** With the game closed, `python mechanics_check.py runs/NEW_CHECK` backs up the profile and save, launches the reviewed mod build, checks shop, shipping and water mechanics, and restores the original files. `python parsnip.py` and `python overnight.py` check planting, watering and sleeping against a game that is already running.
 

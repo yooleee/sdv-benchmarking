@@ -24,7 +24,7 @@ On the farm, control is no longer the main obstacle. In the two latest runs, 82%
 
 - Fresh Spring 1 save, starting in the farmhouse.
 - Farm and FarmHouse only. The runner refuses exits to other areas and the instructions say so.
-- The episode ends on the morning of Spring 7, or after 1,700 decisions. The cap is twice the 850 used for the three-day runs, because the episode covers six days. Parsnips planted on Spring 1 mature on Spring 5 and are paid for on Spring 6. The extra day allows for late planting.
+- The episode ends on the morning of Spring 7, after 7,200 decisions, or after 9.5 hours. The cap allows 1,200 decisions for each of six days. Archived runs took 30 to 60 decisions per game hour, so a model that stays awake for a whole day needs 600 to 1,200. The cap is set at the top of that range so that an episode is not cut short on a late day. A typical day has been far shorter: the median finished day at medium effort with the YAML guidance took about 100 decisions, because the model went to bed by mid-afternoon. Parsnips planted on Spring 1 mature on Spring 5 and are paid for on Spring 6. The extra day allows for late planting.
 - Radius3 observations, medium reasoning effort, a 4,096-token output cap, the YAML guidance and the seated mod build.
 - The existing eight actions, unchanged.
 
@@ -47,7 +47,7 @@ Five episodes cannot detect a small difference between two configurations. The c
 
 ### Steps
 
-1. **Entry point and boundary.** Add one tracked command that runs this protocol, replacing the one-off operator scripts. Add the area restriction. Verify both with offline tests and a live preflight that makes no model call.
+1. **Entry point and boundary.** Add one tracked command that runs this protocol, replacing the one-off operator scripts. Add the area restriction. Verify both with offline tests and a live preflight that makes no model call. *Done on November 23, 2026.* The command is [farm_episode.py](farm_episode.py), described in the [README](README.md#running). The live preflight crossed from FarmHouse to Farm, was refused at all four BusStop exits, re-entered through the door and restored the profile ([evidence](runs/20261123-farm-preflight/boundary.json)). Replaying the boundary rule over 13,714 archived moves from Farm and FarmHouse refused all 173 departures and none of the 120 crossings between the two areas. No paid episode has run yet, and what that leaves untested is listed in [issues.md](issues.md#connections-and-run-control).
 2. **Baseline.** Run five episodes with the agent unchanged.
 3. **Intervene, at most twice.** If the baseline falls short, choose one change from a review of the traces. The first candidates come from the [November 20 audit](PROGRESS.md#november-20-offline-plan-action-and-progress-audit): the notebook keeps no record that the gift seeds were used, and the notebook rule that rejects a whole action, including `close_menu`, when its finding links a tile that is not currently listed. No tile is listed while a menu is open. Check each change on archived decisions first, then run five episodes.
 
@@ -55,7 +55,7 @@ Five episodes cannot detect a small difference between two configurations. The c
 
 - **Criterion met.** The stage is complete. The next decision is how the model should learn, and whether to add Town so it can buy seeds.
 - **Criterion not met after two interventions, or more than one episode in five interrupted.** Stop adjusting prompts and memory. Reconsider the action interface or the model.
-- **Budget.** There is no standing project budget. Each batch needs explicit approval of its own spending ceiling before it starts. An episode that uses all 1,700 decisions is estimated at $0.60 to $0.95 and about 130 minutes, scaled from the three-day runs. Five such episodes cost $3.00 to $4.75.
+- **Budget.** There is no standing project budget. Each batch needs explicit approval of its own spending ceiling before it starts. The estimates below scale the November 20 Radius3 run, which cost $0.2259 for 400 decisions in 31 minutes. They are estimates, not bounds, and no run has been longer than 400 decisions. An episode that uses all 7,200 decisions would cost about $4.07 and take about 9.3 hours, so five would cost about $20. An episode of 600 to 1,000 decisions, which is what the archived days suggest if the model keeps sleeping early, would cost $0.34 to $0.57 and take 45 to 80 minutes. There is no data for days 4 to 6. The spending ledger reserves a worst case of $0.53 before each request, so a run stops when less than that remains under its ceiling.
 
 ## Deferred
 

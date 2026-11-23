@@ -503,6 +503,76 @@ class PilotTests(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         pilot.validate(response("move", dx=unseen, dy=0, current_plan=None), state)
 
+    def test_area_boundary_refuses_only_exits_that_leave_the_allowed_areas(self):
+        # The farm stage keeps the farmer on Farm and FarmHouse. The crossing between those two
+        # must stay open, and a run with no boundary must accept every exit as before.
+        allowed = ("Farm", "FarmHouse")
+        for location, target, permitted in (("FarmHouse", "Farm", True), ("Farm", "FarmHouse", True),
+                                            ("Farm", "BusStop", False), ("Farm", "FarmCave", False)):
+            with self.subTest(location=location, target=target):
+                raw = json.loads(Game().observe())
+                raw["Player"]["Location"] = location
+                raw["Exits"] = [{"target": target, "position": "6, 5"}]
+                state = pilot.view(raw)
+                move = response("move", dx=1, dy=0, current_plan=None)
+                self.assertEqual(pilot.validate(move, state)[0], "move")
+                if permitted:
+                    self.assertEqual(pilot.validate(move, state, allowed_areas=allowed)[0], "move")
+                else:
+                    with self.assertRaisesRegex(ValueError, f"exit to {target} is closed"):
+                        pilot.validate(move, state, allowed_areas=allowed)
+
+    def test_refused_exit_sends_no_move_and_is_reported_to_the_model(self):
+        # A refusal must cost the model a turn and tell it why, without the game ever
+        # receiving the move. Otherwise the boundary would be a silent no-op or a real crossing.
+        game = Game()
+        game.move_offset = Mock()
+        base = game.observe
+        def observe():
+            raw = json.loads(base())
+            raw["Exits"] = [{"target": "BusStop", "position": "6, 5"}]
+            return json.dumps(raw)
+        game.observe = observe
+        seen, events = [], []
+        def decide(inputs):
+            seen.append(inputs["notebook"]["recent_actions"])
+            return response("move", dx=1, dy=0, current_plan=None)
+        outcome = run_pilot(game, decide, events.append, limit=2, delay=lambda _: None,
+                            allowed_areas=("Farm", "FarmHouse"))
+        self.assertEqual(outcome, "budget_exhausted")
+        game.move_offset.assert_not_called()
+        self.assertEqual(seen[1], [{"turn": 1, "rejected": "The exit to BusStop is closed. "
+                                    "This episode is limited to Farm and FarmHouse."}])
+        self.assertEqual([e["event"] for e in events].count("rejected"), 2)
+
+    def test_leaving_the_allowed_areas_stops_the_episode_with_the_evidence_recorded(self):
+        # The pre-dispatch refusal reads tile labels. If the farmer leaves anyway (an unlabelled
+        # warp, a door, a game event), the runner must stop instead of measuring play elsewhere.
+        game, events = Game(), []
+        def interact(direction):
+            game.location = "BusStop"
+        game.interact = interact
+        decide = Mock(return_value=response("interact", direction="right", current_plan=None))
+        with self.assertRaisesRegex(TrialError, "outside the allowed areas") as caught:
+            run_pilot(game, decide, events.append, limit=5, delay=lambda _: None,
+                      allowed_areas=("Farm", "FarmHouse"))
+        self.assertEqual(caught.exception.boundary_breach, {"location": "BusStop", "allowed": ["Farm", "FarmHouse"]})
+        self.assertEqual(decide.call_count, 1)
+        self.assertFalse(game.paused)
+        # The observed event precedes the stop, so the trace shows where the farmer ended up.
+        self.assertEqual(events[-1]["event"], "observed")
+        self.assertEqual(events[-1]["state"]["location"], "BusStop")
+        self.assertEqual(pilot.failure_event(caught.exception, 1)["boundary_breach"]["location"], "BusStop")
+
+    def test_no_boundary_by_default(self):
+        # Existing callers pass no allowed areas and must be free to change area.
+        game = Game()
+        def interact(direction):
+            game.location = "BusStop"
+        game.interact = interact
+        decide = Mock(return_value=response("interact", direction="right", current_plan=None))
+        self.assertEqual(run_pilot(game, decide, lambda _: None, limit=2, delay=lambda _: None), "budget_exhausted")
+
     def test_blocked_move_reports_actual_position_and_no_fallback(self):
         game = Game()
         game.move_offset = Mock(return_value="False")
@@ -527,6 +597,55 @@ class PilotTests(unittest.TestCase):
         self.assertEqual(run_pilot(game, decide, events.append, limit=3), "completed")
         self.assertFalse(game.actions)
         self.assertEqual(pilot.summarize(events)["days"][3]["night_ending"], "unknown")
+
+    def test_longer_episode_plays_through_day_six_and_stops_on_the_seventh_morning(self):
+        # The farm stage runs six days. Days 4 to 6 must be playable, and their record must
+        # reach the summary, or a harvest on Spring 5 would be invisible to the evaluator.
+        game, events = Game(), []
+        def decide(inputs):
+            if game.menu["type"] == "No Menu":
+                return response("interact", direction="right", current_plan="Sleep.")
+            return response("choose_option", index=1, current_plan=None)
+        outcome = run_pilot(game, decide, events.append, limit=12, delay=lambda _: None, stop_day=7)
+        self.assertEqual(outcome, "completed")
+        self.assertEqual(game.day, 7)
+        self.assertEqual(len(game.actions), 12)
+        self.assertFalse(any(d == 7 for _, d in game.actions))
+        totals = pilot.summarize(events, stop_day=7)
+        self.assertEqual(list(totals["days"]), [1, 2, 3, 4, 5, 6])
+        self.assertEqual(totals["days"][6]["night_ending"], "selected_sleep")
+
+    def test_stop_day_defaults_to_the_fourth_morning(self):
+        # Existing three-day callers pass no stop day and must keep their exact behavior,
+        # including the summary that leaves the arrival morning out of the played days.
+        self.assertIs(pilot.calendar({"year": 1, "season": "spring", "day": 4}, 3), True)
+        self.assertIs(pilot.calendar({"year": 1, "season": "spring", "day": 4}, 3, stop_day=7), False)
+        with self.assertRaisesRegex(TrialError, "calendar"):
+            pilot.calendar({"year": 1, "season": "spring", "day": 5}, 4)
+
+    def test_calendar_still_rejects_a_skipped_or_out_of_range_day(self):
+        # A longer horizon must not weaken the wrong-save guard: days advance one at a time
+        # and never pass the stop day.
+        for day, previous in ((6, 4), (8, 7), (2, 3)):
+            with self.assertRaisesRegex(TrialError, "calendar"):
+                pilot.calendar({"year": 1, "season": "spring", "day": day}, previous, stop_day=7)
+        with self.assertRaises(ValueError):
+            run_pilot(Game(), Mock(), lambda _: None, stop_day=1)
+
+    def test_six_day_cap_is_accepted_and_one_more_is_refused(self):
+        # The farm stage allows 1,200 decisions for each of six days. The runner must take
+        # that cap, show it to the model as the true limit, and still refuse a larger one.
+        game, requests = Game(), []
+        def decide(inputs, **_):
+            requests.append(inputs)
+            raise TrialError("stop after the first request")
+        with self.assertRaisesRegex(TrialError, "first request"):
+            run_pilot(game, decide, lambda _: None, limit=7200, delay=lambda _: None)
+        self.assertEqual(requests[0]["call_limit"], 7200)
+        with self.assertRaisesRegex(ValueError, "7200"):
+            run_pilot(game, Mock(), lambda _: None, limit=7201)
+        # The command line keeps its own, older default and range.
+        self.assertEqual(pilot.CALL_LIMIT, 4500)
 
     def test_cli_with_fake_provider_writes_parseable_trace_and_daily_summary(self):
         # Exercise the real CLI and file writer while replacing only the game and paid endpoint.

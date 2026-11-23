@@ -29,6 +29,13 @@ from overnight import sleep_choice
 from parsnip import GameClient
 
 CALL_LIMIT = 4500
+# CALL_LIMIT stays the default and the command-line range. MAX_CALL_LIMIT is the largest cap
+# any caller may pass: six game days at 1,200 decisions each, enough for a model that stays
+# awake all day (archived runs took 30 to 60 decisions per game hour).
+MAX_CALL_LIMIT = 7200
+# The episode ends on the first observed morning of this day, so the days played are
+# 1 to STOP_DAY - 1. Four is the original three-day protocol; callers may pass another.
+STOP_DAY = 4
 VIEW_RADIUS = 3  # Legacy observe_v2 projection only; independent of movement.
 MOVE_RADIUS = 3
 DEFAULT_REPLY = "Message received"  # StarDojo's reply when an action returns nothing.
@@ -524,11 +531,13 @@ def require_start(state):
         raise TrialError("Load a fresh Year 1 Spring 1 farmhouse morning and close all menus.")
 
 
-def validate(response, state, *, decision_world=None, schemas=SCHEMAS):
+def validate(response, state, *, decision_world=None, schemas=SCHEMAS, allowed_areas=None):
     """Decode exactly one allowed model action and check its arguments against the observed world.
 
     Return (name, arguments, notebook edit). Ground links in decision_world, the paused
     observation shown to the model, while checking actions against the live state.
+    allowed_areas, when given, names the only areas the episode may enter: a move onto a
+    tile whose exit label names any other area is refused like any other invalid action.
     """
     calls = [item for item in response["output"] if item.get("type") == "function_call"]
     if len(calls) != 1 or not isinstance(calls[0].get("name"), str) or calls[0]["name"] not in schemas:
@@ -577,6 +586,15 @@ def validate(response, state, *, decision_world=None, schemas=SCHEMAS):
         if decision_world is not None and not any(
                 tile["position"] == [x + dx, y + dy] for tile in decision_world["tiles"]):
             raise ValueError("Move target was not listed in the decision observation.")
+        if allowed_areas is not None:
+            # An exit tile is labelled with the area it leads to (see view). The label is the
+            # only evidence available before the move, so this refuses labelled exits only.
+            # require_area catches any area change that happens without one.
+            leads_to = next((tile.get("exit") for tile in state["tiles"]
+                             if tile["position"] == [x + dx, y + dy]), None)
+            if leads_to is not None and leads_to not in allowed_areas:
+                raise ValueError(f"The exit to {leads_to} is closed. "
+                                 f"This episode is limited to {' and '.join(allowed_areas)}.")
     if name == "choose_item" and not 0 <= args["slot_index"] < len(state["inventory"]):
         raise ValueError("Unknown inventory slot.")
     if name == "wait" and not 1 <= args["seconds"] <= 20:
@@ -793,22 +811,62 @@ def describe_target(effects, before, after, direction):
     return described
 
 
-def calendar(state, previous):
-    """Validate monotonic pilot dates and identify the first observed Spring 4 morning."""
+def calendar(state, previous, stop_day=STOP_DAY):
+    """
+    Validate that the date advanced normally and report whether the episode's last morning arrived.
+
+    Args:
+        state: Projected observation carrying year, season and day.
+        previous: Day of the preceding observation in this episode.
+        stop_day: Day whose morning ends the episode. Days 1 to stop_day - 1 are played.
+
+    Returns:
+        True when state is on stop_day, otherwise False. A skipped day, a backward day,
+        another season or year, or a day past stop_day raises TrialError.
+
+    Why:
+        The calendar defines completion, and the same check doubles as a wrong-save guard.
+        The stop day is an argument because the three-day and six-day protocols share one runner.
+    """
     day = state["day"]
-    if state["year"] != 1 or state["season"] != "spring" or day not in (previous, previous + 1) or day > 4:
+    if (state["year"] != 1 or state["season"] != "spring" or day not in (previous, previous + 1)
+            or day > stop_day):
         raise TrialError("Unexpected calendar change; check the loaded save.")
-    return day == 4
+    return day == stop_day
 
 
-def finish_morning(client, state, record):
-    """Confirm the day-four observation after a readiness barrier without issuing a game action."""
+def finish_morning(client, state, record, stop_day=STOP_DAY):
+    """Confirm the stop-day observation after a readiness barrier without issuing a game action."""
     final = settle(client)
-    if not (calendar(final, state["day"]) and 600 <= final["time"] < 1200
+    if not (calendar(final, state["day"], stop_day) and 600 <= final["time"] < 1200
             and final["menu"]["type"] == "No Menu"):
-        raise TrialError("Spring 4 arrived but a playable morning could not be confirmed.")
+        raise TrialError(f"Spring {stop_day} arrived but a playable morning could not be confirmed.")
     record({"event": "finish", "state": final})
     return "completed"
+
+
+def require_area(state, allowed_areas):
+    """
+    Stop the episode if the farmer is outside the areas this episode is limited to.
+
+    Args:
+        state: Projected observation carrying the current location.
+        allowed_areas: Sequence of permitted area names, or None for an unrestricted episode.
+
+    Returns:
+        None. Outside the allowed areas it raises TrialError carrying a boundary_breach
+        attribute with the location and the allowed list, for the trace's interruption event.
+
+    Why:
+        validate refuses exits it can see labelled. A door, a path that crosses an
+        unlabelled warp, or a game event could still change area. The runner does not walk
+        the farmer back, because that would be a scripted action the model did not choose,
+        so the honest outcome is an interrupted episode with the breach recorded.
+    """
+    if allowed_areas is not None and state["location"] not in allowed_areas:
+        error = TrialError(f"The farmer is in {state['location']}, outside the allowed areas.")
+        error.boundary_breach = {"location": state["location"], "allowed": list(allowed_areas)}
+        raise error
 
 
 def failure_event(exc, turn):
@@ -820,6 +878,7 @@ def failure_event(exc, turn):
     return {"event": "interruption", "turn": turn, "error": type(exc).__name__,
             **({"camera_settle": exc.camera_settle} if hasattr(exc, "camera_settle") else {}),
             **({"state_mismatch": exc.state_mismatch} if hasattr(exc, "state_mismatch") else {}),
+            **({"boundary_breach": exc.boundary_breach} if hasattr(exc, "boundary_breach") else {}),
             **getattr(exc, "transport_details", {})}
 
 
@@ -885,28 +944,36 @@ def paused_observation(client, turn, record, delay, *, timeout=30):
 
 
 def run_pilot(client, decide, record, *, limit=CALL_LIMIT, delay=time.sleep, map_archive=None, features=MemoryFeatures(),
-              spend_limit=None, check_opening=None, guidance=None, check_state=None):
+              spend_limit=None, check_opening=None, guidance=None, check_state=None, stop_day=STOP_DAY,
+              allowed_areas=None):
     """Run one bounded free-play episode and return completed or budget_exhausted.
 
     client reads and acts on the game; decide makes one model request; record writes a trace
     event. Exceptions interrupt the episode. Keep the game unpaused on all exit paths.
+    stop_day is the day whose morning completes the episode (see calendar).
+    allowed_areas limits the episode to the named areas (see validate and require_area).
     """
+    # Spring has 28 days and the start check requires day 1, so the first possible stop is day 2.
+    if type(stop_day) is not int or not 2 <= stop_day <= 28:
+        raise ValueError("Stop day must be a Spring day from 2 to 28.")
     return run_agent(client, decide, record, limit=limit, delay=delay, start_check=require_start,
-                     reached_goal=calendar, confirm_goal=finish_morning, map_archive=map_archive, features=features,
-                     spend_limit=spend_limit, check_opening=check_opening, guidance=guidance, check_state=check_state)
+                     reached_goal=partial(calendar, stop_day=stop_day),
+                     confirm_goal=partial(finish_morning, stop_day=stop_day), map_archive=map_archive, features=features,
+                     spend_limit=spend_limit, check_opening=check_opening, guidance=guidance, check_state=check_state,
+                     allowed_areas=allowed_areas)
 
 
 def run_agent(client, decide, record, *, limit, delay, start_check, reached_goal, confirm_goal,
               gameplay_capture=None, map_archive=None, exploration=None, features=None, archive_gameplay=False,
-              spend_limit=None, check_opening=None, guidance=None, check_state=None):
+              spend_limit=None, check_opening=None, guidance=None, check_state=None, allowed_areas=None):
     """Run one fresh decision history using the supplied start and completion checks.
 
     Both experiments share one paused observe/decide/validate/dispatch cycle.
     An optional capture returns a fresh PNG on the same paused observation.
     The evaluator never participates in action selection.
     """
-    if not 1 <= limit <= CALL_LIMIT:
-        raise ValueError(f"Call limit must be between 1 and {CALL_LIMIT}.")
+    if not 1 <= limit <= MAX_CALL_LIMIT:
+        raise ValueError(f"Call limit must be between 1 and {MAX_CALL_LIMIT}.")
     if spend_limit is None:
         spend_limit = limit
     if not 1 <= spend_limit <= limit:
@@ -934,6 +1001,8 @@ def run_agent(client, decide, record, *, limit, delay, start_check, reached_goal
                 check_state(before, "before_decision")
             if turn == 1:
                 start_check(before)
+            # Checked before any model call, so no decision is spent in a forbidden area.
+            require_area(before, allowed_areas)
             finished = reached_goal(before, state["day"])
             if not finished:
                 notebook = observe_findings(notebook, before, turn)
@@ -994,7 +1063,8 @@ def run_agent(client, decide, record, *, limit, delay, start_check, reached_goal
         try:
             if any(state[k] != before[k] for k in ("day", "location", "position", "selected_slot", "menu", "inventory")):
                 raise ValueError("Game state changed before dispatch.")
-            name, args, edit = validate(response, state, decision_world=before, schemas=schemas)
+            name, args, edit = validate(response, state, decision_world=before, schemas=schemas,
+                                        allowed_areas=allowed_areas)
         except ValueError as exc:
             notebook = observe_findings(notebook, state, turn)
             rejected = {"turn": turn, "rejected": str(exc)}
@@ -1020,6 +1090,8 @@ def run_agent(client, decide, record, *, limit, delay, start_check, reached_goal
             effects = describe_target(effects, state, after, args["direction"])
         record({"event": "observed", "turn": turn, "state": after, "effects": effects,
                 "action_ms": (time.monotonic() - action_started) * 1000, **details})
+        # After the observed event is written, so the trace shows where the farmer ended up.
+        require_area(after, allowed_areas)
         if check_state is not None:
             check_state(after, "after_dispatch")
         # Settling is runner timing evidence, not model-facing action feedback.
@@ -1031,11 +1103,12 @@ def run_agent(client, decide, record, *, limit, delay, start_check, reached_goal
     return "budget_exhausted"
 
 
-def summarize(events):
+def summarize(events, stop_day=STOP_DAY):
     """Aggregate trace events by observed day, retaining unknown night endings and partial days.
 
     Location time is counted only across observations of the same location on the same day.
     Net inventory and money describe observed changes; they do not imply a sale or purchase.
+    Only played days (before stop_day) get an entry; the arrival morning is not a played day.
     """
     days = {}
     previous = None
@@ -1067,7 +1140,7 @@ def summarize(events):
         if previous and day != previous["day"]:
             ending = "selected_sleep" if event.get("sleep_selected") else "unknown"
             days[previous["day"]]["night_ending"] = ending
-        if day <= 3:
+        if day < stop_day:
             summary = days.setdefault(day, {"locations": [], "observed_minutes": Counter(),
                                       "actions": Counter(), "net_items": Counter(), "money_change": 0,
                                       "use_turns_changing_soil_or_crops": 0,
@@ -1080,7 +1153,7 @@ def summarize(events):
                 if any(old[tuple(t["position"])].get(k) != t.get(k) for t in changed if tuple(t["position"]) in old
                        for k in ("terrain", "crop", "watered")):
                     summary["use_turns_changing_soil_or_crops"] += 1
-        if previous and previous["day"] <= 3:
+        if previous and previous["day"] < stop_day:
             prior = days[previous["day"]]
             prior["money_change"] += state["money"] - previous["money"]
             for snapshot, sign in ((previous, -1), (state, 1)):
@@ -1100,12 +1173,14 @@ def summarize(events):
 
 def trace_episode(client, key, trace, *, features, horizon, spend_limit=None, check_opening=None,
                   reasoning_effort=REASONING_EFFORT, max_output_tokens=MAX_OUTPUT_TOKENS, metadata=None,
-                  guidance=None, budget=None, check_state=None):
+                  guidance=None, budget=None, check_state=None, stop_day=STOP_DAY, allowed_areas=None):
     """Play from the loaded save and return the outcome after flushing a new JSONL trace.
 
     The horizon goes into model inputs. A separate spending limit can end an experiment
     earlier. An optional opening check runs on the first paused input before inference.
     Provider settings and experiment metadata are saved alongside the actual prompt.
+    stop_day is the day whose morning completes the episode, and allowed_areas limits where
+    the farmer may go. Both are recorded in the start event.
     """
     trace.parent.mkdir(exist_ok=True)
     with trace.open("x+", encoding="utf-8") as stream:
@@ -1127,7 +1202,8 @@ def trace_episode(client, key, trace, *, features, horizon, spend_limit=None, ch
         record({"event": "start", "memory_features": asdict(features), "model": MODEL, "limit": horizon, "instructions": instructions,
                 "tools": tools, "provider_transport": "openai_sdk_pooled",
                 "reasoning_effort": reasoning_effort, "max_output_tokens": max_output_tokens,
-                "observation_mode": observation_mode, "move_radius": MOVE_RADIUS,
+                "observation_mode": observation_mode, "move_radius": MOVE_RADIUS, "stop_day": stop_day,
+                "allowed_areas": None if allowed_areas is None else list(allowed_areas),
                 **(metadata or {})})
         reason = None
         try:
@@ -1136,7 +1212,8 @@ def trace_episode(client, key, trace, *, features, horizon, spend_limit=None, ch
                                  reasoning_effort=reasoning_effort, max_output_tokens=max_output_tokens)
                 outcome = run_pilot(client, decide, record, limit=horizon, features=features,
                                     map_archive=trace.with_suffix(".map-images"), spend_limit=spend_limit,
-                                    check_opening=check_opening, guidance=guidance, check_state=check_state)
+                                    check_opening=check_opening, guidance=guidance, check_state=check_state,
+                                    stop_day=stop_day, allowed_areas=allowed_areas)
         except INTERRUPTIONS as exc:
             outcome = "interrupted"
             if not failure_recorded:
@@ -1145,7 +1222,7 @@ def trace_episode(client, key, trace, *, features, horizon, spend_limit=None, ch
             if info := getattr(exc, "transport_details", None):
                 reason += f": {info['service']} {info['operation']} at {info['stage']} after {info['elapsed_s']}s"
         stream.seek(0)
-        summary = summarize(json.loads(line) for line in stream)
+        summary = summarize((json.loads(line) for line in stream), stop_day)
         record({"event": "end", "outcome": outcome, "reason": reason, "summary": summary})
         print(f"{outcome}: {summary['calls_attempted']} model calls; last observation {summary['last_observed']}.")
         if reason:

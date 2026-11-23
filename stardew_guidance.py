@@ -18,12 +18,27 @@ class StardewGuidance:
     rules: dict
 
     @classmethod
-    def load(cls, path=CONFIG):
-        """Load the three-day objective, common text and local predicates from path.
+    def load(cls, path=CONFIG, *, end_day="Spring 3", farm_only=False):
+        """
+        Load the objective, common text and local predicates from path.
 
-        Validate selectors before play so a typo cannot silently broaden a hint.
-        Each local rule names the common category it reminds the player of, so the
-        always-on text and its situational hints stay organized together.
+        Args:
+            path: YAML config file. Defaults to the tracked config.
+            end_day: Last day the player may use, as written into the objective. The
+                default is the three-day protocol's wording.
+            farm_only: Append the config's farm_only sentence to the objective. The
+                caller must also enforce the restriction (pilot's allowed_areas).
+
+        Returns:
+            StardewGuidance with the rendered objective, the joined common text and
+            the validated local rules.
+
+        Why:
+            Validate selectors before play so a typo cannot silently broaden a hint.
+            Each local rule names the common category it reminds the player of, so the
+            always-on text and its situational hints stay organized together. The two
+            protocol arguments keep one config serving both the three-day runs and the
+            farm stage, with the defaults reproducing the archived three-day text.
         """
         data = yaml.safe_load(path.read_bytes())
         rules = data["local"]
@@ -38,7 +53,14 @@ class StardewGuidance:
                     or not isinstance(selector.get("equals"), dict) or not selector["equals"]
                     or not isinstance(selector.get("nonempty", []), list)):
                 raise ValueError(f"Invalid local selector for {name}.")
-        return cls(data["objective"].format(end_day="Spring 3"), "\n\n".join(data["common"].values()), rules)
+        objective = data["objective"].format(end_day=end_day)
+        if farm_only:
+            # An older frozen copy of the config has no such sentence. Fail instead of
+            # running a restricted episode whose instructions never mention the restriction.
+            if not isinstance(data.get("farm_only"), str) or not data["farm_only"].strip():
+                raise ValueError("This config has no farm_only sentence.")
+            objective += " " + data["farm_only"].strip()
+        return cls(objective, "\n\n".join(data["common"].values()), rules)
 
     def match(self, world):
         """Return matching rule IDs and text in config order for one projected world.

@@ -1,9 +1,16 @@
-# Optional participant guidance for the paired three-day free-play pilot.
+# Optional participant guidance for free-play episodes.
 # The runner supplies {end_day} and enforces the spending and calendar limits.
 objective: >-
   You have inherited a farm near a town in Stardew Valley. You may spend your
   time as you choose through the end of {end_day}. Choose one game action per
   turn. The game clock pauses while you think.
+
+# Appended to the objective only when the runner restricts the episode to the
+# farm and farmhouse (the farm stage in roadmap.md). The runner enforces the
+# restriction itself. This sentence only tells the player about it.
+farm_only: >-
+  For this stay you remain on the farm and in the farmhouse. Exits to other
+  areas are closed.
 
 # Each key is a mechanics category, always shown in this order. A category
 # says what exists and how it is activated, so the player knows about it before
