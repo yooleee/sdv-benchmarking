@@ -9,8 +9,8 @@ objective: >-
 # farm and farmhouse (the farm stage in roadmap.md). The runner enforces the
 # restriction itself. This sentence only tells the player about it.
 farm_only: >-
-  For this stay you remain on the farm and in the farmhouse. Exits to other
-  areas are closed.
+  You can move freely between the farm and the farmhouse. The other exits
+  from the farm are closed.
 
 # Each key is a mechanics category, always shown in this order. A category
 # says what exists and how it is activated, so the player knows about it before

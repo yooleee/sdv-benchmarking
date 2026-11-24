@@ -427,6 +427,152 @@ class CameraSettlingTests(unittest.TestCase):
         self.assertFalse(any(e["event"] == "observed" for e in events))
 
 
+SLEEP_QUESTION = {"type": "DialogueBox", "dialogues": ["Go to sleep for the night?"], "chats": [],
+                  "responses": [{"responseKey": "Yes", "responseText": "Yes"},
+                                {"responseKey": "No", "responseText": "No"}]}
+NO_MAIL = {"type": "DialogueBox", "dialogues": ["You don't have any mail."], "chats": [], "responses": []}
+
+
+class DialogueGame(CameraGame):
+    """Radius3 game with an open dialogue that outlives the action which dismisses it.
+
+    After `exit_menu` or `choose_option` the dialogue is still reported for `linger`
+    seconds of the fake clock, then the world is shown. `linger=None` means the action
+    does not close it at all, as with the first press on a line of text. `swallow` is
+    the number of option presses the dialogue ignores first: the real mod spends the
+    first press on a fresh question revealing its text.
+    """
+
+    def __init__(self, menu, *, linger, swallow=0):
+        super().__init__([], mode="radius3")
+        self.menu, self.linger, self.closes_at, self.swallow = menu, linger, None, swallow
+
+    def begin_closing(self):
+        if self.linger is not None:
+            self.closes_at = self.now + self.linger
+
+    def exit_menu(self):
+        super().exit_menu()
+        self.begin_closing()
+
+    def choose_option(self, index):
+        assert not self.paused
+        self.actions.append(("choose_option", index))
+        if self.swallow:
+            self.swallow -= 1
+        else:
+            self.begin_closing()
+
+    def observe(self):
+        if self.closes_at is not None and self.now >= self.closes_at:
+            self.menu = {"type": "No Menu"}
+        raw = json.loads(super().observe())
+        raw["CurrentMenuData"] = self.menu
+        if self.menu["type"] != "No Menu":
+            # The mod reports no ground while a menu covers the world.
+            raw["Observation"].update(status="menu", tile_bounds=[0, 0, 0, 0])
+            raw["SurroundingsData"] = []
+        return json.dumps(raw)
+
+
+class DialogueSettlingTests(unittest.TestCase):
+    """A dismissed dialogue must be observed in its final state before the next decision.
+
+    On 2026-11-23 the second farm episode stopped on Spring 6. The model declined the
+    sleep question and closed it, both observations still showed the dialogue, and the
+    dialogue then vanished while the model was thinking. The guard saw a world that
+    differed from the one the model had been shown and ended the episode.
+    """
+
+    def dispatch(self, game, name, args):
+        before = pilot.observe(game)
+        with patch("pilot.time.monotonic", side_effect=lambda: game.now):
+            return pilot.dispatch(game, name, args, before, game.delay)
+
+    def test_closing_a_dialogue_waits_until_it_has_gone(self):
+        # The reproduction of the episode 2 fault: the dialogue is still reported right
+        # after close_menu and disappears shortly afterwards.
+        game = DialogueGame(SLEEP_QUESTION, linger=.1)
+        world, details = self.dispatch(game, "close_menu", {})
+        self.assertEqual(world["menu"], {"type": "No Menu"})
+        self.assertEqual(details["menu_settle"]["status"], "stable")
+        # The wait must never press again. A second press could dismiss something new.
+        self.assertEqual(game.actions, ["close_menu"])
+
+    def test_declining_the_sleep_question_waits_until_it_has_gone(self):
+        # Saying No is a legitimate choice, and the way back from an unintended prompt.
+        # When the press works it must leave the model on a settled world, without a
+        # repeat press and without the sleep path's wait for the next morning.
+        game = DialogueGame(SLEEP_QUESTION, linger=.1)
+        world, details = self.dispatch(game, "choose_option", {"index": 2})
+        self.assertEqual((world["menu"], world["day"]), ({"type": "No Menu"}, 1))
+        self.assertEqual(game.actions, [("choose_option", 2)])
+        self.assertNotIn("sleep_selected", details)
+        self.assertNotIn("option_confirmed_twice", details)
+
+    def test_an_answer_the_game_swallowed_is_pressed_once_more(self):
+        # The live preflight of 2026-11-24 answered No and the question stayed open. The
+        # mod spends the first press on a fresh question revealing its text, and all 48
+        # archived sleep confirmations needed a second press. One action by the model
+        # must be one answer in the game, so the runner repeats an answer that visibly
+        # did nothing, once, and says so in the trace.
+        game = DialogueGame(SLEEP_QUESTION, linger=.1, swallow=1)
+        world, details = self.dispatch(game, "choose_option", {"index": 2})
+        self.assertEqual((world["menu"], world["day"]), ({"type": "No Menu"}, 1))
+        self.assertEqual(game.actions, [("choose_option", 2), ("choose_option", 2)])
+        self.assertTrue(details["option_confirmed_twice"])
+
+    def test_the_repeat_is_bounded_to_one_press(self):
+        # If the second press does nothing either, the model is shown the open question
+        # and decides. The runner must not keep pressing on its behalf.
+        game = DialogueGame(SLEEP_QUESTION, linger=.1, swallow=5)
+        world, details = self.dispatch(game, "choose_option", {"index": 2})
+        self.assertEqual(world["menu"]["type"], "DialogueBox")
+        self.assertEqual(len(game.actions), 2)
+
+    def test_a_dialogue_that_stays_open_is_returned_after_the_stable_interval(self):
+        # Archived runs show a mail message surviving its first close_menu. That is real
+        # game behaviour. The model must be shown it, after a bounded wait and no error.
+        game = DialogueGame(NO_MAIL, linger=None)
+        world, details = self.dispatch(game, "close_menu", {})
+        self.assertEqual(world["menu"]["dialogues"], ["You don't have any mail."])
+        self.assertEqual(details["menu_settle"]["status"], "stable")
+        self.assertGreaterEqual(game.now, .3)
+        self.assertLess(game.now, 1)
+
+    def test_a_menu_that_never_settles_stops_the_episode(self):
+        # If the menu keeps changing there is no state it is honest to show the model.
+        # Stopping is better than a decision made on a world that is about to change.
+        game = DialogueGame(NO_MAIL, linger=None)
+        original = game.observe
+        def flickering():
+            raw = json.loads(original())
+            raw["CurrentMenuData"] = {**NO_MAIL, "dialogues": [f"line {game.reads}"]}
+            return json.dumps(raw)
+        with patch.object(game, "observe", side_effect=flickering):
+            with self.assertRaisesRegex(pilot.TrialError, "Menu settling deadline") as caught:
+                self.dispatch(game, "close_menu", {})
+        self.assertEqual(pilot.failure_event(caught.exception, 1)["menu_settle"]["status"], "timeout")
+
+    def test_wait_diagnostics_are_traced_but_not_added_to_model_history(self):
+        # Like the camera wait, this is runner timing evidence. The model's record of
+        # its recent actions must not change because the runner waited.
+        # An episode must start with no menu, so the first decision opens the dialogue.
+        game, events, inputs = DialogueGame({"type": "No Menu"}, linger=.1), [], []
+        game.interact = lambda direction: setattr(game, "menu", NO_MAIL)
+        replies = [response("interact", direction="right", current_plan=None),
+                   response("close_menu", current_plan=None),
+                   response("wait", seconds=1, current_plan=None)]
+        def decide(request, **images):
+            inputs.append(request)
+            return replies[len(inputs) - 1]
+        with patch("pilot.time.monotonic", side_effect=lambda: game.now):
+            pilot.run_pilot(game, decide, events.append, limit=3, delay=game.delay)
+        closed = next(e for e in events if e["event"] == "observed" and "menu_settle" in e)
+        self.assertEqual(closed["state"]["menu"], {"type": "No Menu"})
+        self.assertNotIn("menu_settle", json.dumps(inputs[2]))
+
+
 class TransitionGame(Game):
     """Simulate a fade discovered after pausing, followed by a complete loaded world."""
 

@@ -708,11 +708,77 @@ def settle_camera(client, state, delay=time.sleep, *, stable_for=.3, timeout=2.0
             client.resume_game()
 
 
+def settle_menu(client, state, delay=time.sleep, *, stable_for=.3, timeout=2.0):
+    """Wait unpaused until the reported menu stops changing after a dialogue was dismissed.
+
+    Args:
+        client: Local game transport, already through the action-readiness barrier.
+        state: Fresh observation from that barrier.
+        delay: Waiting function, injectable with the clock for offline checks.
+        stable_for: Seconds the reported menu must stay the same before returning.
+        timeout: Settling budget in seconds. Expiry raises TrialError.
+
+    Returns:
+        (latest world, trace diagnostics). The world may still show the dialogue: some
+        dialogues need a second press, and that is for the model to see and decide.
+
+    Why:
+        The game can keep reporting a dialogue for a moment after it was answered or
+        closed. The runner pauses the game straight after observing, so the model was
+        shown the dialogue, the dialogue then vanished, and the guard stopped the
+        episode on the difference (second farm episode, 2026-11-23). Sampling until
+        the menu holds still gives the model the state it will actually act on. This
+        only observes. It never presses again.
+    """
+    if not 0 < stable_for < timeout:
+        raise ValueError("Menu stable interval must be positive and below its timeout.")
+    started = time.monotonic()
+    deadline = started + timeout
+    unchanged_since = started
+    observations = 1
+    while True:
+        now = time.monotonic()
+        diagnostics = {"wait_ms": round((now - started) * 1000, 2),
+                       "stable_interval_ms": stable_for * 1000, "observations": observations}
+        if now - unchanged_since >= stable_for:
+            return state, {"status": "stable", **diagnostics}
+        if now >= deadline:
+            error = TrialError("Menu settling deadline expired after action.")
+            error.menu_settle = {"status": "timeout", **diagnostics}
+            raise error
+        delay(.05)
+        observations += 1
+        try:
+            fresh = observe(client)
+        except ObservationUnavailable:
+            # A fade is a change in progress. Let it run and restart the stable interval.
+            client.resume_game()
+            unchanged_since = time.monotonic()
+            continue
+        if fresh["menu"] != state["menu"]:
+            unchanged_since = time.monotonic()
+        state = fresh
+
+
 def dispatch(client, name, args, before, delay):
     """Execute the validated action and return (observed state, execution details).
 
-    Only a model-selected sleep confirmation receives the bounded, live-tested second press.
-    Ordinary actions and lost replies are never replayed.
+    Only an answer to a question dialogue receives one bounded second press, and only
+    when the first visibly did nothing. Ordinary actions and lost replies are never replayed.
+
+    Why the second press:
+        The mod spends the first press on a freshly opened question revealing its text
+        (or ignores it while the box animates or its safety timer runs). The game is
+        paused while the model thinks, so that never finishes on its own. All 48 archived
+        sleep confirmations needed the second press, and the live preflight of 2026-11-24
+        showed the same for No. One action by the model must be one answer in the game.
+
+    Known risk, accepted on 2026-11-24 for Farm and FarmHouse:
+        The repeat assumes that an unchanged observation means the first press had no
+        effect. A dialogue whose answer has a hidden effect and then shows the identical
+        question again would be answered twice. None is known in these two areas.
+        Reconsider this before the model is allowed into a new area or given a new kind
+        of dialogue (shops and characters in particular).
     """
     details = {}
     if name == "move":
@@ -748,13 +814,19 @@ def dispatch(client, name, args, before, delay):
             except TrialError:
                 yes = None
             client.choose_option(index)
-            if index == yes:
-                details["sleep_selected"] = True
+            if menu["type"] == "DialogueBox" and menu.get("responses"):
+                # 1.2 s is the live-tested interval of the sleep confirmation. It lets the
+                # question finish opening so that a second press can register.
                 delay(1.2)
                 check = observe_ready(client, delay=delay)
                 if all(check[k] == before[k] for k in ("year", "season", "day", "location", "position", "menu")):
                     client.choose_option(index)
-                    details["same_sleep_question_confirmed_twice"] = True
+                    # The sleep key predates the general rule and is kept so that old and
+                    # new traces can be read the same way.
+                    details["same_sleep_question_confirmed_twice" if index == yes
+                            else "option_confirmed_twice"] = True
+            if index == yes:
+                details["sleep_selected"] = True
                 deadline = time.monotonic() + 30
                 while check["day"] == before["day"]:
                     if time.monotonic() >= deadline:
@@ -762,6 +834,10 @@ def dispatch(client, name, args, before, delay):
                     delay(.3)
                     check = observe_ready(client, delay=delay)
     after = settle(client)
+    # A sleep confirmation has already waited for the next morning above.
+    if (name in ("close_menu", "choose_option") and "sleep_selected" not in details
+            and before.get("menu", {}).get("type") == "DialogueBox"):
+        after, details["menu_settle"] = settle_menu(client, after, delay)
     if name in ("move", "interact", "close_menu") and after.get("coverage", {}).get("version") == 3:
         after, details["camera_settle"] = settle_camera(client, after, delay)
     return after, details
@@ -877,6 +953,7 @@ def failure_event(exc, turn):
     """
     return {"event": "interruption", "turn": turn, "error": type(exc).__name__,
             **({"camera_settle": exc.camera_settle} if hasattr(exc, "camera_settle") else {}),
+            **({"menu_settle": exc.menu_settle} if hasattr(exc, "menu_settle") else {}),
             **({"state_mismatch": exc.state_mismatch} if hasattr(exc, "state_mismatch") else {}),
             **({"boundary_breach": exc.boundary_breach} if hasattr(exc, "boundary_breach") else {}),
             **getattr(exc, "transport_details", {})}
@@ -1096,7 +1173,8 @@ def run_agent(client, decide, record, *, limit, delay, start_check, reached_goal
             check_state(after, "after_dispatch")
         # Settling is runner timing evidence, not model-facing action feedback.
         history.append({**action, "effects": effects,
-                        **{key: value for key, value in details.items() if key != "camera_settle"}})
+                        **{key: value for key, value in details.items()
+                           if key not in ("camera_settle", "menu_settle")}})
         if reached_goal(after, state["day"]):
             return confirm_goal(client, after, record)
         state = after

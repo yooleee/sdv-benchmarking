@@ -63,20 +63,38 @@ class MapGame(Game):
     The farmhouse exit at [3, 12] arrives at Farm [64, 15]. Interacting upward there enters
     the farmhouse at [3, 11]. Off-map tiles at x=80 lead to BusStop. Every in-map tile is
     walkable, so only the coordinates and exit labels are realistic, not the terrain.
+
+    Walking onto the bed at FarmHouse [10, 9] opens the sleep question. As in the real
+    mod, the first answer pressed on a fresh question is swallowed. A dismissed
+    dialogue is still reported for two more observations, as the real game does for a
+    moment. `no_closes=False` makes the No answer do nothing. `late_close=True` makes a
+    close_menu on the question take effect only once the game is paused for a decision,
+    which is how the second farm episode was interrupted.
     """
 
     observation_mode = "radius3"
     SIZES = {"FarmHouse": (12, 12), "Farm": (80, 65), "BusStop": (35, 30)}
 
-    def __init__(self, *, bus_exits=True, slip=None):
+    QUESTION = {"type": "DialogueBox", "dialogues": ["Go to sleep for the night?"], "chats": [],
+                "responses": [{"responseKey": "Yes", "responseText": "Yes"},
+                              {"responseKey": "No", "responseText": "No"}]}
+
+    def __init__(self, *, bus_exits=True, slip=None, no_closes=True, late_close=False):
         super().__init__()
         self.position = [9, 9]
+        self.no_closes, self.late_close = no_closes, late_close
+        # lingering counts the observations that still report a dismissed dialogue.
+        self.lingering, self.closes_on_pause, self.fresh = None, False, False
         # bus_exits=False hides the BusStop warps. slip names a tile the farmer cannot
         # reach: a move there stops one tile short, like a blocked path.
         self.bus_exits, self.slip = bus_exits, slip
         self.moves = 0
 
     def observe(self):
+        if self.lingering is not None:
+            self.lingering -= 1
+            if self.lingering < 0:
+                self.menu, self.lingering = {"type": "No Menu"}, None
         raw = complete_scene()
         (x, y), (width, height) = self.position, self.SIZES[self.location]
         bounds = [max(0, x - 3), max(0, y - 3), min(width, x + 4), min(height, y + 4)]
@@ -109,7 +127,23 @@ class MapGame(Game):
         elif self.location == "Farm" and target[0] == 80:
             self.location, target = "BusStop", [11, 23]
         self.position = target
+        if (self.location, target) == ("FarmHouse", [10, 9]):
+            self.menu, self.fresh = self.QUESTION, True
         return "True"
+
+    def choose_option(self, index):
+        self.actions.append(("choose_option", index))
+        if self.fresh:
+            self.fresh = False
+        elif index == 1:
+            self.menu, self.day = {"type": "No Menu"}, self.day + 1
+        elif self.no_closes:
+            self.lingering = 2
+
+    def pause_game(self):
+        super().pause_game()
+        if self.closes_on_pause:
+            self.menu, self.closes_on_pause = {"type": "No Menu"}, False
 
     def interact(self, direction):
         if (self.location, self.position, direction) == ("Farm", [64, 15], pilot.DIRECTIONS.index("up")):
@@ -120,7 +154,13 @@ class MapGame(Game):
         self.menu = {"type": "Map"}
 
     def exit_menu(self):
-        self.menu = {"type": "No Menu"}
+        self.actions.append("close_menu")
+        if self.menu["type"] != "DialogueBox":
+            self.menu = {"type": "No Menu"}
+        elif self.late_close:
+            self.closes_on_pause = True
+        else:
+            self.lingering = 2
 
     def map_png(self):
         return base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aOuoAAAAASUVORK5CYII=")
@@ -178,7 +218,7 @@ class ProtocolTests(unittest.TestCase):
         # The foreground audit must outlive the deadline or the guard stops the episode early.
         self.assertGreater(settings["audit_seconds"], settings["seconds"])
         self.assertTrue(all(settings["memory"].values()))
-        self.assertIn("Exits to other areas are closed.", farm.guidance().objective)
+        self.assertIn("The other exits from the farm are closed.", farm.guidance().objective)
 
     def test_a_different_mod_build_is_refused(self):
         # Results are only comparable on the seated build. A rebuilt or swapped DLL must stop
@@ -244,7 +284,7 @@ class EpisodeTests(unittest.TestCase):
         self.assertEqual((first["reasoning"], first["max_output_tokens"]), ({"effort": "medium"}, 4096))
         self.assertEqual(json.loads(first["input"])["call_limit"], 7200)
         self.assertIn("through the end of Spring 6", first["instructions"])
-        self.assertIn("Exits to other areas are closed.", first["instructions"])
+        self.assertIn("The other exits from the farm are closed.", first["instructions"])
         start = json.loads((self.root / "episode/episode.jsonl").read_text().splitlines()[0])
         self.assertEqual((start["stop_day"], start["allowed_areas"], start["limit"]), (7, ["Farm", "FarmHouse"], 7200))
         result = self.read("result.json")
@@ -333,6 +373,11 @@ class EpisodeTests(unittest.TestCase):
 
 class PreflightTests(unittest.TestCase):
     def setUp(self):
+        # The live check holds the game paused for two seconds. Offline the fake changes
+        # state on the pause itself, so no real time needs to pass.
+        hold = patch.object(farm, "DIALOGUE_HOLD_SECONDS", 0)
+        hold.start()
+        self.addCleanup(hold.stop)
         temporary = TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
@@ -361,8 +406,9 @@ class PreflightTests(unittest.TestCase):
         visited = [(s["location"], s["position"]) for s in boundary["steps"]]
         self.assertIn(("Farm", [79, 17]), visited)
         self.assertNotIn("BusStop", [location for location, _ in visited])
-        # One indoor move by prepare_arm plus the scripted walk. No move was spent on a refusal.
-        self.assertEqual(game.moves, 1 + sum(a == "move" for a, *_ in farm.WALK_OUT + farm.WALK_BACK))
+        # One indoor move by prepare_arm, five by the dialogue check, then the scripted walk.
+        # No move was spent on a refusal.
+        self.assertEqual(game.moves, 1 + 5 + sum(a == "move" for a, *_ in farm.WALK_OUT + farm.WALK_BACK))
         self.assertEqual((runtime.started, runtime.stops), (1, 1))
         self.assertTrue(all(json.loads((self.root / "preflight/restoration.json").read_text())
                             ["original_files_match"].values()))
@@ -387,6 +433,39 @@ class PreflightTests(unittest.TestCase):
         # The request went out, so the opening check passed. The fake provider then refused it.
         self.assertEqual(len(sent), 1)
         self.assertEqual(sent[0], json.loads((self.root / "episode/opening.request.json").read_text()))
+
+    def test_preflight_declines_and_closes_the_sleep_question_and_stays_on_spring_1(self):
+        # The second farm episode was interrupted after the model answered No to the sleep
+        # question and closed it. Declining is a choice the model must be able to make, so
+        # the preflight makes it on the real game: answer No, then on a second prompt use
+        # close_menu, and require each time that the world the runner reports is still the
+        # world a moment later, while paused as for a decision. It must never sleep.
+        game = MapGame()
+        passed, _, result = self.preflight(game)
+        self.assertEqual((passed, result["error"]), (True, None))
+        dialogue = json.loads((self.root / "preflight/dialogue.json").read_text())
+        self.assertEqual(dialogue["declined_index"], 2)
+        self.assertTrue(dialogue["close_menu_dismissed_question"])
+        # prepare_arm closes the map before this check, so only the last two presses are its own.
+        presses = [a for a in game.actions if a == "close_menu" or a[0] == "choose_option"]
+        # No is pressed twice because the game swallows the first press on a fresh question.
+        self.assertEqual(presses[-3:], [("choose_option", 2), ("choose_option", 2), "close_menu"])
+        self.assertEqual(game.day, 1)
+        # The farmer is back where the boundary walk starts, so the two checks compose.
+        self.assertEqual(dialogue["steps"][-1]["position"], [8, 9])
+
+    def test_preflight_fails_when_a_dismissed_dialogue_is_misreported(self):
+        # Either fault would interrupt a paid episode, so each must fail the free check.
+        cases = {"No is ignored": (MapGame(no_closes=False), "Answering No left the sleep question open"),
+                 "closes during the pause": (MapGame(late_close=True), "fresh display probe disagree")}
+        for name, (game, message) in cases.items():
+            with self.subTest(name):
+                passed, runtime, result = self.preflight(game, name)
+                self.assertFalse(passed)
+                self.assertRegex(result["error"], message)
+                self.assertEqual((game.day, runtime.stops), (1, 1))
+                # The steps taken before the failure are the evidence for diagnosing it.
+                self.assertEqual(result["steps_before_failure"][-1]["position"], [10, 9])
 
     def test_preflight_fails_when_the_walk_or_the_boundary_is_not_as_expected(self):
         # A failed preflight must say why, be marked failed so run refuses it, and still

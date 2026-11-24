@@ -431,9 +431,11 @@ class PilotTests(unittest.TestCase):
         game.menu = {"type": "DialogueBox", "dialogues": ["Go to sleep for the night?"], "responses": [
             {"responseKey": "Yes"}, {"responseKey": "No"}]}
         before = pilot.observe(game)
+        # This mock ignores every press, like the real game on a fresh question. Since
+        # 2026-11-24 an answer that visibly did nothing is pressed once more, and only once.
         game.choose_option = Mock()
         after, detail = pilot.dispatch(game, "choose_option", {"index": 2}, before, lambda _: None)
-        game.choose_option.assert_called_once_with(2)
+        self.assertEqual(game.choose_option.call_args_list, [((2,),), ((2,),)])
         self.assertEqual(after["day"], 1)
         self.assertNotIn("sleep_selected", detail)
 

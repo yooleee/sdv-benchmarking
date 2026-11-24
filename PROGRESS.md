@@ -18,6 +18,7 @@ All evidence paths point into `runs/`, which is local and not in Git. Costs are 
 | November 18 | Spring 4 reached in 357 decisions. 15 crops planted and watered. |
 | November 20 | The same result, plus 8g from shipping Fiber. |
 
+- **Farm stage.** Three episodes on November 23 ran the six-day, farm-only protocol. None watered after Spring 2 and none harvested. The objective's wording contributed and was changed, so these do not count as the stage's baseline.
 - **Cost.** Two budget ledgers record $3.64: $0.9467 for the November 17 observation comparison and $2.6887 for the November 19 and 20 runs. The Legacy guidance pair and its replays add a computed $0.7756. Runs before November 17 recorded tokens only.
 
 ## Free-play runs
@@ -64,6 +65,30 @@ Reaching Spring 4 in fewer decisions does not mean better play, because sleeping
 In the three-day control run, the model read Willy's invitation, reached Town on turn 285, and spent the remaining 571 requests in Town looking for the Beach. The only Town exit its observations had labelled was BusStop.
 
 Evidence: [one-day pair](runs/20261114-one-day-retry/pair/comparison.json), [three-day pair](runs/20261117-three-day-pooled-pair), [Legacy pair](runs/20261118-legacy-pair), [YAML Radius3](runs/20261119-yaml-paid-comparison/radius3/metrics.json), [YAML Viewport](runs/20261119-yaml-paid-viewport-retry-2/viewport/metrics.json), [targeting pair](runs/20261119-targeting-paid-comparison), [dialogue Radius3](runs/20261119-dialogue-400-paid-radius3/radius3), [seated Radius3](runs/20261120-seated-paid-radius3/radius3/metrics.json), [seated Viewport](runs/20261120-seated-paid-viewport/viewport/metrics.json).
+
+### Farm-stage baseline attempt (November 23)
+
+Three episodes ran the farm-stage protocol in [roadmap.md](roadmap.md#protocol) through [farm_episode.py](farm_episode.py): Spring 1 to 6, Farm and FarmHouse only, Radius3, medium effort, the YAML guidance and the seated build. They shared one $5 ceiling.
+
+| Episode | Decisions | Furthest point | Planted / watered | Days it went outside | Money | How it ended | Cost |
+| --- | ---: | --- | --- | --- | ---: | --- | ---: |
+| 1 | 98 | **Spring 7** | 10 / 10 | 1 | 500g | Completed | $0.0546 |
+| 2 | 292 | Spring 6, 6:00 | 15 / 30 | 1 and 2 | 500g | Guard stop after a declined sleep question | $0.1539 |
+| 3 | 325 | **Spring 7** | 15 / 15 | 1 | 500g | Completed | $0.1523 |
+
+No episode harvested or shipped a crop. Each planted on Spring 1 and then slept through the remaining days, so reaching Spring 7 here is calendar progress only. This is worse than the three-day runs. All 11 archived medium-effort runs whose objective named an end day went out and watered on their second day. One of these three did.
+
+Each episode stopped farming by a different route.
+
+- **Episode 1** lost a task from its plan. The plan held "water each morning" until turn 75 and then became "sleep through Spring 6".
+- **Episode 2** read the area sentence as closing the farmhouse door. On Spring 4, turn 284, with the door tile labelled as an exit to Farm, its plan became "Remain inside the farmhouse; sleep each night through Spring 6, since farm exits are closed."
+- **Episode 3** returned to a goal it had completed. From about turn 122 until it went to bed on turn 314 it searched for the gift seeds it had already collected, and it slept through every later day.
+
+The objective then read "For this stay you remain on the farm and in the farmhouse. Exits to other areas are closed." A replay tested whether that wording explained episode 1. It re-sent three of that episode's decisions (turns 57, 75 and 89) ten times each under four objectives: as run, without the area sentence, with a reworded area sentence, and with Spring 3 as the end day. The 120 calls cost $0.0239. The choices did not differ between wordings, and at turn 89 all 40 replies went to bed. At those decisions the stored plan outweighed the objective. None of the three had the farmhouse door in view, so the replay could not show the misreading that episode 2 later made.
+
+The area sentence was reworded on November 24 to "You can move freely between the farm and the farmhouse. The other exits from the farm are closed." No paid episode has run with it. These three episodes are kept as evidence and are not the stage's baseline.
+
+Evidence: [episode 1](runs/20261123-farm-baseline-1/metrics.json), [episode 2](runs/20261123-farm-baseline-2/metrics.json), [episode 3](runs/20261123-farm-baseline-3/metrics.json), [replay](runs/20261123-objective-replay/design.json), [preflight for these episodes](runs/20261123-farm-preflight/result.json).
 
 ## Findings that changed the agent
 
@@ -132,6 +157,8 @@ Several failures that looked like poor play were faults in the mod or runner. Ea
 **Moving while seated hung.** A move from a chair timed out, because the mod started pathfinding while the game refused movement. The mod now stands the farmer up first, then walks to the original destination. Chair and full menu regressions passed in both observation modes. Evidence: [verification](runs/20261120-seated-build/verification.json), [chair regression](runs/20261120-seated-regression/attempt-1/result.json).
 
 **The camera keeps easing while a menu is open.** A Radius3 run stopped at 170 calls when the guard saw the camera move behind an open map. The guard now allows camera changes between matching menu observations. After moves, interactions and closed menus, the runner waits for 300 ms of unchanged geometry within two seconds.
+
+**Declining the sleep question stopped the run.** The second farm-stage episode ended on Spring 6 when the model answered No to "Go to sleep for the night?" and then sent `close_menu`. Two faults combined. First, the mod spends the first press on a freshly opened question revealing its text, and the game is paused while the model thinks, so a single press never selects an answer. All 48 archived sleep confirmations needed the runner's second press, which existed only for Yes. Second, a dismissed question is still reported for about 230 ms. The runner observed it as open, the question closed while the model was thinking, and the guard stopped the run on the difference. The runner now presses an unanswered question's answer once more, and after any dismissed dialogue it waits until the reported menu has been unchanged for 300 ms. A live preflight on November 24 declined the question with No and with `close_menu`, held the game paused for two seconds after each, and found the observation still true. The first attempt at that preflight failed and exposed the first fault. The second press carries a risk that is recorded in [issues.md](issues.md#connections-and-run-control). Evidence: [interrupted episode](runs/20261123-farm-baseline-2/episode.jsonl), [failed preflight](runs/20261124-farm-preflight/result.json), [passing preflight](runs/20261124-farm-preflight-2/dialogue.json).
 
 **TLS handshakes to the provider timed out.** Ten runs ended this way. DNS and TCP succeeded, then the handshake failed after about 18 seconds, short of the 45-second setting. Two separate probes opened 2,400 bare TLS connections to the provider and all connected. Since free-play runs began sharing one provider client on November 17, no run has ended on a TLS timeout. The cause was never identified. Evidence: `connection-audit.md` in `runs/20261116-gameplay-ack`, `runs/20261116-gameplay-same-peer` and `runs/20261116-pooled-client`.
 
@@ -302,6 +329,7 @@ The operator scripts kept beside the paid runs, such as `runs/20261120-seated-pa
 ## Evidence and cost ledger
 
 - **Current ledger.** [runs/20261120-seated-paid-viewport/session.json](runs/20261120-seated-paid-viewport/session.json) records $2.688652980 spent under a $10 ceiling. That ceiling was approved for the Radius3 and Viewport comparison only. It is not a project budget, and the unspent part does not carry over.
+- **Farm-stage ledger.** [runs/20261123-farm-baseline-3/result.json](runs/20261123-farm-baseline-3/result.json) records $0.360781275 for three episodes under a $5 ceiling. [runs/20261123-objective-replay/result.json](runs/20261123-objective-replay/result.json) records $0.023926580 for 120 replay calls under a $1 ceiling. Neither ceiling carries over.
 - **Earlier ledger.** [runs/20261117-observation-paid-comparison-viewport/session.json](runs/20261117-observation-paid-comparison-viewport/session.json) records the first observation comparison under a $5 ceiling.
 - **Unreconciled.** The provider's analytics showed about $0.08 for the first Legacy arm against an estimate of $0.1321. No other arm has an analytics figure.
 - **Current mod build.** `runs/20261120-seated-build/seated.dll`, with [provenance](runs/20261120-seated-build/provenance.json). It exists only in `runs/`.

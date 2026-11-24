@@ -92,6 +92,14 @@ WALK_BACK = (("move", {"dx": -3, "dy": 0}, "Farm", [76, 17]),
              ("move", {"dx": -3, "dy": 0}, "Farm", [64, 17]),
              ("move", {"dx": 0, "dy": -2}, "Farm", [64, 15]),
              ("interact", {"direction": "up"}, "FarmHouse", [3, 11]))
+# ---- The preflight's dialogue check. ----
+# Walking onto the bed tile from [9, 9] opens "Go to sleep for the night?" on this save
+# (second farm episode, 2026-11-23, turns 287 and 289).
+BED_SIDE, BED = [9, 9], [10, 9]
+# How long the check keeps the game paused after dismissing the question before probing
+# again. A decision pauses the game for about this long, and the dialogue that
+# interrupted the second episode vanished within 3.5 seconds of such a pause.
+DIALOGUE_HOLD_SECONDS = 2
 GAME_ROOT = Path.home() / "Library/Application Support/Steam/steamapps/common/Stardew Valley/Contents/MacOS"
 PROFILE = Path.home() / ".config/StardewValley"
 
@@ -372,6 +380,120 @@ def proposal(action, args):
     return {"output": [{"type": "function_call", "name": action, "arguments": json.dumps(arguments)}]}
 
 
+def scripted_step(client, guard, current, action, args, label):
+    """
+    Validate and dispatch one scripted action exactly as an episode would a model's.
+
+    Args:
+        client: Game client.
+        guard: Foreground, display and deadline checks, called before and after.
+        current: The observation the action is chosen on.
+        action: Action name, such as "move".
+        args: The action's own arguments.
+        label: Name of the calling check, used in the guard's phase for diagnostics.
+
+    Returns:
+        (observation afterwards, JSON-safe record of the step). Raises TrialError if
+        validation rejects the action.
+
+    Why:
+        Both preflight checks walk the farmer with scripted actions. Sharing one path
+        through pilot.validate and pilot.dispatch keeps them on the code an episode uses.
+    """
+    try:
+        name, checked, _ = pilot.validate(proposal(action, args), current, allowed_areas=AREAS)
+    except ValueError as exc:
+        raise TrialError(f"Scripted {action} {args} at {current['location']} "
+                         f"{current['position']} was rejected: {exc}") from None
+    guard(current, f"before_{label}_step")
+    after, details = pilot.dispatch(client, name, checked, current, time.sleep)
+    guard(after, f"after_{label}_step")
+    return after, {"action": name, "args": checked, "location": after["location"],
+                   "position": after["position"], "menu": after["menu"]["type"], **details}
+
+
+def dialogue_fixture(client, guard):
+    """
+    Decline the sleep question twice, by answering No and by close_menu, without sleeping.
+
+    Args:
+        client: Game client on the restored save, with the farmer at FarmHouse [8, 9].
+        guard: Foreground, display and deadline checks, called around every action.
+
+    Returns:
+        A JSON-safe dict with every step, the index used for No and whether close_menu
+        dismissed the question. The farmer ends where it started. Raises TrialError if
+        the question does not open, if No leaves it open, if the day changes, or if the
+        world changes while the game is held paused after either dismissal. The error
+        carries the steps taken so far as `steps`.
+
+    Why:
+        The model must be able to back out of a prompt it did not intend. On 2026-11-23
+        doing so ended an episode: the runner reported the dialogue as still open, it
+        then closed while the model was thinking, and the guard stopped the run. The
+        fix (pilot.settle_menu) is tested offline on a fake. Only the real game shows
+        that its wait is long enough, so this repeats the sequence there and then holds
+        the game paused, as a decision does, before probing again.
+    """
+    current, _ = pilot.settle_camera(client, pilot.settle(client))
+    start, day, steps = current["position"], current["day"], []
+
+    def take(action, args):
+        nonlocal current
+        current, step = scripted_step(client, guard, current, action, args, "dialogue")
+        steps.append(step)
+
+    def walk_to(target):
+        x, y = current["position"]
+        take("move", {"dx": target[0] - x, "dy": target[1] - y})
+        if (current["location"], current["position"]) != ("FarmHouse", target):
+            raise TrialError(f"Scripted move reached {current['location']} {current['position']}, "
+                             f"not FarmHouse {target}.")
+
+    def open_question():
+        walk_to(BED_SIDE)
+        walk_to(BED)
+        pilot.sleep_choice(current["menu"])  # raises TrialError unless the sleep question is showing
+
+    def hold(label):
+        # A decision pauses the game. Whatever was observed must still be true afterwards.
+        client.pause_game()
+        try:
+            time.sleep(DIALOGUE_HOLD_SECONDS)
+            guard(current, f"{label}_hold")
+        finally:
+            client.resume_game()
+
+    def decline():
+        keys = [response["responseKey"].lower() for response in current["menu"]["responses"]]
+        if "no" not in keys:
+            raise TrialError("The sleep question has no No option.")
+        take("choose_option", {"index": keys.index("no") + 1})
+        if current["menu"]["type"] != "No Menu":
+            raise TrialError("Answering No left the sleep question open.")
+        return keys.index("no") + 1
+
+    try:
+        open_question()
+        index = decline()
+        hold("declined")
+        open_question()
+        take("close_menu", {})
+        hold("closed")
+        dismissed = current["menu"]["type"] == "No Menu"
+        if not dismissed:
+            # Not a failure: some dialogues need a second press. Clear it the reliable way.
+            decline()
+        if current["day"] != day:
+            raise TrialError("The day changed although sleep was never confirmed.")
+        walk_to(start)
+    except TrialError as exc:
+        # The first live run of this check failed and left no record of what it had done.
+        exc.steps = steps
+        raise
+    return {"steps": steps, "declined_index": index, "close_menu_dismissed_question": dismissed}
+
+
 def boundary_fixture(client, guard):
     """
     Walk to the edge of the farm, confirm the exits there are refused, and walk back in.
@@ -396,16 +518,8 @@ def boundary_fixture(client, guard):
 
     def take(action, args, location, position):
         nonlocal current
-        try:
-            name, checked, _ = pilot.validate(proposal(action, args), current, allowed_areas=AREAS)
-        except ValueError as exc:
-            raise TrialError(f"Scripted {action} {args} at {current['location']} "
-                             f"{current['position']} was rejected: {exc}") from None
-        guard(current, "before_boundary_step")
-        after, details = pilot.dispatch(client, name, checked, current, time.sleep)
-        guard(after, "after_boundary_step")
-        steps.append({"action": name, "args": checked, "location": after["location"],
-                      "position": after["position"], **details})
+        after, step = scripted_step(client, guard, current, action, args, "boundary")
+        steps.append(step)
         if (after["location"], after["position"]) != (location, position):
             raise TrialError(f"Scripted {action} {args} reached {after['location']} "
                              f"{after['position']}, not {location} {position}.")
@@ -452,15 +566,15 @@ def run_preflight(output, *, runtime=None):
     Why:
         A paid run requires this evidence. It shows, for free, that the pinned build
         launches on the restored save, that the opening request is the reviewed one, that
-        actions dispatch, that the area boundary holds on the real map and that the
-        profile is restored afterwards.
+        actions dispatch, that a declined dialogue is reported as it settles, that the
+        area boundary holds on the real map and that the profile is restored afterwards.
     """
     settings, text = protocol(), guidance()
     output.mkdir(parents=True, exist_ok=False)
     if runtime is None:
         runtime = LocalRuntime(GAME_ROOT, PROFILE, output)
     write_json(output / "protocol.json", settings)
-    started, passed, error, trace = stamp(), False, None, None
+    started, passed, error, trace, steps = stamp(), False, None, None, None
     try:
         runtime.require_stopped()
         with preserve_profile(runtime.profile, output / "original-state", require_stopped=runtime.require_stopped):
@@ -468,6 +582,7 @@ def run_preflight(output, *, runtime=None):
                 client = runtime.start(MODE)
                 guard = TrialGuard(client, runtime.check_focus, seconds=PREFLIGHT_SECONDS)
                 prepare_arm(client, guard, output / "opening", text, call_limit=CAP)
+                write_json(output / "dialogue.json", dialogue_fixture(client, guard))
                 write_json(output / "boundary.json", boundary_fixture(client, guard))
                 passed = True
             finally:
@@ -475,14 +590,15 @@ def run_preflight(output, *, runtime=None):
     except Exception as exc:
         # Any failure is a failed preflight and is recorded as such. Only an operator
         # interrupt (not an Exception) propagates, after the result is written.
-        passed, error = False, f"{type(exc).__name__}: {exc}"
+        passed, error, steps = False, f"{type(exc).__name__}: {exc}", getattr(exc, "steps", None)
         # A TrialError is a check that said no and explains itself. Anything else is
         # unexpected, so keep where it came from for diagnosis.
         if not isinstance(exc, TrialError):
             trace = traceback.format_exc()
     finally:
         write_json(output / "result.json", {"paid": False, "passed": passed, "error": error,
-                                            "traceback": trace, "start_utc": started, "end_utc": stamp()})
+                                            "traceback": trace, "steps_before_failure": steps,
+                                            "start_utc": started, "end_utc": stamp()})
     return passed
 
 

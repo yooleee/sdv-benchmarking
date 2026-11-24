@@ -22,8 +22,8 @@ THREE_DAY = ("You have inherited a farm near a town in Stardew Valley. You may s
              "turn. The game clock pauses while you think.")
 FARM_STAGE = ("You have inherited a farm near a town in Stardew Valley. You may spend your "
               "time as you choose through the end of Spring 6. Choose one game action per "
-              "turn. The game clock pauses while you think. For this stay you remain on the "
-              "farm and in the farmhouse. Exits to other areas are closed.")
+              "turn. The game clock pauses while you think. You can move freely between the "
+              "farm and the farmhouse. The other exits from the farm are closed.")
 
 
 class GuidanceObjectiveTests(unittest.TestCase):
