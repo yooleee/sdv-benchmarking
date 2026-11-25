@@ -160,6 +160,30 @@ Episode 6 completed and did not meet the criterion. It is the fifth and last cou
 
 **Baseline result: 0 of 5 counted episodes met the criterion.** All five completed without a harness interruption. Episodes 1, 3, 4, 5 and 6 harvested 12, 14, 15, 14 and 7 parsnips and shipped 9, 0, 0, 0 and 0. Four of the five harvested at least 12. Only episode 1 shipped anything, so the missing step is shipping. The five episodes took 251 to 1,359 decisions and cost $1.6550 in total. The interrupted episode 2, which does not count, harvested 14, shipped none and cost $0.3880.
 
+#### Review of the six episodes (November 25)
+
+The review compared the five counted episodes and the interrupted episode 2, which played five and a half days under the same protocol. All six used the same guidance, instructions, tools and opening observation. Only the mod build differed, and episode 2 on the older build played like episodes 3 to 6. The counts below come from the traces. The readings of them are not tested causes.
+
+Decisions per day, with the time the model went to bed:
+
+| Episode | Spring 1 | Spring 2 | Spring 3 | Spring 4 | Spring 5 | Spring 6 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | 128 (8:40) | 420 (17:00) | 419 (17:00) | 294 (12:50) | 79 (8:00) | 19 (6:20) |
+| 2 | 153 (8:40) | 76 (7:50) | 95 (8:30) | 45 (7:10) | 31 (6:30) | 20 (interrupted) |
+| 3 | 138 (8:50) | 42 (7:00) | 17 (6:20) | 33 (6:50) | 88 (8:00) | 28 (6:40) |
+| 4 | 91 (7:50) | 120 (8:30) | 61 (7:30) | 68 (7:50) | 41 (6:50) | 55 (6:50) |
+| 5 | 140 (8:40) | 35 (6:50) | 2 (6:00) | 63 (7:30) | 58 (7:00) | 76 (7:20) |
+| 6 | 74 (7:40) | 62 (7:20) | 16 (6:10) | 2 (6:00) | 31 (6:40) | 66 (7:30) |
+
+- **Episode 1 differed in one behaviour.** Its search for the gift seeds took 1,133 of its 1,359 decisions on Spring 2 to 4 and kept it outside until the afternoon. That wandering brought it within three tiles of the shipping bin on 48 turns. On Spring 1, 5 and 6 it looks like the other episodes. Its cost per decision was the lowest of the six.
+- **Episodes 2 to 6 were in bed by 9:00 every day.** They used about two of the twenty hours in each day.
+- **The model plays a loop of planting and watering.** The objective says "You may spend your time as you choose through the end of Spring 6". The model turns that into a fixed goal on Spring 1, such as "water all planted parsnips each morning through Spring 6", and keeps it for the whole run. Harvesting and shipping, which the criterion measures, are never stated to the model.
+- **Every harvest happened while the watering can was selected.** Of the 80 parsnips picked in the six episodes, 62 came from using the can on a crop and 18 from interacting with one. The observation gives a crop's seed type but no growth stage, and the guidance does not mention harvesting.
+- **The model did not always understand what it had harvested.** Episodes 1, 2 and 3 recognised it. Episode 4 tried to plant the parsnips, met "Eat Parsnip?" and then noted "it is produce, not seeds". Episode 5 noted "inventory still shows 8 Parsnips, apparently the remaining seed stack". Episode 6 never recognised it and called the harvested tiles "empty soil" to avoid.
+- **Seeing the bin was not enough.** The bin reminder appears only within three tiles of the bin. Episodes 2 and 3 never came that close. Episodes 4, 5 and 6 stood near it while holding parsnips on 3, 7 and 6 turns and did not ship. In episode 1 the reminder was on screen on the turn its plan first said "harvest mature parsnips", which is suggestive and not proof.
+- **Clearing and gathering appeared as filler, not as a goal.** Episode 2 named clearing or gathering in 163 plans and collected 30 Fiber and 6 Stone. Episode 4 did so in 87 plans. Episodes 3 and 6 barely did (29 and 7 plans). No plan gave a purpose for the materials.
+- **The plan is replaced, not extended.** The notebook holds one plan of at most 300 characters, and the model's only edit is to replace it. It replaced the text on 84% to 93% of turns, with a median length of 104 to 128 characters. A plan that is one short sentence rewritten each turn carries the step in hand and loses later steps. Episode 5 held "harvest, then sell them via the shipping bin" for 24 turns and lost the second half when the plan was rewritten around watering one crop.
+
 Evidence: [episode 1 metrics](runs/20261124-farm-baseline-1/metrics.json), [trace](runs/20261124-farm-baseline-1/episode.jsonl), [preflight](runs/20261124-farm-preflight-2/result.json), [episode 2 metrics](runs/20261124-farm-baseline-2/metrics.json), [trace](runs/20261124-farm-baseline-2/episode.jsonl), [episode 3 metrics](runs/20261125-farm-baseline-3/metrics.json), [trace](runs/20261125-farm-baseline-3/episode.jsonl), [game log](runs/20261125-farm-baseline-3/radius3-game.log), [preflight](runs/20261125-farm-preflight/result.json), [episode 4 metrics](runs/20261125-farm-baseline-4/metrics.json), [trace](runs/20261125-farm-baseline-4/episode.jsonl), [episode 5 metrics](runs/20261125-farm-baseline-5/metrics.json), [trace](runs/20261125-farm-baseline-5/episode.jsonl), [episode 6 metrics](runs/20261125-farm-baseline-6/metrics.json), [trace](runs/20261125-farm-baseline-6/episode.jsonl).
 
 ## Findings that changed the agent
