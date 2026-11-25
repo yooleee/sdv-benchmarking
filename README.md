@@ -58,7 +58,7 @@ python -m unittest discover -q
 
 The test suite runs offline. It needs no game, credentials or network. Four compiled checks of the mod source and the focus helper are skipped unless their toolchains are configured.
 
-Applying the patch updates source only. The game must load a DLL built from the patched source. The build currently used is `runs/20261120-seated-build/seated.dll`. That file is local and is not in Git. The build is not fully portable: it depends on the installed game assemblies and on a helper that is missing from the upstream source checkout. [STARDOJO_MOD_CHANGES.md](STARDOJO_MOD_CHANGES.md) records the details.
+Applying the patch updates source only. The game must load a DLL built from the patched source. The build currently used is `runs/20261124-levelup-build/levelup.dll`. That file is local and is not in Git. The build is not fully portable: it depends on the installed game assemblies and on a helper that is missing from the upstream source checkout. [STARDOJO_MOD_CHANGES.md](STARDOJO_MOD_CHANGES.md) records the details.
 
 `runs/` is gitignored. It holds the only copies of the run evidence, the preserved Spring 1 save and the mod builds. Some tests and tools read files from it, so they work fully only on the original machine.
 

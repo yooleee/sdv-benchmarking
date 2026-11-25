@@ -1,6 +1,6 @@
 """Compile the mod's pure geometry with .NET and check literal boundary cases offline.
 
-Set SDV_DOTNET to a dotnet executable if it is not on PATH. No NuGet packages,
+dotnet is taken from SDV_DOTNET, then PATH, then ~/.dotnet-sdv. No NuGet packages,
 game assemblies, native game initialization, or network access are used here.
 """
 
@@ -11,6 +11,10 @@ import shutil
 import subprocess
 from tempfile import TemporaryDirectory
 import unittest
+
+# The SDK installed for this project on November 24. It is not on PATH, so it is
+# the last place looked and the tests need no environment variable on this Mac.
+LOCAL_DOTNET = Path.home() / ".dotnet-sdv" / "dotnet"
 
 
 HARNESS = r"""
@@ -69,34 +73,56 @@ class CheckGeometry
 """
 
 
+def run_isolated(test, source_name, harness_text):
+    """
+    Compile one pure mod source file with a C# harness and return the harness output.
+
+    Args:
+        test: The running unittest.TestCase, used to skip or to report failures.
+        source_name: File name under StarDojo/StardojoMod/actions to compile.
+        harness_text: C# program text whose Main exercises that source.
+
+    Returns:
+        The harness's standard output with surrounding whitespace removed.
+
+    Why:
+        Pure mod logic can be checked against the real source without the game.
+        Sharing the compile steps keeps each such test to its own worked examples.
+    """
+    dotnet = os.environ.get("SDV_DOTNET") or shutil.which("dotnet")
+    if not dotnet and LOCAL_DOTNET.is_file():
+        dotnet = str(LOCAL_DOTNET)
+    if not dotnet:
+        test.skipTest("Set SDV_DOTNET or install a .NET SDK to check the mod's C# logic.")
+    root = Path(dotnet).resolve().parent
+    version = subprocess.check_output([dotnet, "--version"], text=True).strip()
+    major = version.split(".")[0]
+    refs = sorted((root / "packs" / "Microsoft.NETCore.App.Ref").glob(f"{major}.*"))[-1]
+    compiler = root / "sdk" / version / "Roslyn" / "bincore" / "csc.dll"
+    source = Path(__file__).resolve().parent / "StarDojo/StardojoMod/actions" / source_name
+    with TemporaryDirectory(prefix="sdv-isolated-") as directory:
+        temp = Path(directory)
+        harness = temp / "Check.cs"
+        harness.write_text(harness_text)
+        assembly = temp / "Check.dll"
+        args = [dotnet, str(compiler), "-nologo", "-target:exe", "-nullable:enable", f"-out:{assembly}"]
+        args += [f"-r:{p}" for p in sorted((refs / "ref" / f"net{major}.0").glob("*.dll"))]
+        compiled = subprocess.run([*args, str(source), str(harness)], capture_output=True, text=True, timeout=30)
+        test.assertEqual(compiled.returncode, 0, compiled.stdout + compiled.stderr)
+        assembly.with_suffix(".runtimeconfig.json").write_text(json.dumps({"runtimeOptions": {
+            "tfm": f"net{major}.0", "framework": {"name": "Microsoft.NETCore.App", "version": f"{major}.0.0"}
+        }}))
+        checked = subprocess.run([dotnet, str(assembly)], capture_output=True, text=True, timeout=30)
+        test.assertEqual(checked.returncode, 0, checked.stdout + checked.stderr)
+        return checked.stdout.strip()
+
+
 class ModGeometryTests(unittest.TestCase):
     def test_compiled_mod_geometry_against_worked_examples(self):
         # Compile the actual source in isolation. The installed game is neither
         # loaded nor contacted, so these checks can safely run before installation.
-        dotnet = os.environ.get("SDV_DOTNET") or shutil.which("dotnet")
-        if not dotnet:
-            self.skipTest("Set SDV_DOTNET or install a .NET SDK to check the C# geometry.")
-        root = Path(dotnet).resolve().parent
-        version = subprocess.check_output([dotnet, "--version"], text=True).strip()
-        major = version.split(".")[0]
-        refs = sorted((root / "packs" / "Microsoft.NETCore.App.Ref").glob(f"{major}.*"))[-1]
-        compiler = root / "sdk" / version / "Roslyn" / "bincore" / "csc.dll"
-        source = Path(__file__).resolve().parent / "StarDojo/StardojoMod/actions/ObservationGeometry.cs"
-        with TemporaryDirectory(prefix="sdv-geometry-") as directory:
-            temp = Path(directory)
-            harness = temp / "CheckGeometry.cs"
-            harness.write_text(HARNESS)
-            assembly = temp / "CheckGeometry.dll"
-            args = [dotnet, str(compiler), "-nologo", "-target:exe", "-nullable:enable", f"-out:{assembly}"]
-            args += [f"-r:{p}" for p in sorted((refs / "ref" / f"net{major}.0").glob("*.dll"))]
-            compiled = subprocess.run([*args, str(source), str(harness)], capture_output=True, text=True, timeout=30)
-            self.assertEqual(compiled.returncode, 0, compiled.stdout + compiled.stderr)
-            assembly.with_suffix(".runtimeconfig.json").write_text(json.dumps({"runtimeOptions": {
-                "tfm": f"net{major}.0", "framework": {"name": "Microsoft.NETCore.App", "version": f"{major}.0.0"}
-            }}))
-            checked = subprocess.run([dotnet, str(assembly)], capture_output=True, text=True, timeout=30)
-            self.assertEqual(checked.returncode, 0, checked.stdout + checked.stderr)
-            self.assertEqual(checked.stdout.strip(), "19 geometry checks passed")
+        output = run_isolated(self, "ObservationGeometry.cs", HARNESS)
+        self.assertEqual(output, "19 geometry checks passed")
 
 
 if __name__ == "__main__":

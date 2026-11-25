@@ -328,6 +328,11 @@ def observation_coverage(raw):
         if not isinstance(source["reason"], str):
             raise TrialError("Invalid observation availability reason.")
         coverage["reason"] = source["reason"]
+    # Unavailable envelopes name the open menu, which identifies a blocking screen.
+    if coverage["status"] in ("transition", "unsupported") and source.get("menu") is not None:
+        if not isinstance(source["menu"], str):
+            raise TrialError("Invalid unavailable-observation menu name.")
+        coverage["menu"] = source["menu"]
     if coverage["status"] == "transition":
         raise ObservationUnavailable(coverage)
     if coverage["status"] == "unsupported":
@@ -507,6 +512,7 @@ def observe_ready(client, *, delay=time.sleep, timeout=30):
 
     Returns:
         A projected ready/menu world. Unsupported states and transport failures raise.
+        On timeout the TrialError carries last_unavailable, the final coverage envelope.
 
     Why:
         Transition envelopes contain no world facts. They cannot supply decisions,
@@ -516,10 +522,13 @@ def observe_ready(client, *, delay=time.sleep, timeout=30):
     while True:
         try:
             return observe(client)
-        except ObservationUnavailable:
+        except ObservationUnavailable as exc:
             client.resume_game()
             if time.monotonic() >= deadline:
-                raise TrialError("Observation readiness deadline expired.") from None
+                error = TrialError("Observation readiness deadline expired.")
+                # Keep the mod's stated reason so the trace names what blocked the wait.
+                error.last_unavailable = exc.coverage
+                raise error from None
             delay(.1)
 
 
@@ -954,6 +963,7 @@ def failure_event(exc, turn):
     return {"event": "interruption", "turn": turn, "error": type(exc).__name__,
             **({"camera_settle": exc.camera_settle} if hasattr(exc, "camera_settle") else {}),
             **({"menu_settle": exc.menu_settle} if hasattr(exc, "menu_settle") else {}),
+            **({"last_unavailable": exc.last_unavailable} if hasattr(exc, "last_unavailable") else {}),
             **({"state_mismatch": exc.state_mismatch} if hasattr(exc, "state_mismatch") else {}),
             **({"boundary_breach": exc.boundary_breach} if hasattr(exc, "boundary_breach") else {}),
             **getattr(exc, "transport_details", {})}

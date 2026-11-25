@@ -1,18 +1,27 @@
 diff --git a/StardojoMod/ModEntry.cs b/StardojoMod/ModEntry.cs
-index c4cafc2..d1a4eba 100644
+index c4cafc2..cf92b57 100644
 --- a/StardojoMod/ModEntry.cs
 +++ b/StardojoMod/ModEntry.cs
-@@ -127,7 +127,7 @@ namespace observeSpaceTest
+@@ -42,6 +42,8 @@ namespace observeSpaceTest
+         private static int port = 10783;
+ 
+         private IModHelper? _helper;
++        // The profession screen already reported in the log, so it is reported once.
++        private LevelUpMenu? reportedProfessionMenu;
+ 
+         private static string mmapFilePath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, $"shared_memory_{port}.bin");
+ 
+@@ -127,7 +129,7 @@ namespace observeSpaceTest
              helper.ConsoleCommands.Add("energy_1", "choose in a dialogue", energy);
-
-
+ 
+ 
 -            Actions.initPixelData();
 +            Actions.SetRoutineScreenshots(!args.Contains("--no-routine-screenshots"));
          }
-
+ 
          private void energy(string command, string[] args)
-@@ -253,7 +253,7 @@ namespace observeSpaceTest
-
+@@ -253,7 +255,7 @@ namespace observeSpaceTest
+ 
          private async Task waitForReady(string methodName)
          {
 -            if (methodName == "resume" || methodName == "pause" || methodName == "observe" || methodName == "get_surroundings" || methodName == "load_game_record" || methodName == "observe_v2")
@@ -20,7 +29,7 @@ index c4cafc2..d1a4eba 100644
              {
                  return;
              }
-@@ -364,6 +364,10 @@ namespace observeSpaceTest
+@@ -364,6 +366,10 @@ namespace observeSpaceTest
                  {
                      Monitor.Log($"Error invoking method '{methodName}': {ex.Message}", LogLevel.Error);
                      LogToFile($"Error invoking method '{methodName}': {ex.Message}");
@@ -28,10 +37,39 @@ index c4cafc2..d1a4eba 100644
 +                    // client can tell a failed action from one that ran and changed nothing.
 +                    // Reflection wraps the action's own exception; report that inner type.
 +                    res = $"error:{methodName}:{(ex.InnerException ?? ex).GetType().Name}";
-
+ 
                  }
              }
-@@ -935,4 +939,4 @@ namespace observeSpaceTest
+@@ -748,6 +754,28 @@ namespace observeSpaceTest
+                 shippingMenu.exitThisMenu();
+                 this.Monitor.Log("Shipping menu exited");
+             }
++            else if (Game1.activeClickableMenu is LevelUpMenu levelUpMenu)
++            {
++                // Nothing sends input overnight, so an ordinary level-up screen would
++                // hold the night open. okButtonClicked is the game's own OK handler.
++                // exitThisMenu is not used: on a profession screen it would apply the
++                // level with no profession chosen.
++                switch (LevelUpDismissal.Decide(levelUpMenu.isActive, levelUpMenu.isProfessionChooser, levelUpMenu.CanReceiveInput()))
++                {
++                    case LevelUpStep.PressOk:
++                        levelUpMenu.okButtonClicked();
++                        this.Monitor.Log("Level-up menu: pressed OK", LogLevel.Info);
++                        break;
++                    case LevelUpStep.NeedsProfessionChoice:
++                        // Log once per screen, not once per tick.
++                        if (!ReferenceEquals(reportedProfessionMenu, levelUpMenu))
++                        {
++                            reportedProfessionMenu = levelUpMenu;
++                            this.Monitor.Log("Level-up menu: profession choice left open, the mod does not choose", LogLevel.Warn);
++                        }
++                        break;
++                }
++            }
+         }
+ 
+         private void OnMenuChanged(object? sender, MenuChangedEventArgs e)
+@@ -935,4 +963,4 @@ namespace observeSpaceTest
              };
          }
      }
@@ -39,7 +77,7 @@ index c4cafc2..d1a4eba 100644
 \ No newline at end of file
 +}
 diff --git a/StardojoMod/actions/Actions.cs b/StardojoMod/actions/Actions.cs
-index f1d6de6..6941310 100644
+index f1d6de6..b213e15 100644
 --- a/StardojoMod/actions/Actions.cs
 +++ b/StardojoMod/actions/Actions.cs
 @@ -81,6 +81,7 @@ namespace ActionSpace.actions
@@ -53,7 +91,7 @@ index f1d6de6..6941310 100644
 @@ -129,11 +130,13 @@ namespace ActionSpace.actions
              Game1.player.FacingDirection = direction;
          }
-
+ 
 -        public static void interact(Mod mod)
 +        /// <summary>Interact toward the faced tile and return an explicit outcome, or null for none.</summary>
 +        /// <remarks>
@@ -93,7 +131,7 @@ index f1d6de6..6941310 100644
 -            Vector2 screenPosition = Game1.GlobalToLocal(new Vector2(((int)mousePos.X), ((int)mousePos.Y)));
 +            Vector2 screenPosition = Game1.GlobalToLocal(
 +                DirectionalInput.FacingTileCenter(Game1.player.TilePoint, direction, tileSize));
-
+ 
              if (Game1.player.currentLocation.Name == "Farm")
              {
 @@ -172,11 +172,22 @@ namespace ActionSpace.actions
@@ -120,7 +158,7 @@ index f1d6de6..6941310 100644
 +                        return "shipped";
                      }
                  }
-
+ 
 @@ -195,7 +206,7 @@ namespace ActionSpace.actions
                              if (planted)
                              {
@@ -131,15 +169,15 @@ index f1d6de6..6941310 100644
                          }
                      }
 @@ -206,6 +217,7 @@ namespace ActionSpace.actions
-
+ 
              mod.Monitor.Log($"rightClick: x={screenPosition.X}, y={screenPosition.Y}");
              rightClick((screenPosition.X).ToString(), (screenPosition.Y).ToString(), mod);
 +            return null;
          }
-
+ 
          public static void rightClick(string x, string y, Mod mod)
-@@ -1557,11 +1569,6 @@ namespace ActionSpace.actions
-
+@@ -1557,12 +1569,7 @@ namespace ActionSpace.actions
+ 
          public static void exit_menu()
          {
 -            if (Game1.activeClickableMenu is null)
@@ -150,7 +188,8 @@ index f1d6de6..6941310 100644
 -            Game1.exitActiveMenu();
 +            MenuDismissal.CloseCurrent();
          }
-
+ 
+  
 @@ -1795,6 +1802,9 @@ namespace ActionSpace.actions
          // Auto-pathing method
          public static void StartAutoPathing(Vector2 targetTile, Action<bool> onComplete, Mod mod)
@@ -168,7 +207,7 @@ index f1d6de6..6941310 100644
 +            [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
 +            public int? WaterLeft { get; set; }
          }
-
+ 
          public class CurrentInventoryData
 @@ -1952,6 +1964,7 @@ namespace ActionSpace.actions
              public FarmData Farm { get; set; }
@@ -185,12 +224,12 @@ index f1d6de6..6941310 100644
 +            [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
 +            public object? Observation { get; set; }
          }
-
+ 
          public class CallBackData
-@@ -2063,7 +2078,78 @@ namespace ActionSpace.actions
+@@ -2063,7 +2078,80 @@ namespace ActionSpace.actions
              return j_info;
          }
-
+ 
 -        private static GameData GatherGameData(int size, Mod mod)
 +        /// <summary>Export one atomic update-thread observation with explicit spatial coverage.</summary>
 +        /// <param name="mode">radius3 for the control, or viewport for the camera treatment.</param>
@@ -204,7 +243,9 @@ index f1d6de6..6941310 100644
 +        {
 +            string captureId = Guid.NewGuid().ToString("N");
 +            string Unavailable(string status, string reason) => JsonConvert.SerializeObject(new {
++                // The open menu's type name tells the runner which screen blocks a wait.
 +                Observation = new { version = 3, mode, status, reason,
++                    menu = Game1.activeClickableMenu?.GetType().Name,
 +                    capture_id = captureId, capture_phase = "update" }
 +            });
 +            if (mode != "radius3" && mode != "viewport")
@@ -267,16 +308,16 @@ index f1d6de6..6941310 100644
          {
              Console.WriteLine("time_point_0: "+ DateTime.Now.ToString("HH:mm:ss.fff"));
              var playerData = GetPlayerData();
-@@ -2080,7 +2166,7 @@ namespace ActionSpace.actions
+@@ -2080,7 +2168,7 @@ namespace ActionSpace.actions
              Console.WriteLine("time_point_6: " + DateTime.Now.ToString("HH:mm:ss.fff"));
              var gameMetaData = GetGameMetaData();
              Console.WriteLine("time_point_7: " + DateTime.Now.ToString("HH:mm:ss.fff"));
 -            var surroundingsData = GetSurroundings(size);
 +            var surroundingsData = observedTiles ?? GetSurroundings(size);
              Console.WriteLine("time_point_8: " + DateTime.Now.ToString("HH:mm:ss.fff"));
-
-
-@@ -2352,7 +2438,8 @@ namespace ActionSpace.actions
+ 
+ 
+@@ -2352,7 +2440,8 @@ namespace ActionSpace.actions
                  FacingDirection = Game1.player.facingDirection.Value,
                  Inventory = Game1.player.Items.Select(item => new InventoryItem {
                      Name = item?.Name,
@@ -286,7 +327,7 @@ index f1d6de6..6941310 100644
                  }).ToList(),
                  CurrentInventory = new CurrentInventoryData
                  {
-@@ -2690,6 +2777,24 @@ namespace ActionSpace.actions
+@@ -2690,6 +2779,24 @@ namespace ActionSpace.actions
              public string? exit_info { get; set; }
              public string? npc_info { get; set; }
              public bool? placeable { get; set; }
@@ -309,9 +350,9 @@ index f1d6de6..6941310 100644
 +            var bounds = new Microsoft.Xna.Framework.Rectangle(x * size + 1, y * size + 1, size - 2, size - 2);
 +            return !location.furniture.Any(item => item.furniture_type.Value != Furniture.rug && item.IntersectsForCollision(bounds));
          }
-
+ 
          public static TileInfo GetTileInfo(string x, string y)
-@@ -2815,6 +2920,7 @@ namespace ActionSpace.actions
+@@ -2815,6 +2922,7 @@ namespace ActionSpace.actions
              var tile_info = new TileInfo
              {
                  position = position,
@@ -319,10 +360,10 @@ index f1d6de6..6941310 100644
                  object_at_tile = object_info,
                  terrain_at_tile = terrain_info,
                  building_info = builing_info,
-@@ -2830,7 +2936,12 @@ namespace ActionSpace.actions
+@@ -2830,7 +2938,12 @@ namespace ActionSpace.actions
              return tile_info;
          }
-
+ 
 -        public static List<TileInfo> GetSurroundings(int size)
 +        /// <summary>Gather existing tile semantics within a radius or explicit clipped rectangle.</summary>
 +        /// <param name="size">Legacy radius used when no rectangle is supplied.</param>
@@ -333,7 +374,7 @@ index f1d6de6..6941310 100644
          {
              var playPoint = Game1.player.TilePoint;
              int xI = playPoint.X;
-@@ -2844,6 +2955,11 @@ namespace ActionSpace.actions
+@@ -2844,6 +2957,11 @@ namespace ActionSpace.actions
              int maxX = Math.Min(mapWidth - 1, xI + size);
              int minY = Math.Max(0, yI - size);
              int maxY = Math.Min(mapHeight - 1, yI + size);
@@ -342,10 +383,10 @@ index f1d6de6..6941310 100644
 +                minX = bounds[0]; minY = bounds[1];
 +                maxX = bounds[2] - 1; maxY = bounds[3] - 1;
 +            }
-
+ 
              var tileInfoList = new List<TileInfo>();
-
-@@ -2920,6 +3036,8 @@ namespace ActionSpace.actions
+ 
+@@ -2920,6 +3038,8 @@ namespace ActionSpace.actions
          private static CurrentMenuData? GetCurrentMenuData()
          {
              var menu = Game1.activeClickableMenu;
@@ -354,10 +395,10 @@ index f1d6de6..6941310 100644
              List<SaleItemInfo> shopMenuData = new List<SaleItemInfo>();
              if (menu is ShopMenu shopMenu)
              {
-@@ -3035,9 +3153,50 @@ namespace ActionSpace.actions
+@@ -3035,9 +3155,50 @@ namespace ActionSpace.actions
              }
          }
-
+ 
 -        public static void initPixelData()
 +        // This buffer belongs only to routine observations. CaptureMapPng draws independently.
 +        internal static void SetRoutineScreenshots(bool enabled)
@@ -405,10 +446,10 @@ index f1d6de6..6941310 100644
 +            texture.SaveAsPng(stream, width, height);
 +            return Convert.ToBase64String(stream.ToArray());
          }
-
+ 
          public static void initSampleRate(int rate)
-@@ -3047,6 +3206,7 @@ namespace ActionSpace.actions
-
+@@ -3047,6 +3208,7 @@ namespace ActionSpace.actions
+ 
          public static void updatePixelData(Mod mod)
          {
 +            if (!RoutineScreenshots) return;
@@ -420,7 +461,7 @@ index bfc3478..c7e118b 100644
 --- a/StardojoMod/actions/ActionsAPI.cs
 +++ b/StardojoMod/actions/ActionsAPI.cs
 @@ -17,6 +17,56 @@ using StardewValley.Objects;
-
+ 
  namespace ActionSpace.actions
  {
 +    // Subscribe only during measured movement blocks. Store samples in memory to
@@ -483,11 +524,11 @@ index bfc3478..c7e118b 100644
 +            using var input = new DirectionalInput(mod);
              Actions.useWithAnim(mod);
          }
-
+ 
 @@ -125,13 +176,15 @@ namespace ActionSpace.actions
              Actions.turn(int.Parse(direction), mod);
          }
-
+ 
 -        public static void interact(Mod mod)
 +        // Returns the interaction's explicit outcome as the reply, or null for the default.
 +        public static string? interact(Mod mod)
@@ -501,12 +542,12 @@ index bfc3478..c7e118b 100644
 +            using var input = new DirectionalInput(mod);
 +            return Actions.interact(mod);
          }
-
+ 
          public static void craft(string item, Mod mod)
 @@ -257,6 +310,19 @@ namespace ActionSpace.actions
              return data;
          }
-
+ 
 +        /// <summary>Return versioned camera or radius-three state without waiting through a paused fade.</summary>
 +        /// <param name="mode">viewport or radius3.</param>
 +        /// <param name="mod">Active SMAPI mod.</param>
@@ -524,7 +565,7 @@ index bfc3478..c7e118b 100644
          {
              var size = int.Parse(sizeS);
 @@ -360,13 +426,160 @@ namespace ActionSpace.actions
-
+ 
          public static void open_map(Mod mod)
          {
 -            Game1.activeClickableMenu = new GameMenu();
@@ -617,7 +658,7 @@ index bfc3478..c7e118b 100644
 +            mod.Helper.Events.Display.Rendered += Capture;
 +            return result.Task;
          }
-
+ 
 +        // One local render for the exploration condition. Pixel coordinates are world
 +        // coordinates minus the camera origin only at 1:1 zoom in single-screen play.
 +        public static Task<string> get_local_gameplay_png(Mod mod)
@@ -783,6 +824,67 @@ index 0000000..4dd0d93
 +            Game1.mouseCursorTransparency = savedTransparency;
 +            if (!player.UsingTool)
 +                player.lastClick = savedClick;
++        }
++    }
++}
+diff --git a/StardojoMod/actions/LevelUpDismissal.cs b/StardojoMod/actions/LevelUpDismissal.cs
+new file mode 100644
+index 0000000..ad006d1
+--- /dev/null
++++ b/StardojoMod/actions/LevelUpDismissal.cs
+@@ -0,0 +1,55 @@
++// =============================================================================
++// LevelUpDismissal.cs
++// -----------------------------------------------------------------------------
++// Responsible for: Deciding what the mod does about the overnight level-up
++//                  screen on a given game tick.
++// Role in project: ModEntry.OnUpdateTicked reads the screen's flags, asks this
++//                  file for a decision and carries it out. Nothing sends input
++//                  during the night, so without this the screen never closes.
++// Assumptions: No game types are referenced here, so the Python suite can
++//              compile and check this file without the game
++//              (test_level_up_dismissal.py).
++// =============================================================================
++
++namespace ActionSpace.actions
++{
++    /// <summary>What the mod should do about an open level-up screen this tick.</summary>
++    internal enum LevelUpStep
++    {
++        /// <summary>Leave the screen alone this tick.</summary>
++        Wait,
++
++        /// <summary>Press OK, as a player would on an ordinary level-up.</summary>
++        PressOk,
++
++        /// <summary>The screen asks for a profession. The mod must not answer it.</summary>
++        NeedsProfessionChoice,
++    }
++
++    /// <summary>Decision logic for the overnight level-up screen.</summary>
++    internal static class LevelUpDismissal
++    {
++        /// <summary>Decide the step for one tick from the screen's own flags.</summary>
++        /// <param name="isActive">The screen's isActive flag. False once OK was pressed.</param>
++        /// <param name="isProfessionChooser">True when the screen offers two professions (levels 5 and 10).</param>
++        /// <param name="canReceiveInput">The screen's CanReceiveInput(): false during its 250 ms opening delay.</param>
++        /// <returns>The step ModEntry should carry out.</returns>
++        /// <remarks>
++        /// Why: three outcomes are kept apart on purpose. A profession choice is
++        /// permanent and belongs to the model, so it is reported and never
++        /// answered here. An inactive screen is already closing, and pressing OK
++        /// again would grant the level's reward a second time. Keeping the choice
++        /// as its own outcome lets a later change act on it without reshaping
++        /// this function.
++        /// </remarks>
++        internal static LevelUpStep Decide(bool isActive, bool isProfessionChooser, bool canReceiveInput)
++        {
++            if (!isActive)
++                return LevelUpStep.Wait;
++            if (isProfessionChooser)
++                return LevelUpStep.NeedsProfessionChoice;
++            // The game ignores a player's press until its opening delay has passed.
++            return canReceiveInput ? LevelUpStep.PressOk : LevelUpStep.Wait;
 +        }
 +    }
 +}

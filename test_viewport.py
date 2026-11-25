@@ -632,6 +632,43 @@ class AvailabilityTests(unittest.TestCase):
             with self.assertRaisesRegex(pilot.TrialError, "deadline"):
                 pilot.observe_ready(game, timeout=0)
 
+    def test_readiness_timeout_records_the_last_unavailable_reason(self):
+        # Scenario: the game never becomes observable, as on the night a level-up
+        # screen held the second farm baseline episode open. Why it matters: that
+        # trace recorded only "TrialError", so finding the blocking screen took a
+        # source investigation. The interruption record must carry the mod's reason.
+        raw = viewport_raw()
+        raw["Observation"].update(status="transition", reason="world_not_ready")
+        game = Game()
+        with patch.object(game, "observe", return_value=json.dumps(raw)):
+            with self.assertRaisesRegex(pilot.TrialError, "deadline") as caught:
+                pilot.observe_ready(game, timeout=0)
+        self.assertEqual(caught.exception.last_unavailable["reason"], "world_not_ready")
+        self.assertEqual(caught.exception.last_unavailable["status"], "transition")
+        event = pilot.failure_event(caught.exception, 7)
+        self.assertEqual(event["last_unavailable"], caught.exception.last_unavailable)
+        # A failure with no unavailable observation behind it gains no such field.
+        self.assertNotIn("last_unavailable", pilot.failure_event(pilot.TrialError("other"), 7))
+
+    def test_unavailable_envelope_names_the_open_menu(self):
+        # Scenario: the mod reports which screen is open while no observation is
+        # available. Why it matters: its two transition reasons are coarse, so the
+        # menu name is what identifies an overnight screen that holds a night open.
+        raw = viewport_raw()
+        raw["Observation"].update(status="transition", reason="fade_or_action_in_progress", menu="LevelUpMenu")
+        with self.assertRaises(pilot.ObservationUnavailable) as caught:
+            pilot.view({"Observation": raw["Observation"]})
+        self.assertEqual(caught.exception.coverage["menu"], "LevelUpMenu")
+        # No open menu is reported as null and must not appear as a menu name.
+        raw["Observation"]["menu"] = None
+        with self.assertRaises(pilot.ObservationUnavailable) as caught:
+            pilot.view({"Observation": raw["Observation"]})
+        self.assertNotIn("menu", caught.exception.coverage)
+        # A malformed name is rejected like a malformed reason.
+        raw["Observation"]["menu"] = 5
+        with self.assertRaisesRegex(pilot.TrialError, "menu name"):
+            pilot.view({"Observation": raw["Observation"]})
+
     def test_paused_deadline_and_unsupported_state_leave_game_resumed(self):
         # Both retry exhaustion and a non-retryable rendering state must release
         # the decision pause. Neither condition should yield a world to inference.

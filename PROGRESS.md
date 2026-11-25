@@ -8,7 +8,7 @@ All evidence paths point into `runs/`, which is local and not in Git. Costs are 
 
 - **Scale.** 80 model-played traces hold about 23,400 model decisions (116.1M input tokens, 2.6M output tokens). All used GPT-6 Luna.
 - **Best play.** Four runs reached the morning of Spring 4, the end of the three-day protocol. Each planted and watered the 15 gift parsnips.
-- **Not yet shown.** No run harvested a crop or bought anything. The only money earned in any run is 8g, from shipping Fiber. Parsnips need four days, so this protocol could not show a harvest.
+- **First harvest.** On November 24 the first farm-stage baseline episode harvested 12 of its 15 parsnips, shipped 9 and was paid 323g. It is the only run to harvest a crop. No run has bought anything.
 - **Trajectory.** Play improved from November 11 to November 18 and has been level since.
 
 | Date | Best result at that point |
@@ -17,8 +17,9 @@ All evidence paths point into `runs/`, which is local and not in Git. Costs are 
 | November 13 | 1,743 decisions without finishing Spring 1. Six crops planted. |
 | November 18 | Spring 4 reached in 357 decisions. 15 crops planted and watered. |
 | November 20 | The same result, plus 8g from shipping Fiber. |
+| November 24 | Spring 7 reached in 1,359 decisions. 12 parsnips harvested, 9 shipped, 323g earned. |
 
-- **Farm stage.** Three episodes on November 23 ran the six-day, farm-only protocol. None watered after Spring 2 and none harvested. The objective's wording contributed and was changed, so these do not count as the stage's baseline.
+- **Farm stage.** Three episodes on November 23 ran the six-day, farm-only protocol. None watered after Spring 2 and none harvested. The objective's wording contributed and was changed, so these do not count as the stage's baseline. The baseline began on November 24 with the reworded objective.
 - **Cost.** Two budget ledgers record $3.64: $0.9467 for the November 17 observation comparison and $2.6887 for the November 19 and 20 runs. The Legacy guidance pair and its replays add a computed $0.7756. Runs before November 17 recorded tokens only.
 
 ## Free-play runs
@@ -86,9 +87,45 @@ Each episode stopped farming by a different route.
 
 The objective then read "For this stay you remain on the farm and in the farmhouse. Exits to other areas are closed." A replay tested whether that wording explained episode 1. It re-sent three of that episode's decisions (turns 57, 75 and 89) ten times each under four objectives: as run, without the area sentence, with a reworded area sentence, and with Spring 3 as the end day. The 120 calls cost $0.0239. The choices did not differ between wordings, and at turn 89 all 40 replies went to bed. At those decisions the stored plan outweighed the objective. None of the three had the farmhouse door in view, so the replay could not show the misreading that episode 2 later made.
 
-The area sentence was reworded on November 24 to "You can move freely between the farm and the farmhouse. The other exits from the farm are closed." No paid episode has run with it. These three episodes are kept as evidence and are not the stage's baseline.
+The area sentence was reworded on November 24 to "You can move freely between the farm and the farmhouse. The other exits from the farm are closed." These three episodes are kept as evidence and are not the stage's baseline.
 
 Evidence: [episode 1](runs/20261123-farm-baseline-1/metrics.json), [episode 2](runs/20261123-farm-baseline-2/metrics.json), [episode 3](runs/20261123-farm-baseline-3/metrics.json), [replay](runs/20261123-objective-replay/design.json), [preflight for these episodes](runs/20261123-farm-preflight/result.json).
+
+### Farm-stage baseline (from November 24)
+
+The baseline uses the reworded objective and the dialogue fixes of November 24. Each episode has its own $5 ceiling. The acceptance criterion in [roadmap.md](roadmap.md#acceptance) asks an episode to complete without a harness interruption and to harvest and ship at least 12 of its 15 parsnips.
+
+| Episode | Decisions | Duration | Furthest point | Planted | Harvested | Shipped | Money | How it ended | Cost |
+| --- | ---: | --- | --- | ---: | ---: | ---: | ---: | --- | ---: |
+| 1 | 1,359 | 1 h 42 min | **Spring 7** | 15 | 12 | 9 | 823g | Completed | $0.6907 |
+| 2 | 420 | 27 min | Spring 6, asleep | 15 | 14 | 0 | 500g | Interrupted by a harness fault | $0.3880 |
+
+Episode 1 did not meet the criterion. It is the first run in the project to harvest a crop and the first to earn money from one.
+
+| Day | Decisions | What the model did |
+| --- | ---: | --- |
+| Spring 1 | 127 | Collected the seeds, planted all 15 and watered. In bed by 8:40. |
+| Spring 2 | 418 | Watered 9 of 15 by turn 174, then searched for the gift seeds it had already planted. |
+| Spring 3 | 413 | Rain watered every crop. The whole day went to the same search. |
+| Spring 4 | 271 | Watered all 15, then returned to the search. |
+| Spring 5 | 76 | Harvested 9 and shipped them in two visits to the bin. In bed by 8:00. |
+| Spring 6 | 19 | Harvested 3, kept them in the inventory and was in bed by 6:20. |
+
+- **The model went outside on every day.** None of the three November 23 episodes went out after Spring 2.
+- **The harvest began by accident.** On Spring 5 the model used the watering can on mature crops and picked them up. After four pickups its plan became "Harvest mature parsnips with the selected can". It shipped them at the bin later that morning.
+- **The search for the gift seeds took about 900 decisions**, roughly two thirds of the episode, across Spring 2 to 4. This is the goal revival recorded in [issues.md](issues.md#observations-and-feedback).
+- **Three harvested parsnips were not shipped and three crops were never harvested.** The six crops missed on Spring 2 matured a day late. Anything shipped on Spring 6 is paid on the morning the episode ends.
+- **The 323g matches 9 parsnips**, 8 regular at 35g and 1 silver at 43g. The trace shows the inventory going from 9 parsnips to 0 at the bin.
+- **The harness held for an episode more than three times longer than any before.** There were 34 rejected actions and 61 of 889 moves ended without displacement. No dialogue close or answer caused a guard stop.
+
+Episode 2 was interrupted on its last night by a harness fault, not by the model's play. It is the most efficient episode so far up to that point.
+
+- **It kept the crops watered in 420 decisions.** The trace shows 15 watered crop tiles on each of Spring 1, 2 and 4, and rain fell on Spring 3. No plan after Spring 1 returned to the gift seeds. It spent its spare time on Spring 2 and 3 clearing weeds, and planted a mixed seed it found.
+- **It harvested 14 parsnips and shipped none.** It picked 11 on Spring 5 and 3 on Spring 6, kept them in the inventory and went to bed at 6:20 on Spring 6. One plan on Spring 3 said "harvest and ship crops". No plan on Spring 5 or 6 mentioned shipping. The fifteenth parsnip has not been traced.
+- **The fourteenth parsnip caused the interruption.** Each harvested parsnip gives 8 farming experience, and level 1 needs 100. The thirteenth parsnip crosses that line, so the game showed a level-up screen during the night and the run stopped waiting for a morning that never came. Episode 1 harvested 12 and stayed at 96. Any episode that meets the criterion harvests at least 12, so this fault sat exactly where a successful episode ends. The fix is recorded under [harness faults](#harness-faults-found-and-fixed).
+- **Episode 2 does not count toward the five.** The harness ended it, not the model. Four episodes remain, and the baseline resumes after a new preflight on the new mod build.
+
+Evidence: [episode 1 metrics](runs/20261124-farm-baseline-1/metrics.json), [trace](runs/20261124-farm-baseline-1/episode.jsonl), [preflight](runs/20261124-farm-preflight-2/result.json), [episode 2 metrics](runs/20261124-farm-baseline-2/metrics.json), [trace](runs/20261124-farm-baseline-2/episode.jsonl).
 
 ## Findings that changed the agent
 
@@ -159,6 +196,8 @@ Several failures that looked like poor play were faults in the mod or runner. Ea
 **The camera keeps easing while a menu is open.** A Radius3 run stopped at 170 calls when the guard saw the camera move behind an open map. The guard now allows camera changes between matching menu observations. After moves, interactions and closed menus, the runner waits for 300 ms of unchanged geometry within two seconds.
 
 **Declining the sleep question stopped the run.** The second farm-stage episode ended on Spring 6 when the model answered No to "Go to sleep for the night?" and then sent `close_menu`. Two faults combined. First, the mod spends the first press on a freshly opened question revealing its text, and the game is paused while the model thinks, so a single press never selects an answer. All 48 archived sleep confirmations needed the runner's second press, which existed only for Yes. Second, a dismissed question is still reported for about 230 ms. The runner observed it as open, the question closed while the model was thinking, and the guard stopped the run on the difference. The runner now presses an unanswered question's answer once more, and after any dismissed dialogue it waits until the reported menu has been unchanged for 300 ms. A live preflight on November 24 declined the question with No and with `close_menu`, held the game paused for two seconds after each, and found the observation still true. The first attempt at that preflight failed and exposed the first fault. The second press carries a risk that is recorded in [issues.md](issues.md#connections-and-run-control). Evidence: [interrupted episode](runs/20261123-farm-baseline-2/episode.jsonl), [failed preflight](runs/20261124-farm-preflight/result.json), [passing preflight](runs/20261124-farm-preflight-2/dialogue.json).
+
+**An overnight level-up screen stopped the run.** The second baseline episode ended on the night of Spring 6 with "Observation readiness deadline expired". The farmer had reached farming level 1, and the game shows a level-up screen during the night. That screen ignores ordinary clicks and closes only when OK is pressed. Nothing sends input while the runner waits for morning, so the screen stayed open and no observation became available. The mod now presses OK through the game's own handler on an ordinary level-up screen. It leaves a profession screen open, because that choice is permanent and belongs to the model ([issues.md](issues.md#connections-and-run-control)). The mod's unavailable reply now names the open menu, and the runner records the last such reply when a readiness wait times out, so a blocked wait identifies its screen in the trace. Four scripted nights with no model calls checked the build: no level-up, an ordinary level-up, a profession screen, and a level-up on a night with a shipping summary. On the last one the level-up screen came first and the summary second, and the morning showed 675g from 500g and 5 parsnips. The experience and the shipped items were granted by test-only probes, and only the farming skill was exercised. Evidence: [provenance](runs/20261124-levelup-build/provenance.json), [three nights](runs/20261124-levelup-build/live-3/result.json), [shipping night](runs/20261124-levelup-build/live-5/result.json).
 
 **TLS handshakes to the provider timed out.** Ten runs ended this way. DNS and TCP succeeded, then the handshake failed after about 18 seconds, short of the 45-second setting. Two separate probes opened 2,400 bare TLS connections to the provider and all connected. Since free-play runs began sharing one provider client on November 17, no run has ended on a TLS timeout. The cause was never identified. Evidence: `connection-audit.md` in `runs/20261116-gameplay-ack`, `runs/20261116-gameplay-same-peer` and `runs/20261116-pooled-client`.
 
@@ -329,9 +368,10 @@ The operator scripts kept beside the paid runs, such as `runs/20261120-seated-pa
 ## Evidence and cost ledger
 
 - **Current ledger.** [runs/20261120-seated-paid-viewport/session.json](runs/20261120-seated-paid-viewport/session.json) records $2.688652980 spent under a $10 ceiling. That ceiling was approved for the Radius3 and Viewport comparison only. It is not a project budget, and the unspent part does not carry over.
+- **Baseline ledger.** [runs/20261124-farm-baseline-1/result.json](runs/20261124-farm-baseline-1/result.json) records $0.690696780 for baseline episode 1 under its own $5 ceiling. [runs/20261124-farm-baseline-2/result.json](runs/20261124-farm-baseline-2/result.json) records $0.388034085 for the interrupted episode 2 under its own $5 ceiling.
 - **Farm-stage ledger.** [runs/20261123-farm-baseline-3/result.json](runs/20261123-farm-baseline-3/result.json) records $0.360781275 for three episodes under a $5 ceiling. [runs/20261123-objective-replay/result.json](runs/20261123-objective-replay/result.json) records $0.023926580 for 120 replay calls under a $1 ceiling. Neither ceiling carries over.
 - **Earlier ledger.** [runs/20261117-observation-paid-comparison-viewport/session.json](runs/20261117-observation-paid-comparison-viewport/session.json) records the first observation comparison under a $5 ceiling.
 - **Unreconciled.** The provider's analytics showed about $0.08 for the first Legacy arm against an estimate of $0.1321. No other arm has an analytics figure.
-- **Current mod build.** `runs/20261120-seated-build/seated.dll`, with [provenance](runs/20261120-seated-build/provenance.json). It exists only in `runs/`.
+- **Current mod build.** `runs/20261124-levelup-build/levelup.dll`, with [provenance](runs/20261124-levelup-build/provenance.json). It exists only in `runs/`. Runs before November 25 used `runs/20261120-seated-build/seated.dll`.
 - **Preserved save.** `runs/20261114-one-day-retry/pair/starting-save/` holds the Spring 1 save that the comparisons start from.
 - **Reproducibility limits.** Older pilots did not record enough source provenance. The mod build depends on installed game assemblies and a helper recovered from a released DLL.

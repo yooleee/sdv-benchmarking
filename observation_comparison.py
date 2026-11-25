@@ -31,8 +31,8 @@ SCENES = {
     "town": "runs/20261117-fixed-display/town-settled/capture.json",
     "beach-boundary": "runs/20261117-camera-settling/after-beach-crossing/capture.json",
 }
-BUILD = "runs/20261120-seated-build/seated.dll"
-MODS = "runs/20261120-seated-build/mods"
+BUILD = "runs/20261124-levelup-build/levelup.dll"
+MODS = "runs/20261124-levelup-build/mods"
 OPENING = "runs/20261117-observation-live-preflight-menu-fix-final/viewport/opening-raw.json"
 SOURCES = ("observation_comparison.py", "comparison_budget.py", "pilot.py", "baseline.py",
            "pooled_provider.py", "exploration_map.py", "memory_features.py", "tile_findings.py",

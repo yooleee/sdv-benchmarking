@@ -53,8 +53,8 @@ CAP = pilot.MAX_CALL_LIMIT
 SECONDS = 34_200
 # check_focus stops the run once the audit exits, so the audit outlives the deadline.
 AUDIT_SECONDS = SECONDS + 300
-# The seated build accepted on November 20. A different DLL is a different protocol.
-DLL_SHA256 = "e151072e107cce47d0abd285c4357a46b7bb193efdcdf94280047504c8265663"
+# The level-up build accepted on November 25. A different DLL is a different protocol.
+DLL_SHA256 = "217ae047be4d309b4339e3c6a22f60bd37fdbadf8a86aa65f6d1b66f0143c272"
 # Guard against a mistyped ceiling. Five episodes that each use the whole cap are
 # estimated at about $20, so no single approved ceiling should need more than this.
 MAX_CEILING_USD = "25"
