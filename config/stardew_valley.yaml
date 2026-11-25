@@ -7,10 +7,12 @@ objective: >-
 
 # Appended to the objective only when the runner restricts the episode to the
 # farm and farmhouse (the farm stage in roadmap.md). The runner enforces the
-# restriction itself. This sentence only tells the player about it.
+# restriction itself. The last two sentences only tell the player about it.
+# The first sentence, added on November 25, states what the farm is for. It
+# informs and does not require: the player still chooses how to spend the time.
 farm_only: >-
-  You can move freely between the farm and the farmhouse. The other exits
-  from the farm are closed.
+  The farm earns money by selling what it grows. You can move freely between
+  the farm and the farmhouse. The other exits from the farm are closed.
 
 # Each key is a mechanics category, always shown in this order. A category
 # says what exists and how it is activated, so the player knows about it before
@@ -36,7 +38,12 @@ common:
   farming: >-
     A hoe tills diggable ground. Using selected seeds toward tilled soil plants
     them. A watering can waters soil and can be refilled from adjacent water.
-    When shown, water_left is the amount in the can.
+    When shown, water_left is the amount in the can. A planted crop grows over
+    several days. A crop tile marked ready_to_harvest: true is ready, and
+    interacting toward it harvests it. A crop tile without that mark is still
+    growing. The harvest enters the inventory as produce, such as Parsnip,
+    which is a different item from the seeds, such as Parsnip Seeds. Produce
+    can be sold and cannot be planted.
   furniture: >-
     Furniture is labeled on every tile it covers. Some pieces activate when you
     interact toward them, and others when you step onto a marked target tile.
@@ -56,8 +63,10 @@ common:
     Shops can be closed on some days. A closed shop shows a message at its door.
     Inside, goods are sold at a counter, labeled as furniture when in view.
     Interacting toward the counter while the shopkeeper stands behind it opens
-    the shop menu. Items placed in the shipping bin near the farmhouse are sold
-    overnight, and their money arrives the next morning.
+    the shop menu. The shipping bin stands to the right of the farmhouse door,
+    past the mailbox. With an item selected, interacting toward the bin from an
+    adjacent tile places the whole selected stack in it. Items in the bin are
+    sold overnight, and their money arrives the next morning.
 
 # Match only the current pilot.view observation. Each 'equals' field must match
 # exactly on one record. Each 'nonempty' field must be present and nonempty on
@@ -101,6 +110,11 @@ local:
     text: >-
       On a tile with a crop, watered: true means the soil has water. Crops that
       need water advance their growth overnight when in season and watered.
+  ready_crop:
+    category: farming
+    tile: {equals: {ready_to_harvest: true}}
+    text: >-
+      A crop in view is marked ready_to_harvest: true and can be harvested now.
   letter:
     category: mail
     menu: {equals: {type: Letter}}
@@ -138,8 +152,8 @@ local:
     category: shops_and_shipping
     tile: {equals: {building: Shipping Bin}}
     text: >-
-      With an item selected, interacting toward the Shipping Bin from an
-      adjacent tile ships the whole selected stack.
+      The Shipping Bin is in view. Harvested produce in the inventory can be
+      shipped here now.
   water:
     category: farming
     tile: {equals: {water: true}}
@@ -170,6 +184,9 @@ research:
     movement: "runs/20261114-local-passability/verified.jsonl (one-based line numbers below)."
     medium: "runs/20261114-one-day-retry/pair/medium.jsonl, event=observed, indexed by turn."
     low: "runs/20261114-one-day-retry/pair/low.jsonl, event=observed, indexed by turn."
+    baseline: >-
+      runs/20261124-farm-baseline-1 and -2 and runs/20261125-farm-baseline-3
+      to -6, episode.jsonl indexed by turn. Reviewed in PROGRESS.md.
     water: "runs/20261111T093229Z-water-check.jsonl, stages empty, refilled and watered_once."
     tools_trace: "runs/20261112-run2-b-five/fifth-rerun/5B.jsonl, turns 51, 106, 123 and 263."
     history: "PROGRESS.md: map check, tool effects, original free-play run and November 14 checkpoint."
@@ -247,6 +264,31 @@ research:
         Medium turn 32 shows one dry seed-472 crop; turn 67 shows four watered
         crops. The water check records the same crop tile before and after watering.
         These snapshots do not measure growth time, harvesting or yield.
+    harvest:
+      covers: [farming, ready_crop]
+      sources: [game, baseline]
+      rule: >-
+        TerrainFeatures.HoeDirt.performUseAction calls Crop.harvest, which
+        yields only in the crop's final growth phase.
+        HoeDirt.readyForHarvest reports that state. The harvested object is a
+        different item from the seed.
+      controls: "interact toward the adjacent crop tile."
+      observed: >-
+        Baseline episode 2 turn 377: interact right from (65,18) raised
+        Parsnip from 3 to 4, and nine more interact turns to turn 408 each
+        added one. Parsnips planted on Spring 1 and watered daily were ready on
+        Spring 5. Using the watering can toward a ready crop also harvested it
+        (62 of the 80 parsnips in the six baseline episodes), which the player
+        text does not describe. Episode 5 turn 354: using a selected Parsnip
+        toward soil opened "Eat Parsnip?" and planted nothing. Growth time is
+        observed for parsnips only, so the text says several days. The
+        ready_to_harvest mark is the mod's ready_for_harvest field, read from
+        HoeDirt.readyForHarvest (runs/20261125-ready-build). It was added after
+        these traces. The scripted check in runs/20261125-ready-build/live-1
+        planted one parsnip at (64,18): the tile had no mark as a seedling,
+        carried the mark once a test-only probe grew the crop, and lost it when
+        interact down from (64,17) harvested one Parsnip. Growth was forced by
+        the probe, so the mark has not been seen on a crop grown by watering.
     visible_menus:
       covers: [dialogue_choices, dialogue_message, chest, letter]
       sources: [pilot, movement, medium, low, game, pair]
@@ -284,7 +326,10 @@ research:
         check 3 reports nothing_selected_to_ship. Pond tiles carry Water: True
         and project as water: true; the November 11 water check refilled the can
         from such a tile. Warps placed Pierre, so staffing in ordinary play,
-        other counters and their approach sides remain untested.
+        other counters and their approach sides remain untested. On this save
+        the farmhouse door is at (64,14), the mailbox at (68,16) and the bin at
+        (71,14). Baseline episode 1 turns 1325 and 1327 shipped two parsnip
+        stacks by interacting right from (70,14).
 
   # Broader native mechanics. Retain here until a current observable trigger
   # and usable control are known. The gap is the next verification question.

@@ -59,6 +59,33 @@ Few projects in either group train a model, and RL is close to absent.
 
 Several projects improve play within an episode or across days without changing weights: StardewAutoPilot rewrites its strategy each night, BlindWhaleFarmer keeps persistent notes, star stores memory and goals. This in-context adaptation is comparable to SDV-run's notebook, not to training. The training ideas in the roadmap therefore has no Stardew precedent to build on, beyond StarDojo's untested RL hooks and Pluto0508's unevaluated reward design.
 
+### Memory designs (surveyed November 25, 2026)
+
+SDV-run's notebook holds one plan of at most 300 characters that the model replaces whole, and four finding slots. In the six baseline episodes the model replaced the plan on 84% to 93% of turns and later steps were dropped ([review](PROGRESS.md#review-of-the-six-episodes-november-25)). This survey read how other projects store goals and progress. Nothing was executed. Rows were read in each project's source or paper unless marked.
+
+| Work | What is stored | How it is written | Goals and completion |
+| --- | --- | --- | --- |
+| [Voyager](https://github.com/MineDojo/Voyager/blob/main/voyager/agents/curriculum.py) | Completed tasks, failed tasks, a skill library | The harness appends. The model cannot edit | Both lists are shown in every task proposal. A separate critic decides completion |
+| [Generative Agents](https://arxiv.org/abs/2304.03442) | An append-only stream of observations, reflections and plans | Appended, then retrieved by recency, importance and relevance | A day plan is broken down from day to hour to minutes. The current action is held apart. No completion record |
+| [Cradle](https://arxiv.org/abs/2403.03186) | The last five steps, one running summary, a skill store | The summary is replaced each step | The assigned task is a fixed prompt field |
+| [StarDojo](https://github.com/WeihaoTan/StarDojo/blob/main/agent/stardojo/memory/local_memory.py) | Rolling buckets, one summary, a subtask and a long-horizon task | The summary is replaced | Target task, previous subtask and summary are separate fields. The model must first judge whether the previous subtask finished, and reuse it if not |
+| [StardewAutoPilot](https://github.com/578287897/StardewAutoPilot/blob/main/agent/autopilot.py) | A strategy file (1,500 characters), the last 30 lessons, a daily plan of 3 to 6 ordered goals | The strategy is rewritten only at night. Lessons are appended. The plan is fixed for the day | Milestones are evaluated from game state, not from the model's memory |
+| [BlindWhaleFarmer](https://github.com/Darianliu23/dsh-stardew-blind-whale-farmer/blob/main/BlindWhaleFarmer/Agent.cs) | One notes string of 1,200 characters | Replaced whole through a tool | None. This is SDV-run's design at four times the size |
+| [CSXizhang/star](https://github.com/CSXizhang/star/blob/main/runtime/src/stardew_ai_runtime/companion_memory.py) | Typed entries with ids, a goal and a completed list | Appended, superseded or revoked, with history kept | Events are written only by the system on a real success. Superseded entries are not shown |
+| [Vending-Bench](https://arxiv.org/abs/2502.15840) | A scratchpad, a key-value store, a vector store | The model reads, writes and deletes | None |
+| barebones-ai-village (a separate local project by this author) | Per-agent reflections and shared decisions across sessions, and a newer store of records the model creates, revises and discards | Appended at session end by the environment, or edited one record at a time | The goal is a prompt section the model cannot edit |
+
+Reported evidence is thin. Voyager lost 73% of its items without its completion check. Generative Agents scored lower without reflection and lower again without planning. Vending-Bench found that a larger history performed worse and that using memory tools made no difference. StarDojo's paper attributes 21% of errors to long-term planning, where the model "abandons plans prematurely" and "hallucinates task progress". The Stardew open-source projects report no measurements. barebones-ai-village found that a chronological log did not show which commitment was current, and that a stored belief of completion suppressed later work. It established no causal benefit from memory.
+
+Four patterns recur and could transfer to the notebook.
+
+- **Keep standing goals apart from the current step** (StarDojo, StardewAutoPilot, Generative Agents). A rewrite of the step can then no longer erase a later goal. The cost is more prompt text and one more field the model can neglect.
+- **Let goals change slowly** (StardewAutoPilot nightly, StarDojo on a finished subtask). Goals are edited at the start of a day or when a step is judged finished. A plan can go stale after a surprise, so this needs a repair trigger.
+- **Have the harness record completion from observed effects** (Voyager, star, StardewAutoPilot). This fits SDV-run's checking of claims against effects. Two cautions apply. A recurring task such as daily watering needs a different state from a task done once. The record must state facts the model could observe, not progress against the evaluator's criterion.
+- **Edit one item at a time** (star, Voyager). This costs a larger action schema and more ways for an action to be rejected.
+
+A larger free-text note alone has no supporting evidence. Not verified: Orak's memory, which rests on this document only, and which StarDojo configuration produced its published numbers, since the repository's task inference and reflection sit behind flags that default to off. The papers were read through a summarising fetch of their opening part.
+
 ## Open-source projects
 
 ### Designs relevant to SDV-run's open problems

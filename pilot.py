@@ -463,6 +463,15 @@ def view(raw):
         pos = point(crop["position"])
         if pos in visible:
             visible[pos]["watered"] = crop["isWatered"]
+            # The mod's ready_for_harvest is the game's own HoeDirt.readyForHarvest().
+            # Builds before November 25 omit it, so absent means not reported. The tile
+            # is marked only when true, and anything but a boolean is refused so that
+            # a truthy string cannot mark an unready crop.
+            ready = crop.get("ready_for_harvest")
+            if ready is not None and type(ready) is not bool:
+                raise TrialError("Invalid crop readiness flag.")
+            if ready:
+                visible[pos]["ready_to_harvest"] = True
     for group, field, key in (("Buildings", "doorPosition", "door"), ("Furnitures", "position", "furniture_target")):
         for entry in raw[group]:
             if entry.get(field) and point(entry[field]) in visible:

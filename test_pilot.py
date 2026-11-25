@@ -465,6 +465,35 @@ class PilotTests(unittest.TestCase):
         self.assertTrue(view["tiles"][0]["watered"])
         self.assertEqual(view["tiles"][0]["exit"], "Farm")
 
+    def test_only_a_ready_crop_is_marked_ready_to_harvest(self):
+        # The six baseline episodes harvested by accident, because a mature crop looked
+        # the same as a seedling. The mod now reports the game's own readiness test. The
+        # tile must carry it when true and stay unmarked when false, so an unready crop
+        # is never shown as ready.
+        raw = json.loads(Game().observe())
+        raw["Crops"] = [{"position": "5, 5", "isWatered": False, "ready_for_harvest": True}]
+        self.assertIs(pilot.view(raw)["tiles"][0]["ready_to_harvest"], True)
+        raw["Crops"] = [{"position": "5, 5", "isWatered": False, "ready_for_harvest": False}]
+        self.assertNotIn("ready_to_harvest", pilot.view(raw)["tiles"][0])
+
+    def test_a_crop_record_without_the_readiness_flag_projects_as_before(self):
+        # Builds before November 25 and every archived trace have no readiness flag.
+        # Absent means not reported. It must not be read as ready, and it must not break
+        # replaying an old observation.
+        raw = json.loads(Game().observe())
+        raw["Crops"] = [{"position": "5, 5", "isWatered": True}]
+        tile = pilot.view(raw)["tiles"][0]
+        self.assertNotIn("ready_to_harvest", tile)
+        self.assertTrue(tile["watered"])
+
+    def test_a_readiness_flag_that_is_not_a_boolean_is_refused(self):
+        # A truthy string such as "False" would otherwise mark an unready crop as ready
+        # and send the model to harvest nothing.
+        raw = json.loads(Game().observe())
+        raw["Crops"] = [{"position": "5, 5", "isWatered": True, "ready_for_harvest": "False"}]
+        with self.assertRaises(pilot.TrialError):
+            pilot.view(raw)
+
     def test_wrong_tile_is_visible_in_effects(self):
         # Compare absolute positions so that a wrong-side hoe hit remains visible to Luna.
         before = pilot.observe(Game())

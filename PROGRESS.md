@@ -184,6 +184,17 @@ Decisions per day, with the time the model went to bed:
 - **Clearing and gathering appeared as filler, not as a goal.** Episode 2 named clearing or gathering in 163 plans and collected 30 Fiber and 6 Stone. Episode 4 did so in 87 plans. Episodes 3 and 6 barely did (29 and 7 plans). No plan gave a purpose for the materials.
 - **The plan is replaced, not extended.** The notebook holds one plan of at most 300 characters, and the model's only edit is to replace it. It replaced the text on 84% to 93% of turns, with a median length of 104 to 128 characters. A plan that is one short sentence rewritten each turn carries the step in hand and loses later steps. Episode 5 held "harvest, then sell them via the shipping bin" for 24 turns and lost the second half when the plan was rewritten around watering one crop.
 
+#### First intervention, prepared November 25
+
+The review led to one combined intervention with two parts that serve the same loop. It has not been run with a model yet.
+
+- **The guidance states the rest of the loop.** The farm-stage objective gained one sentence, "The farm earns money by selling what it grows." It informs and does not require. The farming text now says that a crop grows over several days, that interacting toward a ready crop harvests it, and that produce such as Parsnip is a different item from Parsnip Seeds. The shipping text now says where the bin stands and how to ship, at all times and not only beside the bin.
+- **The observation marks a ready crop.** The mod reports the game's own readiness test for each crop, the runner marks the tile `ready_to_harvest: true`, and a reminder appears when such a tile is in view. An unready crop carries no mark.
+- **Checked live without a model.** A scripted check planted one parsnip, saw no mark on the seedling, saw the mark and the reminder after a test-only probe grew the crop, and harvested one Parsnip by interacting toward it. Growth by watering has not been observed with the mark yet.
+- **Not changed.** The notebook's plan structure is left as it is. A redesign is deferred, with a survey of memory designs recorded in [related_work.md](related_work.md#memory-designs-surveyed-november-25-2026).
+
+Evidence for the intervention: [build provenance](runs/20261125-ready-build/provenance.json), [live check](runs/20261125-ready-build/live-1/result.json), [guidance](config/stardew_valley.yaml).
+
 Evidence: [episode 1 metrics](runs/20261124-farm-baseline-1/metrics.json), [trace](runs/20261124-farm-baseline-1/episode.jsonl), [preflight](runs/20261124-farm-preflight-2/result.json), [episode 2 metrics](runs/20261124-farm-baseline-2/metrics.json), [trace](runs/20261124-farm-baseline-2/episode.jsonl), [episode 3 metrics](runs/20261125-farm-baseline-3/metrics.json), [trace](runs/20261125-farm-baseline-3/episode.jsonl), [game log](runs/20261125-farm-baseline-3/radius3-game.log), [preflight](runs/20261125-farm-preflight/result.json), [episode 4 metrics](runs/20261125-farm-baseline-4/metrics.json), [trace](runs/20261125-farm-baseline-4/episode.jsonl), [episode 5 metrics](runs/20261125-farm-baseline-5/metrics.json), [trace](runs/20261125-farm-baseline-5/episode.jsonl), [episode 6 metrics](runs/20261125-farm-baseline-6/metrics.json), [trace](runs/20261125-farm-baseline-6/episode.jsonl).
 
 ## Findings that changed the agent
@@ -431,6 +442,6 @@ The operator scripts kept beside the paid runs, such as `runs/20261120-seated-pa
 - **Farm-stage ledger.** [runs/20261123-farm-baseline-3/result.json](runs/20261123-farm-baseline-3/result.json) records $0.360781275 for three episodes under a $5 ceiling. [runs/20261123-objective-replay/result.json](runs/20261123-objective-replay/result.json) records $0.023926580 for 120 replay calls under a $1 ceiling. Neither ceiling carries over.
 - **Earlier ledger.** [runs/20261117-observation-paid-comparison-viewport/session.json](runs/20261117-observation-paid-comparison-viewport/session.json) records the first observation comparison under a $5 ceiling.
 - **Unreconciled.** The provider's analytics showed about $0.08 for the first Legacy arm against an estimate of $0.1321. No other arm has an analytics figure.
-- **Current mod build.** `runs/20261124-levelup-build/levelup.dll`, with [provenance](runs/20261124-levelup-build/provenance.json). It exists only in `runs/`. Runs before November 25 used `runs/20261120-seated-build/seated.dll`.
+- **Current mod build.** `runs/20261125-ready-build/ready.dll`, with [provenance](runs/20261125-ready-build/provenance.json). It exists only in `runs/`. Baseline episodes 3 to 6 used `runs/20261124-levelup-build/levelup.dll`, and runs before that used `runs/20261120-seated-build/seated.dll`.
 - **Preserved save.** `runs/20261114-one-day-retry/pair/starting-save/` holds the Spring 1 save that the comparisons start from.
 - **Reproducibility limits.** Older pilots did not record enough source provenance. The mod build depends on installed game assemblies and a helper recovered from a released DLL.
