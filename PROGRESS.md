@@ -8,7 +8,8 @@ All evidence paths point into `runs/`, which is local and not in Git. Costs are 
 
 - **Scale.** 80 model-played traces hold about 23,400 model decisions (116.1M input tokens, 2.6M output tokens). All used GPT-6 Luna.
 - **Best play.** Four runs reached the morning of Spring 4, the end of the three-day protocol. Each planted and watered the 15 gift parsnips.
-- **First harvest.** On November 24 the first farm-stage baseline episode harvested 12 of its 15 parsnips, shipped 9 and was paid 323g. It is the only run to ship a crop. The five later episodes harvested 7 to 15 parsnips each and shipped none. No run has bought anything.
+- **First harvest.** On November 24 the first farm-stage baseline episode harvested 12 of its 15 parsnips, shipped 9 and was paid 323g. The five later baseline episodes harvested 7 to 15 parsnips each and shipped none.
+- **First full loop.** On November 25, after the guidance stated harvesting and selling and the observation marked ready crops, five episodes shipped every parsnip they harvested (43 of 43). The best planted, watered, harvested and shipped all 15 and was paid 533g. Two of the five met the criterion. No run has bought anything.
 - **Trajectory.** Play improved from November 11 to November 18 and has been level since.
 
 | Date | Best result at that point |
@@ -18,6 +19,7 @@ All evidence paths point into `runs/`, which is local and not in Git. Costs are 
 | November 18 | Spring 4 reached in 357 decisions. 15 crops planted and watered. |
 | November 20 | The same result, plus 8g from shipping Fiber. |
 | November 24 | Spring 7 reached in 1,359 decisions. 12 parsnips harvested, 9 shipped, 323g earned. |
+| November 25 | Spring 7 reached in 444 decisions. All 15 parsnips harvested and shipped, 533g earned. |
 
 - **Farm stage.** Three episodes on November 23 ran the six-day, farm-only protocol. None watered after Spring 2 and none harvested. The objective's wording contributed and was changed, so these do not count as the stage's baseline. The baseline began on November 24 with the reworded objective and finished on November 25. None of its five counted episodes met the criterion, because only one shipped its harvest ([results](#farm-stage-baseline-from-november-24)).
 - **Cost.** Two budget ledgers record $3.64: $0.9467 for the November 17 observation comparison and $2.6887 for the November 19 and 20 runs. The Legacy guidance pair and its replays add a computed $0.7756. Runs before November 17 recorded tokens only.
@@ -186,7 +188,7 @@ Decisions per day, with the time the model went to bed:
 
 #### First intervention, prepared November 25
 
-The review led to one combined intervention with two parts that serve the same loop. It has not been run with a model yet.
+The review led to one combined intervention with two parts that serve the same loop. Its five episodes are reported in the next section.
 
 - **The guidance states the rest of the loop.** The farm-stage objective gained one sentence, "The farm earns money by selling what it grows." It informs and does not require. The farming text now says that a crop grows over several days, that interacting toward a ready crop harvests it, and that produce such as Parsnip is a different item from Parsnip Seeds. The shipping text now says where the bin stands and how to ship, at all times and not only beside the bin.
 - **The observation marks a ready crop.** The mod reports the game's own readiness test for each crop, the runner marks the tile `ready_to_harvest: true`, and a reminder appears when such a tile is in view. An unready crop carries no mark.
@@ -194,6 +196,37 @@ The review led to one combined intervention with two parts that serve the same l
 - **Not changed.** The notebook's plan structure is left as it is. A redesign is deferred, with a survey of memory designs recorded in [related_work.md](related_work.md#memory-designs-surveyed-november-25-2026).
 
 Evidence for the intervention: [build provenance](runs/20261125-ready-build/provenance.json), [live check](runs/20261125-ready-build/live-1/result.json), [guidance](config/stardew_valley.yaml).
+
+#### First intervention, results (November 25)
+
+Five episodes ran under the new guidance and build, each with its own $5 ceiling. Two of the five met the criterion, so the criterion of 4 in 5 was not met. All five completed without a harness interruption.
+
+| Episode | Decisions | Planted on Spring 1 | Harvested | Shipped | Money | Meets criterion | Cost |
+| --- | ---: | ---: | ---: | ---: | ---: | --- | ---: |
+| 1 | 283 | 8 | 6 | 6 | 718g | No | $0.1970 |
+| 2 | 394 | 15 | 13 | 13 | 963g | Yes | $0.2546 |
+| 3 | 300 | 9 | 9 | 9 | 815g | No | $0.2011 |
+| 4 | 233 | 15 | 0 | 0 | 500g | No | $0.1479 |
+| 5 | 444 | 15 | 15 | 15 | 1,035g | Yes | $0.2900 |
+
+- **Every harvested parsnip was shipped.** The five episodes harvested 43 and shipped 43. The five counted baseline episodes harvested 62 and shipped 9.
+- **Harvesting became deliberate.** All 43 were picked by interacting toward a crop. In the baseline 62 of 80 were picked by using the watering can.
+- **Shipping stayed in the plan.** Every episode named shipping in its plans from Spring 1. The plan structure was not changed, so the guidance and the objective sentence were enough to keep the step present in these five episodes.
+- **The readiness mark worked on crops grown by watering.** Marked tiles appeared on Spring 5 in episodes 1, 2, 3 and 5, and the model harvested them the same morning. In episode 4 no tile was marked and the model did not try to harvest.
+- **Episode 5 is the best result in the project.** It planted all 15 on Spring 1, watered on every dry day, harvested all 15 on Spring 5 and shipped them by 7:10. It was paid 533g.
+- **A level-up and a shipping summary fell on the same night in real play**, in episodes 2 and 5. Both mornings arrived with the money paid.
+
+What now limits the result is growing the crop.
+
+- **Late planting.** Episodes 1 and 3 planted only 8 and 9 seeds on Spring 1 and the rest on Spring 2 or 3. A parsnip needs four watered nights, so a seed planted on Spring 3 cannot be ready by Spring 6. Episode 3 harvested exactly the 9 it planted on time.
+- **Missed watering.** Episode 1 watered 7 of the 13 crops in view on Spring 4. Episode 4 planted all 15 on time, then on Spring 3 changed its plan to sleeping "through crop growth" and harvesting on Spring 6, went back to bed after 3 and 2 decisions on Spring 4 and 5, and found nothing ready on Spring 6.
+- **The new wording may have contributed to episode 4.** The guidance says "A planted crop grows over several days" and does not say that growth needs water each day. That fact appears only in a reminder shown beside a watered crop. The plan at turn 191 read "Parsnips need several overnight growth days". One baseline episode also slept through a day, so the wording is not a demonstrated cause.
+- **The model cannot see how long a crop has left.** The mark shows ready or not ready, with no growth stage or days remaining.
+- **Days are still short.** Bedtime was between 6:00 and 8:30 on most days. Episode 5 stayed out until 11:00 on Spring 5, the latest of the batch.
+
+The sixth night's money in episode 5 rose by 2g, whose source was not traced. Total cost was $1.0906.
+
+Evidence for the results: [episode 1](runs/20261125-farm-intervention-1/metrics.json), [episode 2](runs/20261125-farm-intervention-2/metrics.json), [episode 3](runs/20261125-farm-intervention-3/metrics.json), [episode 4](runs/20261125-farm-intervention-4/metrics.json), [episode 5](runs/20261125-farm-intervention-5/metrics.json), [preflight](runs/20261125-farm-preflight-2/result.json). Each directory holds its trace as `episode.jsonl`.
 
 Evidence: [episode 1 metrics](runs/20261124-farm-baseline-1/metrics.json), [trace](runs/20261124-farm-baseline-1/episode.jsonl), [preflight](runs/20261124-farm-preflight-2/result.json), [episode 2 metrics](runs/20261124-farm-baseline-2/metrics.json), [trace](runs/20261124-farm-baseline-2/episode.jsonl), [episode 3 metrics](runs/20261125-farm-baseline-3/metrics.json), [trace](runs/20261125-farm-baseline-3/episode.jsonl), [game log](runs/20261125-farm-baseline-3/radius3-game.log), [preflight](runs/20261125-farm-preflight/result.json), [episode 4 metrics](runs/20261125-farm-baseline-4/metrics.json), [trace](runs/20261125-farm-baseline-4/episode.jsonl), [episode 5 metrics](runs/20261125-farm-baseline-5/metrics.json), [trace](runs/20261125-farm-baseline-5/episode.jsonl), [episode 6 metrics](runs/20261125-farm-baseline-6/metrics.json), [trace](runs/20261125-farm-baseline-6/episode.jsonl).
 
@@ -439,6 +472,7 @@ The operator scripts kept beside the paid runs, such as `runs/20261120-seated-pa
 
 - **Current ledger.** [runs/20261120-seated-paid-viewport/session.json](runs/20261120-seated-paid-viewport/session.json) records $2.688652980 spent under a $10 ceiling. That ceiling was approved for the Radius3 and Viewport comparison only. It is not a project budget, and the unspent part does not carry over.
 - **Baseline ledger.** [runs/20261124-farm-baseline-1/result.json](runs/20261124-farm-baseline-1/result.json) records $0.690696780 for baseline episode 1 under its own $5 ceiling. [runs/20261124-farm-baseline-2/result.json](runs/20261124-farm-baseline-2/result.json) records $0.388034085 for the interrupted episode 2 under its own $5 ceiling. [runs/20261125-farm-baseline-3/result.json](runs/20261125-farm-baseline-3/result.json) records $0.202905060 for episode 3 under its own $5 ceiling. [runs/20261125-farm-baseline-4/result.json](runs/20261125-farm-baseline-4/result.json) records $0.258022535 for episode 4 under its own $5 ceiling. [runs/20261125-farm-baseline-5/result.json](runs/20261125-farm-baseline-5/result.json) records $0.297088845 for episode 5 under its own $5 ceiling. [runs/20261125-farm-baseline-6/result.json](runs/20261125-farm-baseline-6/result.json) records $0.206270565 for episode 6 under its own $5 ceiling.
+- **Intervention ledger.** The `result.json` files in `runs/20261125-farm-intervention-1` to `-5` record $0.196974010, $0.254638345, $0.201135875, $0.147877040 and $0.289983720, each under its own $5 ceiling.
 - **Farm-stage ledger.** [runs/20261123-farm-baseline-3/result.json](runs/20261123-farm-baseline-3/result.json) records $0.360781275 for three episodes under a $5 ceiling. [runs/20261123-objective-replay/result.json](runs/20261123-objective-replay/result.json) records $0.023926580 for 120 replay calls under a $1 ceiling. Neither ceiling carries over.
 - **Earlier ledger.** [runs/20261117-observation-paid-comparison-viewport/session.json](runs/20261117-observation-paid-comparison-viewport/session.json) records the first observation comparison under a $5 ceiling.
 - **Unreconciled.** The provider's analytics showed about $0.08 for the first Legacy arm against an estimate of $0.1321. No other arm has an analytics figure.
