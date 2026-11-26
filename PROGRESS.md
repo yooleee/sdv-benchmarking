@@ -9,7 +9,7 @@ All evidence paths point into `runs/`, which is local and not in Git. Costs are 
 - **Scale.** 80 model-played traces hold about 23,400 model decisions (116.1M input tokens, 2.6M output tokens). All used GPT-6 Luna.
 - **Best play.** Four runs reached the morning of Spring 4, the end of the three-day protocol. Each planted and watered the 15 gift parsnips.
 - **First harvest.** On November 24 the first farm-stage baseline episode harvested 12 of its 15 parsnips, shipped 9 and was paid 323g. The five later baseline episodes harvested 7 to 15 parsnips each and shipped none.
-- **First full loop.** On November 25, after the guidance stated harvesting and selling and the observation marked ready crops, five episodes shipped every parsnip they harvested (43 of 43). The best planted, watered, harvested and shipped all 15 and was paid 533g. Two of the five met the criterion. No run has bought anything.
+- **First full loop.** On November 25, after the guidance stated harvesting and selling and the observation marked ready crops, five episodes shipped every parsnip they harvested (43 of 43). The best planted, watered, harvested and shipped all 15 and was paid 533g. Two of the five met the criterion. On November 26, after the guidance stated the growing rule and the observation showed each crop's growth stage, three of five met it. The harvest is now limited by the watering can, which holds 40 uses where 15 parsnips need 45, and which no episode refilled in time. No run has bought anything.
 - **Trajectory.** Play improved from November 11 to November 18 and has been level since.
 
 | Date | Best result at that point |
@@ -230,7 +230,7 @@ Evidence for the results: [episode 1](runs/20261125-farm-intervention-1/metrics.
 
 #### Second intervention, prepared November 25 and 26
 
-The second and last intervention targets growing the crop. It again combines two parts that serve the same step and counts as one. Its episodes have not been run.
+The second and last intervention targets growing the crop. It again combines two parts that serve the same step and counts as one. Its five episodes are reported in the next section.
 
 - **A check of Spring 1 in episodes 1 and 3 came first.** Neither was short of time or energy. Episode 1 went to bed at 8:00 with 228 of 270 energy and 7 seeds, which its plan called spare and left "for future planting". Episode 3 went to bed at 8:20 with 234 energy and 6 seeds. Its plan stopped mentioning them after a round of watering and claimed eleven planted when nine were, which is the plan dropout already recorded. Both planted in rounds of two or three with a tool switch between each.
 - **The guidance states the growing rule.** In place of "A planted crop grows over several days", the farming text says that a crop starts growing once planted, that it grows one step on each night after a day its soil was watered and not after a dry day, that watering lasts for that day only, and that parsnips are ready after four such nights, so each day of delay or missed watering moves the harvest back a day. The rule was read from the game's code. The four nights come from the traces.
@@ -241,6 +241,38 @@ The second and last intervention targets growing the crop. It again combines two
 Limits. The two parts run together, so a result cannot be divided between them. The sentence addresses episode 1's deferred seeds directly. It addresses episode 3's lost count only indirectly, because that comes from the notebook, whose redesign is deferred. A step equals one night only for crops like parsnips.
 
 Evidence for the second intervention: [build provenance](runs/20261125-growth-build/provenance.json), [live check](runs/20261125-growth-build/live-1/result.json), [guidance](config/stardew_valley.yaml).
+
+#### Second intervention, results (November 26)
+
+Five episodes ran under the growing rule and the growth stage, each with its own $5 ceiling. Three of the five met the criterion, so the criterion of 4 in 5 was not met. All five completed without a harness interruption.
+
+| Episode | Decisions | Planted on Spring 1 | Harvested | Shipped | Money | Water left on Spring 4, start to end | Meets criterion | Cost |
+| --- | ---: | ---: | ---: | ---: | ---: | --- | --- | ---: |
+| 1 | 320 | 14 | 11 | 11 | 893g | 15 to 4 | Yes | $0.2597 |
+| 2 | 657 | 15 | 9 | 9 | 823g | 9 to 0 | No | $0.5360 |
+| 3 | 293 | 11 | 12 | 12 | 920g | 16 to 2 | Yes | $0.2480 |
+| 4 | 345 | 14 | 12 | 12 | 920g | 11 to 0 | Yes | $0.2421 |
+| 5 | 274 | 15 | 6 | 6 | 710g | 8 to 2 | No | $0.1729 |
+
+What the intervention changed.
+
+- **Planting moved to Spring 1.** The five episodes planted 11 to 15 seeds on the first day and stayed out until 7:30 to 9:00. The two late episodes of the first intervention had planted 8 and 9. Episode 3 planted its last four seeds on Spring 2 and 3 and harvested two more parsnips on Spring 6. Which plantings those two came from was not traced.
+- **No sunny day was skipped.** Every episode watered on Spring 2 and Spring 4. On the rainy Spring 3 the episodes took 2 to 34 decisions and went back to bed.
+- **Every harvested parsnip was shipped again.** The five episodes harvested 50 and shipped 50, against 43 and 43 in the first intervention.
+- **The growth stage was used where a crop stalled.** In episode 2, 187 of the 377 plans on Spring 5 name a stage, and in episode 4, 17 of 33 on Spring 4 and 30 of 117 on Spring 5. Episodes 1 and 5 never named one.
+
+What now limits the result is water in the can.
+
+- **A full can holds 40 and the crop needs 45.** Fifteen parsnips watered on the three sunny days before the harvest take 45 uses, so a full harvest needs one refill. Each episode began Spring 4 with 8 to 16 uses left for up to 15 crops.
+- **The Spring 5 harvest equals the crops watered on Spring 4.** Episode 2 had 9 uses, watered 9 crops and harvested 9. Episode 4 had 11 and harvested 11 that morning. The three that met the criterion had 11 to 16 uses left.
+- **No episode refilled the can in time.** Four never refilled it. Episode 4 refilled it on Spring 5 at 8:00 from (72,27), watered the crops still at stage 3 and harvested one more on Spring 6.
+- **Episode 2 looked for water and did not find it.** After shipping on Spring 5 it spent about 340 decisions, until 16:30, searching for a place to refill the can for its six stalled crops.
+- **Episode 5 stopped with water left.** It began Spring 4 with 8 uses, watered 6 crops and went to bed with 2. On Spring 5 it harvested and shipped those 6, left five crops at stage 3 unwatered, and on Spring 6 went back to bed after 2 decisions with the plan "crops have been harvested and sold".
+- **The same held in the first intervention.** Its two episodes that met the criterion were the two that refilled the can on Spring 4 (from 11 to 38 and from 9 to 33). Its episode 1 watered 7 crops on Spring 4 with 13 uses available, so that miss was not an empty can.
+
+Limits. Five episodes per condition. The count moved from 0 to 2 to 3 of 5 across the three conditions, which is the expected direction and is not strong evidence at this size. The two parts of the intervention ran together and cannot be separated. The watering can's level was shown in every observation throughout, and no text says how many uses a full can holds or where water is on the farm. Total cost was $1.4586.
+
+Evidence for the results: [episode 1](runs/20261126-farm-intervention2-1/metrics.json), [episode 2](runs/20261126-farm-intervention2-2/metrics.json), [episode 3](runs/20261126-farm-intervention2-3/metrics.json), [episode 4](runs/20261126-farm-intervention2-4/metrics.json), [episode 5](runs/20261126-farm-intervention2-5/metrics.json), [preflight](runs/20261126-farm-preflight/result.json). Each directory holds its trace as `episode.jsonl`.
 
 Evidence: [episode 1 metrics](runs/20261124-farm-baseline-1/metrics.json), [trace](runs/20261124-farm-baseline-1/episode.jsonl), [preflight](runs/20261124-farm-preflight-2/result.json), [episode 2 metrics](runs/20261124-farm-baseline-2/metrics.json), [trace](runs/20261124-farm-baseline-2/episode.jsonl), [episode 3 metrics](runs/20261125-farm-baseline-3/metrics.json), [trace](runs/20261125-farm-baseline-3/episode.jsonl), [game log](runs/20261125-farm-baseline-3/radius3-game.log), [preflight](runs/20261125-farm-preflight/result.json), [episode 4 metrics](runs/20261125-farm-baseline-4/metrics.json), [trace](runs/20261125-farm-baseline-4/episode.jsonl), [episode 5 metrics](runs/20261125-farm-baseline-5/metrics.json), [trace](runs/20261125-farm-baseline-5/episode.jsonl), [episode 6 metrics](runs/20261125-farm-baseline-6/metrics.json), [trace](runs/20261125-farm-baseline-6/episode.jsonl).
 
@@ -486,7 +518,7 @@ The operator scripts kept beside the paid runs, such as `runs/20261120-seated-pa
 
 - **Current ledger.** [runs/20261120-seated-paid-viewport/session.json](runs/20261120-seated-paid-viewport/session.json) records $2.688652980 spent under a $10 ceiling. That ceiling was approved for the Radius3 and Viewport comparison only. It is not a project budget, and the unspent part does not carry over.
 - **Baseline ledger.** [runs/20261124-farm-baseline-1/result.json](runs/20261124-farm-baseline-1/result.json) records $0.690696780 for baseline episode 1 under its own $5 ceiling. [runs/20261124-farm-baseline-2/result.json](runs/20261124-farm-baseline-2/result.json) records $0.388034085 for the interrupted episode 2 under its own $5 ceiling. [runs/20261125-farm-baseline-3/result.json](runs/20261125-farm-baseline-3/result.json) records $0.202905060 for episode 3 under its own $5 ceiling. [runs/20261125-farm-baseline-4/result.json](runs/20261125-farm-baseline-4/result.json) records $0.258022535 for episode 4 under its own $5 ceiling. [runs/20261125-farm-baseline-5/result.json](runs/20261125-farm-baseline-5/result.json) records $0.297088845 for episode 5 under its own $5 ceiling. [runs/20261125-farm-baseline-6/result.json](runs/20261125-farm-baseline-6/result.json) records $0.206270565 for episode 6 under its own $5 ceiling.
-- **Intervention ledger.** The `result.json` files in `runs/20261125-farm-intervention-1` to `-5` record $0.196974010, $0.254638345, $0.201135875, $0.147877040 and $0.289983720, each under its own $5 ceiling.
+- **Intervention ledger.** The `result.json` files in `runs/20261125-farm-intervention-1` to `-5` record $0.196974010, $0.254638345, $0.201135875, $0.147877040 and $0.289983720, each under its own $5 ceiling. Those in `runs/20261126-farm-intervention2-1` to `-5` record $0.259674265, $0.536048245, $0.247951880, $0.242073325 and $0.172877965, each under its own $5 ceiling.
 - **Farm-stage ledger.** [runs/20261123-farm-baseline-3/result.json](runs/20261123-farm-baseline-3/result.json) records $0.360781275 for three episodes under a $5 ceiling. [runs/20261123-objective-replay/result.json](runs/20261123-objective-replay/result.json) records $0.023926580 for 120 replay calls under a $1 ceiling. Neither ceiling carries over.
 - **Earlier ledger.** [runs/20261117-observation-paid-comparison-viewport/session.json](runs/20261117-observation-paid-comparison-viewport/session.json) records the first observation comparison under a $5 ceiling.
 - **Unreconciled.** The provider's analytics showed about $0.08 for the first Legacy arm against an estimate of $0.1321. No other arm has an analytics figure.
