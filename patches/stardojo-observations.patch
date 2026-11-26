@@ -77,7 +77,7 @@ index c4cafc2..cf92b57 100644
 \ No newline at end of file
 +}
 diff --git a/StardojoMod/actions/Actions.cs b/StardojoMod/actions/Actions.cs
-index f1d6de6..e2f8eb1 100644
+index f1d6de6..bd10047 100644
 --- a/StardojoMod/actions/Actions.cs
 +++ b/StardojoMod/actions/Actions.cs
 @@ -81,6 +81,7 @@ namespace ActionSpace.actions
@@ -317,25 +317,30 @@ index f1d6de6..e2f8eb1 100644
              Console.WriteLine("time_point_8: " + DateTime.Now.ToString("HH:mm:ss.fff"));
  
  
-@@ -2152,6 +2240,9 @@ namespace ActionSpace.actions
+@@ -2152,6 +2240,13 @@ namespace ActionSpace.actions
                          isDead = crop.dead.Value,
                          forage_crop = crop.forageCrop.Value,
                          current_phase = crop.currentPhase.Value,
 +                        // The game's own test for a harvestable crop, so the runner
 +                        // need not know each crop's number of growth phases.
 +                        ready_for_harvest = hoeDirt.readyForHarvest(),
++                        // Crop.phaseDays ends with a sentinel entry for the final,
++                        // harvestable phase, so the growing phases are all but the
++                        // last. current_phase runs from 0 to this count.
++                        growth_phases = Math.Max(0, crop.phaseDays.Count - 1),
                      }) ;
                  }
              }
-@@ -2277,6 +2368,7 @@ namespace ActionSpace.actions
+@@ -2277,6 +2372,8 @@ namespace ActionSpace.actions
              public bool isDead { get; set; }
              public bool forage_crop { get; set; }
              public int current_phase { get; set; }
 +            public bool ready_for_harvest { get; set; }
++            public int growth_phases { get; set; }
          }
  
          public class BuildingInfo
-@@ -2352,7 +2444,8 @@ namespace ActionSpace.actions
+@@ -2352,7 +2449,8 @@ namespace ActionSpace.actions
                  FacingDirection = Game1.player.facingDirection.Value,
                  Inventory = Game1.player.Items.Select(item => new InventoryItem {
                      Name = item?.Name,
@@ -345,7 +350,7 @@ index f1d6de6..e2f8eb1 100644
                  }).ToList(),
                  CurrentInventory = new CurrentInventoryData
                  {
-@@ -2690,6 +2783,24 @@ namespace ActionSpace.actions
+@@ -2690,6 +2788,24 @@ namespace ActionSpace.actions
              public string? exit_info { get; set; }
              public string? npc_info { get; set; }
              public bool? placeable { get; set; }
@@ -370,7 +375,7 @@ index f1d6de6..e2f8eb1 100644
          }
  
          public static TileInfo GetTileInfo(string x, string y)
-@@ -2815,6 +2926,7 @@ namespace ActionSpace.actions
+@@ -2815,6 +2931,7 @@ namespace ActionSpace.actions
              var tile_info = new TileInfo
              {
                  position = position,
@@ -378,7 +383,7 @@ index f1d6de6..e2f8eb1 100644
                  object_at_tile = object_info,
                  terrain_at_tile = terrain_info,
                  building_info = builing_info,
-@@ -2830,7 +2942,12 @@ namespace ActionSpace.actions
+@@ -2830,7 +2947,12 @@ namespace ActionSpace.actions
              return tile_info;
          }
  
@@ -392,7 +397,7 @@ index f1d6de6..e2f8eb1 100644
          {
              var playPoint = Game1.player.TilePoint;
              int xI = playPoint.X;
-@@ -2844,6 +2961,11 @@ namespace ActionSpace.actions
+@@ -2844,6 +2966,11 @@ namespace ActionSpace.actions
              int maxX = Math.Min(mapWidth - 1, xI + size);
              int minY = Math.Max(0, yI - size);
              int maxY = Math.Min(mapHeight - 1, yI + size);
@@ -404,7 +409,7 @@ index f1d6de6..e2f8eb1 100644
  
              var tileInfoList = new List<TileInfo>();
  
-@@ -2920,6 +3042,8 @@ namespace ActionSpace.actions
+@@ -2920,6 +3047,8 @@ namespace ActionSpace.actions
          private static CurrentMenuData? GetCurrentMenuData()
          {
              var menu = Game1.activeClickableMenu;
@@ -413,7 +418,7 @@ index f1d6de6..e2f8eb1 100644
              List<SaleItemInfo> shopMenuData = new List<SaleItemInfo>();
              if (menu is ShopMenu shopMenu)
              {
-@@ -3035,9 +3159,50 @@ namespace ActionSpace.actions
+@@ -3035,9 +3164,50 @@ namespace ActionSpace.actions
              }
          }
  
@@ -466,7 +471,7 @@ index f1d6de6..e2f8eb1 100644
          }
  
          public static void initSampleRate(int rate)
-@@ -3047,6 +3212,7 @@ namespace ActionSpace.actions
+@@ -3047,6 +3217,7 @@ namespace ActionSpace.actions
  
          public static void updatePixelData(Mod mod)
          {

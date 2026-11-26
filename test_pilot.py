@@ -494,6 +494,46 @@ class PilotTests(unittest.TestCase):
         with self.assertRaises(pilot.TrialError):
             pilot.view(raw)
 
+    def test_a_growing_crop_shows_its_growth_stage(self):
+        # In the first intervention two episodes skipped watering and could not see
+        # that their crops had stopped advancing. The stage is what a player reads from
+        # the crop's sprite. It must appear on a growing crop, with the crop's own total.
+        raw = json.loads(Game().observe())
+        raw["Crops"] = [{"position": "5, 5", "isWatered": True, "ready_for_harvest": False,
+                         "current_phase": 2, "growth_phases": 4}]
+        self.assertEqual(pilot.view(raw)["tiles"][0]["growth_stage"], "2 of 4")
+
+    def test_a_ready_or_dead_crop_shows_no_growth_stage(self):
+        # A ready crop already carries ready_to_harvest, and a second field saying
+        # "4 of 4" would add nothing. A dead crop will never advance, so a stage on it
+        # would read as progress that cannot continue.
+        raw = json.loads(Game().observe())
+        crop = {"position": "5, 5", "isWatered": True, "current_phase": 4, "growth_phases": 4}
+        raw["Crops"] = [{**crop, "ready_for_harvest": True}]
+        self.assertNotIn("growth_stage", pilot.view(raw)["tiles"][0])
+        raw["Crops"] = [{**crop, "current_phase": 1, "ready_for_harvest": False, "isDead": True}]
+        self.assertNotIn("growth_stage", pilot.view(raw)["tiles"][0])
+
+    def test_a_crop_record_without_the_phase_count_shows_no_growth_stage(self):
+        # Builds before the growth build and every archived trace send current_phase
+        # without the total. A bare stage has no scale, so nothing is shown and old
+        # observations replay as before.
+        raw = json.loads(Game().observe())
+        raw["Crops"] = [{"position": "5, 5", "isWatered": True, "current_phase": 2}]
+        self.assertNotIn("growth_stage", pilot.view(raw)["tiles"][0])
+
+    def test_a_malformed_growth_stage_is_refused(self):
+        # A stage the game cannot produce (a non-integer, a negative, a stage past the
+        # total or a total of zero) means the mod and runner disagree. Showing it would
+        # give the model a false picture of the crop, so the observation is refused.
+        raw = json.loads(Game().observe())
+        for phase, total in ((True, 4), ("2", 4), (2, "4"), (-1, 4), (5, 4), (0, 0), (None, 4)):
+            with self.subTest(phase=phase, total=total):
+                raw["Crops"] = [{"position": "5, 5", "isWatered": True, "ready_for_harvest": False,
+                                 "current_phase": phase, "growth_phases": total}]
+                with self.assertRaises(pilot.TrialError):
+                    pilot.view(raw)
+
     def test_wrong_tile_is_visible_in_effects(self):
         # Compare absolute positions so that a wrong-side hoe hit remains visible to Luna.
         before = pilot.observe(Game())

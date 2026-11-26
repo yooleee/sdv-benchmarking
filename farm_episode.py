@@ -54,7 +54,7 @@ SECONDS = 34_200
 # check_focus stops the run once the audit exits, so the audit outlives the deadline.
 AUDIT_SECONDS = SECONDS + 300
 # The crop-readiness build accepted on November 25. A different DLL is a different protocol.
-DLL_SHA256 = "1a2c83cda6d8a5e7831baff4f1a1a76248de152727163db6e7e01f75c5af654a"
+DLL_SHA256 = "994e07d5b4a9d9b31776a9bed7aba7990be20728125d442e7494e81a34ae28fc"
 # Guard against a mistyped ceiling. Five episodes that each use the whole cap are
 # estimated at about $20, so no single approved ceiling should need more than this.
 MAX_CEILING_USD = "25"

@@ -472,6 +472,19 @@ def view(raw):
                 raise TrialError("Invalid crop readiness flag.")
             if ready:
                 visible[pos]["ready_to_harvest"] = True
+            # growth_phases is the mod's count of growing phases (Crop.phaseDays without
+            # its final harvest entry), and current_phase runs from 0 to that count.
+            # Builds before the growth build omit the count, and a stage without its
+            # total has no scale, so absent means nothing is shown. A ready crop already
+            # carries its own mark and a dead crop will never advance.
+            total = crop.get("growth_phases")
+            if total is not None:
+                phase = crop.get("current_phase")
+                if (type(phase) is not int or type(total) is not int
+                        or total < 1 or not 0 <= phase <= total):
+                    raise TrialError("Invalid crop growth stage.")
+                if not ready and not crop.get("isDead"):
+                    visible[pos]["growth_stage"] = f"{phase} of {total}"
     for group, field, key in (("Buildings", "doorPosition", "door"), ("Furnitures", "position", "furniture_target")):
         for entry in raw[group]:
             if entry.get(field) and point(entry[field]) in visible:
