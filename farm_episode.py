@@ -41,7 +41,11 @@ import pilot
 from stardew_guidance import CONFIG, StardewGuidance
 
 # ---- The protocol. roadmap.md describes it. These constants are what runs. ----
+# Radius3 is the default and is what every episode before November 26 used. Viewport
+# covers the whole camera rectangle. A mode is part of the protocol fingerprint, so a
+# preflight in one mode never authorizes a run in the other.
 MODE = "radius3"
+MODES = ("radius3", "viewport")
 REASONING = "medium"
 # The episode ends on the first morning of STOP_DAY, so the model plays Spring 1 to 6.
 STOP_DAY = 7
@@ -58,8 +62,9 @@ DLL_SHA256 = "994e07d5b4a9d9b31776a9bed7aba7990be20728125d442e7494e81a34ae28fc"
 # Guard against a mistyped ceiling. Five episodes that each use the whole cap are
 # estimated at about $20, so no single approved ceiling should need more than this.
 MAX_CEILING_USD = "25"
-# November 20 Radius3 run: $0.2259 for 400 requests. Used only for a printed estimate.
-ESTIMATE_USD_PER_CALL = Decimal("0.2259") / 400
+# The November 20 runs: $0.2259 for 400 Radius3 requests and $0.7040 for 367 Viewport
+# requests. Used only for a printed estimate.
+ESTIMATE_USD_PER_CALL = {"radius3": Decimal("0.2259") / 400, "viewport": Decimal("0.7040") / 367}
 SOURCES = ("farm_episode.py", "pilot.py", "baseline.py", "comparison_budget.py", "comparison_runtime.py",
            "observation_comparison.py", "stardew_guidance.py", "memory_features.py", "tile_findings.py",
            "exploration_map.py", "overnight.py", "parsnip.py", "pooled_provider.py", "common.py")
@@ -132,13 +137,16 @@ def guidance():
     return StardewGuidance.load(end_day=END_DAY, farm_only=True)
 
 
-def protocol():
+def protocol(mode=MODE):
     """
     Return the farm-stage settings together with fingerprints of every input file.
 
+    Args:
+        mode: Observation mode, one of MODES.
+
     Returns:
-        A JSON-safe dict. Raises TrialError if the mod build or the installed mod DLL
-        differs from the pinned build.
+        A JSON-safe dict. Raises TrialError if the mode is unknown, or if the mod build
+        or the installed mod DLL differs from the pinned build.
 
     Why:
         A preflight saves this dict and a paid run requires an identical one. Any edit
@@ -146,10 +154,12 @@ def protocol():
         new preflight before money is spent. This shows drift. It does not make the
         build reproducible.
     """
+    if mode not in MODES:
+        raise TrialError(f"Unknown observation mode {mode!r}. Use one of {', '.join(MODES)}.")
     installed = PROJECT / comparison.MODS / "StardojoMod/StardojoMod.dll"
     if file_hash(PROJECT / comparison.BUILD) != DLL_SHA256 or file_hash(installed) != DLL_SHA256:
         raise TrialError("The mod build or the installed mod DLL differs from the pinned seated build.")
-    return {"stage": "farm", "model": MODEL, "observation_mode": MODE, "reasoning": REASONING,
+    return {"stage": "farm", "model": MODEL, "observation_mode": mode, "reasoning": REASONING,
             "max_output_tokens": OUTPUT_LIMIT, "stop_day": STOP_DAY, "end_day": END_DAY,
             "allowed_areas": list(AREAS), "call_limit": CAP, "seconds": SECONDS,
             "audit_seconds": AUDIT_SECONDS, "memory": asdict(FEATURES), "display": comparison.DISPLAY,
@@ -277,7 +287,7 @@ def carried_spending(path, ceiling):
     return spent
 
 
-def run_episode(output, preflight, ceiling_usd, *, carry_in=None, runtime=None, key=None):
+def run_episode(output, preflight, ceiling_usd, *, mode=MODE, carry_in=None, runtime=None, key=None):
     """
     Launch the game, play one paid farm-stage episode and write its evidence.
 
@@ -285,6 +295,7 @@ def run_episode(output, preflight, ceiling_usd, *, carry_in=None, runtime=None, 
         output: pathlib.Path of a new evidence directory. It must not exist.
         preflight: pathlib.Path of a passing preflight directory for the current protocol.
         ceiling_usd: Approved spending ceiling for the batch, as a decimal string.
+        mode: Observation mode, one of MODES. The preflight must be in the same mode.
         carry_in: Optional pathlib.Path of the previous episode's result.json.
         runtime: Object with LocalRuntime's interface. Tests pass a fake. By default the
             real game is launched.
@@ -299,7 +310,7 @@ def run_episode(output, preflight, ceiling_usd, *, carry_in=None, runtime=None, 
         open, result.json and metrics.json are written on every exit path, because an
         interrupted episode is evidence too and its spending must be carried forward.
     """
-    settings, text = protocol(), guidance()
+    settings, text = protocol(mode), guidance()
     reference = verified_preflight(preflight, settings)
     try:
         ceiling = Decimal(ceiling_usd)
@@ -323,16 +334,16 @@ def run_episode(output, preflight, ceiling_usd, *, carry_in=None, runtime=None, 
     write_json(output / "protocol.json", {"protocol": settings, "ceiling_usd": str(ceiling),
                "carry_in_usd": str(carry), "carry_in_source": None if carry_in is None else str(carry_in),
                "preflight": str(preflight)})
-    instructions = pilot.episode_instructions(FEATURES, MODE, text)
+    instructions = pilot.episode_instructions(FEATURES, mode, text)
     trace = output / "episode.jsonl"
     started, outcome, reason = stamp(), "interrupted", None
     try:
         runtime.require_stopped()
         with preserve_profile(runtime.profile, output / "original-state", require_stopped=runtime.require_stopped):
             try:
-                client = runtime.start(MODE)
+                client = runtime.start(mode)
                 guard = TrialGuard(client, runtime.check_focus, seconds=SECONDS)
-                budget.begin_arm(MODE)
+                budget.begin_arm(mode)
                 outcome = pilot.trace_episode(
                     client, key, trace, features=FEATURES, horizon=CAP, guidance=text,
                     reasoning_effort=REASONING, max_output_tokens=OUTPUT_LIMIT, budget=budget,
@@ -551,12 +562,13 @@ def boundary_fixture(client, guard):
     return {"steps": steps, "refused_exits": refused}
 
 
-def run_preflight(output, *, runtime=None):
+def run_preflight(output, *, mode=MODE, runtime=None):
     """
     Launch the game without any model call and record whether the protocol's setup works.
 
     Args:
         output: pathlib.Path of a new evidence directory. It must not exist.
+        mode: Observation mode, one of MODES.
         runtime: Object with LocalRuntime's interface. Tests pass a fake. By default the
             real game is launched.
 
@@ -569,7 +581,7 @@ def run_preflight(output, *, runtime=None):
         actions dispatch, that a declined dialogue is reported as it settles, that the
         area boundary holds on the real map and that the profile is restored afterwards.
     """
-    settings, text = protocol(), guidance()
+    settings, text = protocol(mode), guidance()
     output.mkdir(parents=True, exist_ok=False)
     if runtime is None:
         runtime = LocalRuntime(GAME_ROOT, PROFILE, output)
@@ -579,7 +591,7 @@ def run_preflight(output, *, runtime=None):
         runtime.require_stopped()
         with preserve_profile(runtime.profile, output / "original-state", require_stopped=runtime.require_stopped):
             try:
-                client = runtime.start(MODE)
+                client = runtime.start(mode)
                 guard = TrialGuard(client, runtime.check_focus, seconds=PREFLIGHT_SECONDS)
                 prepare_arm(client, guard, output / "opening", text, call_limit=CAP)
                 write_json(output / "dialogue.json", dialogue_fixture(client, guard))
@@ -602,12 +614,13 @@ def run_preflight(output, *, runtime=None):
     return passed
 
 
-def check(preflight=None):
+def check(preflight=None, *, mode=MODE):
     """
     Verify the protocol's inputs offline and return a summary, with no game or model.
 
     Args:
         preflight: Optional pathlib.Path of a preflight directory to verify as well.
+        mode: Observation mode, one of MODES.
 
     Returns:
         A JSON-safe dict with the main settings, a cost estimate at the cap and, when a
@@ -618,15 +631,15 @@ def check(preflight=None):
         answers whether the pinned build is in place and whether an existing preflight
         still matches the code.
     """
-    settings, text = protocol(), guidance()
-    summary = {"check": "passed", "paid_calls": 0, "call_limit": CAP, "stop_day": STOP_DAY,
+    settings, text = protocol(mode), guidance()
+    summary = {"check": "passed", "paid_calls": 0, "observation_mode": mode, "call_limit": CAP, "stop_day": STOP_DAY,
                "allowed_areas": list(AREAS), "hours_limit": SECONDS / 3600, "objective": text.objective,
-               "estimate_at_cap_usd": str((ESTIMATE_USD_PER_CALL * CAP).quantize(Decimal("0.01"))),
-               "estimate_basis": "November 20 Radius3 rate, not a bound",
+               "estimate_at_cap_usd": str((ESTIMATE_USD_PER_CALL[mode] * CAP).quantize(Decimal("0.01"))),
+               "estimate_basis": f"November 20 {mode} rate, not a bound",
                "largest_ceiling_usd": MAX_CEILING_USD, "preflight": None}
     if preflight is not None:
         reference = verified_preflight(preflight, settings)
-        rebuilt = opening_request(json.loads(reference["input"]), pilot.episode_instructions(FEATURES, MODE, text))
+        rebuilt = opening_request(json.loads(reference["input"]), pilot.episode_instructions(FEATURES, mode, text))
         if rebuilt != reference:
             raise TrialError("The preflight's opening request cannot be rebuilt from the current code.")
         summary["preflight"] = "matches the current protocol"
@@ -661,18 +674,22 @@ def main(argv=None):
     running.add_argument("--ceiling-usd", required=True,
                          help=f"approved spending ceiling for this batch (at most {MAX_CEILING_USD})")
     running.add_argument("--carry-in", type=Path, help="result.json of the previous episode under the same ceiling")
+    for command in (checking, preparing, running):
+        command.add_argument("--mode", choices=MODES, default=MODE,
+                             help=f"observation mode (default {MODE}). A run needs a preflight in the same mode")
     args = parser.parse_args(argv)
     try:
         if args.command == "check":
-            print(json.dumps(check(None if args.preflight is None else args.preflight.resolve()), indent=2))
+            print(json.dumps(check(None if args.preflight is None else args.preflight.resolve(),
+                                   mode=args.mode), indent=2))
             return 0
         if sys.platform != "darwin":
             parser.error("The game launch supports macOS only.")
         if args.command == "preflight":
-            passed = run_preflight(args.output.resolve())
+            passed = run_preflight(args.output.resolve(), mode=args.mode)
             print(f"Preflight {'passed' if passed else 'FAILED'}. Evidence: {args.output.resolve()}")
             return 0 if passed else 1
-        outcome = run_episode(args.output.resolve(), args.preflight.resolve(), args.ceiling_usd,
+        outcome = run_episode(args.output.resolve(), args.preflight.resolve(), args.ceiling_usd, mode=args.mode,
                               carry_in=None if args.carry_in is None else args.carry_in.resolve())
     except (TrialError, FileExistsError) as exc:
         print(f"Refused: {exc}", file=sys.stderr)

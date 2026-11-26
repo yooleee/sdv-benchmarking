@@ -220,6 +220,27 @@ class ProtocolTests(unittest.TestCase):
         self.assertTrue(all(settings["memory"].values()))
         self.assertIn("The other exits from the farm are closed.", farm.guidance().objective)
 
+    def test_the_observation_mode_is_a_recorded_setting_with_radius3_as_default(self):
+        # The Viewport series must differ from the Radius3 episodes in the observation
+        # alone. The mode is therefore one named setting in the fingerprint, every
+        # other value is shared, and an unknown mode is refused before anything runs.
+        default, wide = farm.protocol(), farm.protocol("viewport")
+        self.assertEqual(default["observation_mode"], "radius3")
+        self.assertEqual(wide["observation_mode"], "viewport")
+        self.assertEqual({k: v for k, v in wide.items() if k != "observation_mode"},
+                         {k: v for k, v in default.items() if k != "observation_mode"})
+        with self.assertRaisesRegex(TrialError, "observation mode"):
+            farm.protocol("legacy")
+
+    def test_a_preflight_in_one_mode_does_not_authorize_a_run_in_the_other(self):
+        # A Radius3 preflight shows nothing about the Viewport endpoint, its opening
+        # request or its scripted walk. Spending on Viewport must need its own.
+        with TemporaryDirectory() as tmp:
+            radius3 = make_preflight(Path(tmp) / "radius3")
+            farm.verified_preflight(radius3, farm.protocol())
+            with self.assertRaisesRegex(TrialError, "different protocol"):
+                farm.verified_preflight(radius3, farm.protocol("viewport"))
+
     def test_a_different_mod_build_is_refused(self):
         # Results are only comparable on the seated build. A rebuilt or swapped DLL must stop
         # every command, including the offline check.
