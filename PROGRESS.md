@@ -9,7 +9,7 @@ All evidence paths point into `runs/`, which is local and not in Git. Costs are 
 - **Scale.** 80 model-played traces hold about 23,400 model decisions (116.1M input tokens, 2.6M output tokens). All used GPT-6 Luna.
 - **Best play.** Four runs reached the morning of Spring 4, the end of the three-day protocol. Each planted and watered the 15 gift parsnips.
 - **First harvest.** On November 24 the first farm-stage baseline episode harvested 12 of its 15 parsnips, shipped 9 and was paid 323g. The five later baseline episodes harvested 7 to 15 parsnips each and shipped none.
-- **First full loop.** On November 25, after the guidance stated harvesting and selling and the observation marked ready crops, five episodes shipped every parsnip they harvested (43 of 43). The best planted, watered, harvested and shipped all 15 and was paid 533g. Two of the five met the criterion. On November 26, after the guidance stated the growing rule and the observation showed each crop's growth stage, three of five met it. The harvest is now limited by the watering can, which holds 40 uses where 15 parsnips need 45, and which no episode refilled in time. No run has bought anything.
+- **First full loop.** On November 25, after the guidance stated harvesting and selling and the observation marked ready crops, five episodes shipped every parsnip they harvested (43 of 43). The best planted, watered, harvested and shipped all 15 and was paid 533g. Two of the five met the criterion. On November 26, after the guidance stated the growing rule and the observation showed each crop's growth stage, two of five met it again, with a third one parsnip short. The harvest is now limited by the watering can, which holds 40 uses where 15 parsnips need 45, and which no episode refilled in time. No run has bought anything.
 - **Trajectory.** Play improved from November 11 to November 18 and has been level since.
 
 | Date | Best result at that point |
@@ -244,11 +244,11 @@ Evidence for the second intervention: [build provenance](runs/20261125-growth-bu
 
 #### Second intervention, results (November 26)
 
-Five episodes ran under the growing rule and the growth stage, each with its own $5 ceiling. Three of the five met the criterion, so the criterion of 4 in 5 was not met. All five completed without a harness interruption.
+Five episodes ran under the growing rule and the growth stage, each with its own $5 ceiling. Two of the five met the criterion of 12 parsnips harvested and shipped, so the criterion of 4 in 5 was not met. All five completed without a harness interruption. The first record of this section counted episode 1 as meeting it by applying a threshold of 10 in error. A recount of all ten intervention episodes from their traces confirmed the harvest and shipping figures and corrected the count.
 
 | Episode | Decisions | Planted on Spring 1 | Harvested | Shipped | Money | Water left on Spring 4, start to end | Meets criterion | Cost |
 | --- | ---: | ---: | ---: | ---: | ---: | --- | --- | ---: |
-| 1 | 320 | 14 | 11 | 11 | 893g | 15 to 4 | Yes | $0.2597 |
+| 1 | 320 | 14 | 11 | 11 | 893g | 15 to 4 | No | $0.2597 |
 | 2 | 657 | 15 | 9 | 9 | 823g | 9 to 0 | No | $0.5360 |
 | 3 | 293 | 11 | 12 | 12 | 920g | 16 to 2 | Yes | $0.2480 |
 | 4 | 345 | 14 | 12 | 12 | 920g | 11 to 0 | Yes | $0.2421 |
@@ -264,13 +264,13 @@ What the intervention changed.
 What now limits the result is water in the can.
 
 - **A full can holds 40 and the crop needs 45.** Fifteen parsnips watered on the three sunny days before the harvest take 45 uses, so a full harvest needs one refill. Each episode began Spring 4 with 8 to 16 uses left for up to 15 crops.
-- **The Spring 5 harvest equals the crops watered on Spring 4.** Episode 2 had 9 uses, watered 9 crops and harvested 9. Episode 4 had 11 and harvested 11 that morning. The three that met the criterion had 11 to 16 uses left.
+- **The Spring 5 harvest equals the crops watered on Spring 4.** Episode 2 had 9 uses, watered 9 crops and harvested 9. Episode 4 had 11 and harvested 11 that morning. Episodes 3 and 4 each shipped 10 or 11 on Spring 5 and reached 12 on Spring 6. Episode 1 shipped 10 and then 1, and ended one short.
 - **No episode refilled the can in time.** Four never refilled it. Episode 4 refilled it on Spring 5 at 8:00 from (72,27), watered the crops still at stage 3 and harvested one more on Spring 6.
 - **Episode 2 looked for water and did not find it.** After shipping on Spring 5 it spent about 340 decisions, until 16:30, searching for a place to refill the can for its six stalled crops.
 - **Episode 5 stopped with water left.** It began Spring 4 with 8 uses, watered 6 crops and went to bed with 2. On Spring 5 it harvested and shipped those 6, left five crops at stage 3 unwatered, and on Spring 6 went back to bed after 2 decisions with the plan "crops have been harvested and sold".
 - **The same held in the first intervention.** Its two episodes that met the criterion were the two that refilled the can on Spring 4 (from 11 to 38 and from 9 to 33). Its episode 1 watered 7 crops on Spring 4 with 13 uses available, so that miss was not an empty can.
 
-Limits. Five episodes per condition. The count moved from 0 to 2 to 3 of 5 across the three conditions, which is the expected direction and is not strong evidence at this size. The two parts of the intervention ran together and cannot be separated. The watering can's level was shown in every observation throughout, and no text says how many uses a full can holds or where water is on the farm. Total cost was $1.4586.
+Limits. Five episodes per condition. The count was 0, then 2, then 2 of 5 across the three conditions, so the second intervention did not raise it. What moved was the spread: the episodes shipped 0 to 15 parsnips in the first intervention and 6 to 12 in the second, and the total rose from 43 to 50. No episode of the second intervention shipped more than 12. The two parts of the intervention ran together and cannot be separated. The watering can's level was shown in every observation throughout, and no text says how many uses a full can holds or where water is on the farm. Total cost was $1.4586.
 
 Evidence for the results: [episode 1](runs/20261126-farm-intervention2-1/metrics.json), [episode 2](runs/20261126-farm-intervention2-2/metrics.json), [episode 3](runs/20261126-farm-intervention2-3/metrics.json), [episode 4](runs/20261126-farm-intervention2-4/metrics.json), [episode 5](runs/20261126-farm-intervention2-5/metrics.json), [preflight](runs/20261126-farm-preflight/result.json). Each directory holds its trace as `episode.jsonl`.
 
