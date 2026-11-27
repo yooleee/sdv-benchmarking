@@ -448,8 +448,13 @@ def view(raw):
         data = {label: tile[k] for k, label in labels.items() if tile.get(k)}
         if isinstance(tile.get("static_passable"), bool):
             data["static_passable"] = tile["static_passable"]
-        if "Diggable: True" in (tile.get("tile_properties") or ""):
-            data["diggable"] = True
+        diggable = "Diggable: True" in (tile.get("tile_properties") or "")
+        # Viewport states the negative on every ground tile. With about 730 tiles
+        # in view the model hoed unmarked ground in 14 of 20 replays of one decision,
+        # and in 4 of 20 once each other tile said false (runs/20261126-hoe-replay).
+        # Radius3 and legacy keep the mark-only form their recorded episodes used.
+        if diggable or (coverage is not None and coverage["mode"] == "viewport"):
+            data["diggable"] = diggable
         # The mod writes the game's Back-layer "Water T" flag as "Water: True".
         # Without it, the refill source the guide mentions is invisible.
         if "Water: True" in (tile.get("tile_properties") or ""):

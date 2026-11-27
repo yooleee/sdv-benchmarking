@@ -206,6 +206,9 @@ def check_requests(requests, *, guidance=None, modes=MODES):
         tiles = world.pop("tiles")
         if mode != "legacy":
             for tile in tiles:
+                # Viewport writes diggable: false where Radius3 omits the mark. Both
+                # state the same fact, so the negative is dropped before comparing.
+                tile = {k: v for k, v in tile.items() if (k, v) != ("diggable", False)}
                 position = tuple(tile["position"])
                 if position in shared_tiles and shared_tiles[position] != tile:
                     raise TrialError("Shared tile facts differ between observation modes.")

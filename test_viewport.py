@@ -65,6 +65,30 @@ class ProjectionTests(unittest.TestCase):
         self.assertFalse(world["tiles"][3]["static_passable"])
         self.assertNotIn("offscreen", json.dumps(world))
 
+    def test_viewport_states_untillable_ground_instead_of_omitting_the_mark(self):
+        # Scenario: one of six camera tiles is tillable. Why it matters: with about
+        # 730 tiles in view the model hoed unmarked ground 14 times in 20 replays,
+        # and 4 in 20 once every other tile said diggable: false (2026-11-26 probe).
+        raw = viewport_raw()
+        raw["SurroundingsData"][0]["tile_properties"] = "Diggable: True"
+        tiles = pilot.view(raw)["tiles"]
+        self.assertEqual([t["diggable"] for t in tiles], [True, False, False, False, False, False])
+
+    def test_radius_and_legacy_projections_keep_the_mark_only_when_true(self):
+        # Scenario: the same tillable tile in the two narrower projections. Why it
+        # matters: the explicit negative is a Viewport-only treatment for now, so the
+        # fifteen recorded Radius3 episodes stay comparable with new ones.
+        raw = viewport_raw(mode="radius3")
+        raw["Player"]["Position"] = {"X": 0, "Y": 11}
+        raw["Observation"]["tile_bounds"] = [0, 8, 4, 12]
+        raw["SurroundingsData"] = [{"position": [x, y], "static_passable": True}
+                                   for y in range(8, 12) for x in range(4)]
+        raw["SurroundingsData"][0]["tile_properties"] = "Diggable: True"
+        legacy = {k: v for k, v in raw.items() if k != "Observation"}
+        for world in (pilot.view(raw), pilot.view(legacy)):
+            marks = [t["diggable"] for t in world["tiles"] if "diggable" in t]
+            self.assertEqual(marks, [True])
+
     def test_boundary_exit_has_anchor_but_no_fabricated_terrain(self):
         # The right edge of a 12-tile map is visible exactly at the screen edge.
         # Another exit one row below the screen must not be discovered.
