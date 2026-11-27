@@ -77,7 +77,7 @@ index c4cafc2..cf92b57 100644
 \ No newline at end of file
 +}
 diff --git a/StardojoMod/actions/Actions.cs b/StardojoMod/actions/Actions.cs
-index f1d6de6..bd10047 100644
+index f1d6de6..b83506f 100644
 --- a/StardojoMod/actions/Actions.cs
 +++ b/StardojoMod/actions/Actions.cs
 @@ -81,6 +81,7 @@ namespace ActionSpace.actions
@@ -88,7 +88,7 @@ index f1d6de6..bd10047 100644
          static int[] currentViewport = new int[] {Game1.viewport.X, Game1.viewport.Y };
          static int sampleRate = 100; //percentage
          static int dayStartTimes = 0;
-@@ -129,11 +130,13 @@ namespace ActionSpace.actions
+@@ -129,11 +130,14 @@ namespace ActionSpace.actions
              Game1.player.FacingDirection = direction;
          }
  
@@ -98,7 +98,8 @@ index f1d6de6..bd10047 100644
 +        /// The reply reaches the Python pilot. "shipped" and "nothing_selected_to_ship" name
 +        /// shipping outcomes that observations alone cannot distinguish from no effect.
 +        /// </remarks>
-+        public static string? interact(Mod mod)
++        /// <param name="mayShip">False when called for the use command, which never ships.</param>
++        public static string? interact(Mod mod, bool mayShip = true)
          {
 -            var position = Game1.player.position;
 -            var mousePos = new Vector2(position.X, position.Y);
@@ -106,7 +107,7 @@ index f1d6de6..bd10047 100644
              var direction = Game1.player.FacingDirection;
              var tileSize = Game1.tileSize;
              var xOffset = 0;
-@@ -141,25 +144,22 @@ namespace ActionSpace.actions
+@@ -141,43 +145,42 @@ namespace ActionSpace.actions
              switch (direction)
              {
                  case 0:
@@ -134,32 +135,38 @@ index f1d6de6..bd10047 100644
  
              if (Game1.player.currentLocation.Name == "Farm")
              {
-@@ -172,11 +172,22 @@ namespace ActionSpace.actions
-                 if ((difX == 1 && difY == 0) || (difY == 1 && difX == 0) || (difY == 2 && difX == 0) || (difX == 1) && (difY == 1))
-                 {
-                     var item = Game1.player.CurrentItem;
+                 var playerX = Game1.player.TilePoint.X;
+                 var playerY = Game1.player.TilePoint.Y;
+-                var binLocationX = Game1.getFarm().GetStarterShippingBinLocation().X;
+-                var binLocationY = Game1.getFarm().GetStarterShippingBinLocation().Y;
+-                var difX = Math.Abs(playerX - binLocationX);
+-                var difY = Math.Abs(playerY - binLocationY);
+-                if ((difX == 1 && difY == 0) || (difY == 1 && difX == 0) || (difY == 2 && difX == 0) || (difX == 1) && (difY == 1))
+-                {
+-                    var item = Game1.player.CurrentItem;
 -                    if (item.canBeShipped())
-+                    if (item == null)
-+                    {
-+                        // An empty hand used to throw on item.canBeShipped(), which the message
-+                        // handler swallowed. Facing the bin (two tiles wide) now says so explicitly.
-+                        var facingX = playerX + xOffset;
-+                        var facingY = playerY + yOffset;
-+                        if (facingY == binLocationY && (facingX == binLocationX || facingX == binLocationX + 1))
-+                        {
-+                            return "nothing_selected_to_ship";
-+                        }
-+                    }
-+                    else if (item.canBeShipped())
-                     {
+-                    {
++                // Shipping depends on the faced tile holding a bin, never on where the
++                // farmer stands. ShippingBinUse explains the outcomes.
++                var facedBuilding = Game1.currentLocation.getBuildingAt(new Vector2(playerX + xOffset, playerY + yOffset));
++                var item = Game1.player.CurrentItem;
++                switch (ShippingBinUse.Decide(facedBuilding is StardewValley.Buildings.ShippingBin, mayShip,
++                            item != null, item != null && item.canBeShipped()))
++                {
++                    case ShipStep.Ship:
                          Game1.getFarm().getShippingBin(Game1.player).Add(item);
                          Game1.player.removeItemFromInventory(item);
 -                        return;
+-                    }
 +                        return "shipped";
-                     }
++                    case ShipStep.NothingSelected:
++                        return "nothing_selected_to_ship";
++                    case ShipStep.NoEffect:
++                        return null;
                  }
  
-@@ -195,7 +206,7 @@ namespace ActionSpace.actions
+                 if (Game1.player.ActiveObject != null && Game1.player.ActiveObject.Category == StardewValley.Object.SeedsCategory)
+@@ -195,7 +198,7 @@ namespace ActionSpace.actions
                              if (planted)
                              {
                                  Game1.player.reduceActiveItemByOne();
@@ -168,7 +175,7 @@ index f1d6de6..bd10047 100644
                              }
                          }
                      }
-@@ -206,6 +217,7 @@ namespace ActionSpace.actions
+@@ -206,6 +209,7 @@ namespace ActionSpace.actions
  
              mod.Monitor.Log($"rightClick: x={screenPosition.X}, y={screenPosition.Y}");
              rightClick((screenPosition.X).ToString(), (screenPosition.Y).ToString(), mod);
@@ -176,7 +183,21 @@ index f1d6de6..bd10047 100644
          }
  
          public static void rightClick(string x, string y, Mod mod)
-@@ -1557,12 +1569,7 @@ namespace ActionSpace.actions
+@@ -669,11 +673,11 @@ namespace ActionSpace.actions
+             {
+                 if (Game1.player.ActiveObject.Edibility >= 0)
+                 {
+-                    interact(mod);
++                    interact(mod, mayShip: false);
+                 }
+                 else if (Game1.player.ActiveObject.isPlaceable())
+                 {
+-                    interact(mod);
++                    interact(mod, mayShip: false);
+                 }
+                 else
+                 {
+@@ -1557,12 +1561,7 @@ namespace ActionSpace.actions
  
          public static void exit_menu()
          {
@@ -190,7 +211,7 @@ index f1d6de6..bd10047 100644
          }
  
   
-@@ -1795,6 +1802,9 @@ namespace ActionSpace.actions
+@@ -1795,6 +1794,9 @@ namespace ActionSpace.actions
          // Auto-pathing method
          public static void StartAutoPathing(Vector2 targetTile, Action<bool> onComplete, Mod mod)
          {
@@ -200,7 +221,7 @@ index f1d6de6..bd10047 100644
              mod.Monitor.Log("Attempting to auto-path player.", LogLevel.Info);
              LogToFile("Attempting to auto-path player.", mod);
              // Calculate the path
-@@ -1899,6 +1909,8 @@ namespace ActionSpace.actions
+@@ -1899,6 +1901,8 @@ namespace ActionSpace.actions
          {
              public string Name { get; set; }
              public int? Quantity { get; set; }
@@ -209,7 +230,7 @@ index f1d6de6..bd10047 100644
          }
  
          public class CurrentInventoryData
-@@ -1952,6 +1964,7 @@ namespace ActionSpace.actions
+@@ -1952,6 +1956,7 @@ namespace ActionSpace.actions
              public FarmData Farm { get; set; }
              // public ProgressionData Progression { get; set; }
              public CurrentMenuData CurrentMenuData { get; set; }
@@ -217,7 +238,7 @@ index f1d6de6..bd10047 100644
              public byte[]? ScreenShot { get; set; }
              public List<BuildingInfo> Buildings { get; set; }
              public List<CropInfo> Crops { get; set; }
-@@ -1961,6 +1974,8 @@ namespace ActionSpace.actions
+@@ -1961,6 +1966,8 @@ namespace ActionSpace.actions
              public CallBackData CallBackData { get; set; }
              public List<TileInfo> SurroundingsData { get; set; }
              public List<FurnitureInfo> Furnitures { get; set; }
@@ -226,7 +247,7 @@ index f1d6de6..bd10047 100644
          }
  
          public class CallBackData
-@@ -2063,7 +2078,80 @@ namespace ActionSpace.actions
+@@ -2063,7 +2070,80 @@ namespace ActionSpace.actions
              return j_info;
          }
  
@@ -308,7 +329,7 @@ index f1d6de6..bd10047 100644
          {
              Console.WriteLine("time_point_0: "+ DateTime.Now.ToString("HH:mm:ss.fff"));
              var playerData = GetPlayerData();
-@@ -2080,7 +2168,7 @@ namespace ActionSpace.actions
+@@ -2080,7 +2160,7 @@ namespace ActionSpace.actions
              Console.WriteLine("time_point_6: " + DateTime.Now.ToString("HH:mm:ss.fff"));
              var gameMetaData = GetGameMetaData();
              Console.WriteLine("time_point_7: " + DateTime.Now.ToString("HH:mm:ss.fff"));
@@ -317,7 +338,26 @@ index f1d6de6..bd10047 100644
              Console.WriteLine("time_point_8: " + DateTime.Now.ToString("HH:mm:ss.fff"));
  
  
-@@ -2152,6 +2240,13 @@ namespace ActionSpace.actions
+@@ -2094,10 +2174,14 @@ namespace ActionSpace.actions
+                 {
+                     name = building.buildingType.Value,
+                 };
+-                if (building.humanDoor.Value != null)
+-                {
+-                    var doorX = building.tileX.Value + building.humanDoor.Value.X;
+-                    var doorY = building.tileY.Value + building.humanDoor.Value.Y;
++                // humanDoor is a struct and is never null. The geometry helper applies the
++                // game's own test, so a doorless building reports no door.
++                var doorTile = ObservationGeometry.DoorTile(building.tileX.Value, building.tileY.Value,
++                    building.humanDoor.Value.X, building.humanDoor.Value.Y);
++                if (doorTile != null)
++                {
++                    var doorX = doorTile[0];
++                    var doorY = doorTile[1];
+                     if (doorCoordinates.Keys.Contains(building.buildingType.Value))
+                     {
+                         continue;
+@@ -2152,6 +2236,13 @@ namespace ActionSpace.actions
                          isDead = crop.dead.Value,
                          forage_crop = crop.forageCrop.Value,
                          current_phase = crop.currentPhase.Value,
@@ -331,7 +371,7 @@ index f1d6de6..bd10047 100644
                      }) ;
                  }
              }
-@@ -2277,6 +2372,8 @@ namespace ActionSpace.actions
+@@ -2277,6 +2368,8 @@ namespace ActionSpace.actions
              public bool isDead { get; set; }
              public bool forage_crop { get; set; }
              public int current_phase { get; set; }
@@ -340,7 +380,7 @@ index f1d6de6..bd10047 100644
          }
  
          public class BuildingInfo
-@@ -2352,7 +2449,8 @@ namespace ActionSpace.actions
+@@ -2352,7 +2445,8 @@ namespace ActionSpace.actions
                  FacingDirection = Game1.player.facingDirection.Value,
                  Inventory = Game1.player.Items.Select(item => new InventoryItem {
                      Name = item?.Name,
@@ -350,7 +390,7 @@ index f1d6de6..bd10047 100644
                  }).ToList(),
                  CurrentInventory = new CurrentInventoryData
                  {
-@@ -2690,6 +2788,24 @@ namespace ActionSpace.actions
+@@ -2690,6 +2784,24 @@ namespace ActionSpace.actions
              public string? exit_info { get; set; }
              public string? npc_info { get; set; }
              public bool? placeable { get; set; }
@@ -375,7 +415,7 @@ index f1d6de6..bd10047 100644
          }
  
          public static TileInfo GetTileInfo(string x, string y)
-@@ -2815,6 +2931,7 @@ namespace ActionSpace.actions
+@@ -2815,6 +2927,7 @@ namespace ActionSpace.actions
              var tile_info = new TileInfo
              {
                  position = position,
@@ -383,7 +423,7 @@ index f1d6de6..bd10047 100644
                  object_at_tile = object_info,
                  terrain_at_tile = terrain_info,
                  building_info = builing_info,
-@@ -2830,7 +2947,12 @@ namespace ActionSpace.actions
+@@ -2830,7 +2943,12 @@ namespace ActionSpace.actions
              return tile_info;
          }
  
@@ -397,7 +437,7 @@ index f1d6de6..bd10047 100644
          {
              var playPoint = Game1.player.TilePoint;
              int xI = playPoint.X;
-@@ -2844,6 +2966,11 @@ namespace ActionSpace.actions
+@@ -2844,6 +2962,11 @@ namespace ActionSpace.actions
              int maxX = Math.Min(mapWidth - 1, xI + size);
              int minY = Math.Max(0, yI - size);
              int maxY = Math.Min(mapHeight - 1, yI + size);
@@ -409,7 +449,7 @@ index f1d6de6..bd10047 100644
  
              var tileInfoList = new List<TileInfo>();
  
-@@ -2920,6 +3047,8 @@ namespace ActionSpace.actions
+@@ -2920,6 +3043,8 @@ namespace ActionSpace.actions
          private static CurrentMenuData? GetCurrentMenuData()
          {
              var menu = Game1.activeClickableMenu;
@@ -418,7 +458,7 @@ index f1d6de6..bd10047 100644
              List<SaleItemInfo> shopMenuData = new List<SaleItemInfo>();
              if (menu is ShopMenu shopMenu)
              {
-@@ -3035,9 +3164,50 @@ namespace ActionSpace.actions
+@@ -3035,9 +3160,50 @@ namespace ActionSpace.actions
              }
          }
  
@@ -471,7 +511,7 @@ index f1d6de6..bd10047 100644
          }
  
          public static void initSampleRate(int rate)
-@@ -3047,6 +3217,7 @@ namespace ActionSpace.actions
+@@ -3047,6 +3213,7 @@ namespace ActionSpace.actions
  
          public static void updatePixelData(Mod mod)
          {
@@ -953,10 +993,10 @@ index 0000000..9e6b51c
 +}
 diff --git a/StardojoMod/actions/ObservationGeometry.cs b/StardojoMod/actions/ObservationGeometry.cs
 new file mode 100644
-index 0000000..55be166
+index 0000000..5fa2730
 --- /dev/null
 +++ b/StardojoMod/actions/ObservationGeometry.cs
-@@ -0,0 +1,79 @@
+@@ -0,0 +1,93 @@
 +using System;
 +
 +namespace ActionSpace.actions
@@ -1001,6 +1041,20 @@ index 0000000..55be166
 +        /// <summary>Return whether an absolute tile lies inside half-open tile bounds.</summary>
 +        public static bool Includes(int[] bounds, int x, int y) =>
 +            bounds[0] <= x && x < bounds[2] && bounds[1] <= y && y < bounds[3];
++
++        /// <summary>Return a building's door tile, or null when the building has no door.</summary>
++        /// <param name="tileX">Absolute tile X of the building's top-left corner.</param>
++        /// <param name="tileY">Absolute tile Y of the building's top-left corner.</param>
++        /// <param name="doorX">The building's humanDoor X offset from that corner.</param>
++        /// <param name="doorY">The building's humanDoor Y offset from that corner.</param>
++        /// <returns>The absolute door tile, or null for a doorless building.</returns>
++        /// <remarks>
++        /// Why: the game's default offset is (-1,-1), meaning no door, and its own
++        /// test is humanDoor.X >= 0 (Building.isActionableTile). Adding the default to
++        /// the corner gave the shipping bin and the pet bowl a door on a tile beside them.
++        /// </remarks>
++        public static int[]? DoorTile(int tileX, int tileY, int doorX, int doorY) =>
++            doorX >= 0 ? new[] { tileX + doorX, tileY + doorY } : null;
 +
 +        /// <summary>Locate a visible map-edge entrance whose warp trigger is one tile outside.</summary>
 +        /// <param name="viewport">World-pixel coverage rectangle, or the control's radius rectangle.</param>
@@ -1122,6 +1176,74 @@ index 0000000..19ceffd
 +                Finish(false);
 +            }
 +            return true;
++        }
++    }
++}
+diff --git a/StardojoMod/actions/ShippingBinUse.cs b/StardojoMod/actions/ShippingBinUse.cs
+new file mode 100644
+index 0000000..75c4526
+--- /dev/null
++++ b/StardojoMod/actions/ShippingBinUse.cs
+@@ -0,0 +1,62 @@
++// =============================================================================
++// ShippingBinUse.cs
++// -----------------------------------------------------------------------------
++// Responsible for: Deciding whether a command ships the held stack into the
++//                  shipping bin.
++// Role in project: Actions.interact reads the faced tile and the held item, asks
++//                  this file for a decision and carries it out before it plants
++//                  or clicks. Both the interact and the use commands arrive there.
++// Assumptions: No game types are referenced here, so the Python suite can
++//              compile and check this file without the game
++//              (test_shipping_bin_use.py).
++// =============================================================================
++
++namespace ActionSpace.actions
++{
++    /// <summary>What a command aimed near the shipping bin should do.</summary>
++    internal enum ShipStep
++    {
++        /// <summary>The bin is not involved. Carry on with the ordinary interaction.</summary>
++        Proceed,
++
++        /// <summary>Put the whole held stack in the bin.</summary>
++        Ship,
++
++        /// <summary>The bin was faced with an empty hand. Report it and do nothing.</summary>
++        NothingSelected,
++
++        /// <summary>A command that never ships was aimed at the bin. Do nothing.</summary>
++        NoEffect,
++    }
++
++    /// <summary>Decision logic for shipping the held stack.</summary>
++    internal static class ShippingBinUse
++    {
++        /// <summary>Decide the step for one command from what the farmer faces and holds.</summary>
++        /// <param name="facingBin">True when the tile in front of the farmer holds a shipping bin.</param>
++        /// <param name="mayShip">True for the interact command. False for use, which never ships.</param>
++        /// <param name="holding">True when an inventory item is selected.</param>
++        /// <param name="shippable">The held item's canBeShipped(). Ignored when nothing is held.</param>
++        /// <returns>The step Actions.interact should carry out.</returns>
++        /// <remarks>
++        /// Why: shipping used to depend on where the farmer stood, not on what the
++        /// farmer faced. Standing two tiles below the bin and using seeds toward soil
++        /// shipped the whole stack with no report (Viewport episode 1, 2026-11-26),
++        /// and twelve of twenty-five recorded shipments were aimed at open ground.
++        /// Facing is the only aim a command can express, so it decides. use toward
++        /// the bin is a separate outcome from Proceed because proceeding would
++        /// right-click the bin and open the game's shipping menu.
++        /// </remarks>
++        internal static ShipStep Decide(bool facingBin, bool mayShip, bool holding, bool shippable)
++        {
++            if (!facingBin)
++                return ShipStep.Proceed;
++            if (!mayShip)
++                return ShipStep.NoEffect;
++            if (!holding)
++                return ShipStep.NothingSelected;
++            // A tool or other unshippable item leaves the ordinary interaction in charge.
++            return shippable ? ShipStep.Ship : ShipStep.Proceed;
 +        }
 +    }
 +}

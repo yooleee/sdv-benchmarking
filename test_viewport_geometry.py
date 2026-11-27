@@ -58,6 +58,11 @@ class CheckGeometry
         Equal(ObservationGeometry.BoundaryAnchor(new[] {256,0,128,128},map,64,5,-1), new[] {5,0}, "north entrance");
         Equal(ObservationGeometry.BoundaryAnchor(east,map,64,13,5), null, "distant trigger");
         Equal(ObservationGeometry.BoundaryAnchor(new[] {-64,-64,128,128},map,64,-1,-1), null, "corner trigger");
+        // A building's door offset defaults to (-1,-1), the game's "no door". The
+        // shipping bin at (71,14) was once given a door at (70,13) from that default.
+        Equal(ObservationGeometry.DoorTile(59,11,5,3), new[] {64,14}, "farmhouse door");
+        Equal(ObservationGeometry.DoorTile(71,14,-1,-1), null, "bin has no door");
+        Equal(ObservationGeometry.DoorTile(10,10,0,2), new[] {10,12}, "door in the first column");
         if (!ObservationGeometry.Includes(new[] {8,4,10,7},9,6) || ObservationGeometry.Includes(new[] {8,4,10,7},10,6))
             throw new Exception("half-open membership");
         checks++;
@@ -122,7 +127,7 @@ class ModGeometryTests(unittest.TestCase):
         # Compile the actual source in isolation. The installed game is neither
         # loaded nor contacted, so these checks can safely run before installation.
         output = run_isolated(self, "ObservationGeometry.cs", HARNESS)
-        self.assertEqual(output, "19 geometry checks passed")
+        self.assertEqual(output, "22 geometry checks passed")
 
 
 if __name__ == "__main__":
