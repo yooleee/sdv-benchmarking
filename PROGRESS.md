@@ -376,6 +376,44 @@ Clearing works when used: 83 of the 85 uses had an observed effect. The 25 episo
 
 Organizing the farm, such as laying paths, fencing and storage, needs crafting and then placing. Neither is available, so that part of farm play is closed by the interface and not by the model's choices.
 
+**What the guidance says about each mechanic.** The table covers the text a farm episode sends from [config/stardew_valley.yaml](config/stardew_valley.yaml): the objective with its farm sentences, the eight always-on categories (47 sentences) and the fifteen hints that appear only while a matching tile or menu is in view. Sentences were counted by hand from the file as it stood on November 28.
+
+| Mechanic | Always-on sentences | Hints when in view | Says what follows or why | Left unsaid |
+| --- | ---: | --- | --- | --- |
+| Moving, exits and doors | 9 | Farmhouse porch (2) | Yes: where a move ends, what an exit does, that a route can be blocked | Nothing known |
+| Selecting an item, `use` and `interact` | 3 | None | What each control does | What `use` does with an item that is not a tool |
+| Starting supplies | 2 | None | Not applicable | Nothing known |
+| Clearing with the scythe, pickaxe and axe | 1 | None | No. It names which tool removes which obstacle | Any reason to clear, what is dropped, how many hits a tree or large obstacle takes, the energy a swing costs |
+| Tilling and planting | 2 | None | Yes: tilled soil takes seeds | Which ground is worth choosing |
+| Watering and refilling | 3 | Dry crop (1), watered crop (2), water (1) | Yes: watering lasts one day, the can refills from adjacent water | How many uses a full can holds, where water is on the farm |
+| Growth | 4 | None | Yes, in the most detail: one step per watered night, four nights for parsnips, the cost of each day of delay, how to read `growth_stage` | Other crops |
+| Harvesting and produce | 3 | Ready crop (1) | Yes: the mark, the control, and that produce differs from seeds and can be sold | Nothing known |
+| Shipping and selling | 3, and "The farm earns money by selling what it grows" in the objective | Shipping bin (2) | Yes: where the bin is, the control, that money arrives the next morning | What else can be shipped, prices |
+| Time, sleep and waiting | 4 | Bed (2) | How to read the clock and that sleeping ends the day | That a day runs until 2:00 the next morning, any reason to stay up |
+| Health and energy | Named once in a list of what the observation gives | None | No | What energy is spent on, what happens at zero, that eating restores it |
+| Menus, dialogue and the map | 5 | Dialogue choices (1), dialogue message (1) | Which controls work while a menu is open | The text states that the inventory menu, the journal and other tabs have no action |
+| Mail | 2 | Mailbox (1), letter (2) | Where the mailbox is and how to check it | Nothing known |
+| Furniture and the television | 2 | Television (1) | How furniture is activated | What the channels are for |
+| Chests | The word "container" in one sentence | Chest menu (1) | Taking a stack only | Putting items in |
+| Shops | 4 | Shop menu (2), SeedShop counter (1) | How a shop opens and what a purchase costs | Not reachable in the farm stage |
+| The area restriction | 2 in the objective | None | States which exits are closed | Not applicable |
+| Gathering and forage, uses for wood, stone and fiber, crafting, placing an object, eating, trees, tool upgrades, skills | 0 | None | Not applicable | Everything |
+
+The loop of growth, harvest and shipping has ten always-on sentences and a hint, each with its consequence. Clearing has one sentence with none, and everything a player does with cleared ground and gathered material has no text at all.
+
+**What the observation contains.** Listed from `pilot.view`, the projection every decision receives.
+
+| Part | Shown | Not shown |
+| --- | --- | --- |
+| Farmer and day | Year, season, day, time, weather, area, position, facing, health, energy, money | Maximum energy, skill levels and experience |
+| Inventory | Each slot's name and quantity, the selected slot, the watering can's `water_left` | Item descriptions, sale prices, whether an item is edible or placeable, tool level |
+| Each ground tile | Terrain, object, debris, building, furniture, person, exit, whether it can be stood on, whether it can be tilled, water | Whether an object can be placed there |
+| Crops | Seed type, watered or dry, growth stage, ready to harvest | Days remaining as a number, the season a crop needs |
+| Buildings and furniture | Footprint, door tile where one exists, the tile that activates a piece of furniture | What is in the shipping bin |
+| Menus | Type, message, dialogue text and responses, shop goods, chest contents | Known crafting recipes and their costs, the journal, the other tabs of the player menu |
+| After `use` and `interact` | The intended tile and its facts, a flag when nothing observable changed, the mod's reply when it gives one | An independently observed hit |
+| Extent | Radius3: seven by seven tiles. Viewport: the camera rectangle, about 33 by 22 | Anything beyond it, except tiles seen earlier in the same area, which the notebook's exploration grid keeps |
+
 **The mod routines behind the missing actions have faults.** These were read in the source and not run, and none is reachable by the model today. `place_item` removes the whole selected stack for one object placed. `eat_food` removes the whole stack for one bite. `craft` skips the game's crafting menu and reports nothing when ingredients are missing. Planting on the farm calls the soil directly in place of the game's own click, the pattern of the old bin shortcut, though it has planted correctly.
 
 Two gaps follow. The model has no stated reason to do anything but the loop, which is a matter of guidance. It has no means to do most of the rest, which is a matter of the action interface and is the larger of the two. There is also no measure yet for activity the model chooses for itself, since parsnips shipped cannot tell play from a routine.
