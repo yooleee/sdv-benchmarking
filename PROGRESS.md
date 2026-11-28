@@ -10,6 +10,7 @@ All evidence paths point into `runs/`, which is local and not in Git. Costs are 
 - **Best play.** Four runs reached the morning of Spring 4, the end of the three-day protocol. Each planted and watered the 15 gift parsnips.
 - **First harvest.** On November 24 the first farm-stage baseline episode harvested 12 of its 15 parsnips, shipped 9 and was paid 323g. The five later baseline episodes harvested 7 to 15 parsnips each and shipped none.
 - **First full loop.** On November 25, after the guidance stated harvesting and selling and the observation marked ready crops, five episodes shipped every parsnip they harvested (43 of 43). The best planted, watered, harvested and shipped all 15 and was paid 533g. Two of the five met the criterion. On November 26, after the guidance stated the growing rule and the observation showed each crop's growth stage, two of five met it again, with a third one parsnip short. The harvest is now limited by the watering can, which holds 40 uses where 15 parsnips need 45, and which no episode refilled in time. No run has bought anything.
+- **Loop closed under Viewport.** On November 27 five episodes ran with the whole screen in view, the same guidance and a corrected mod build. Four of the five shipped at least 12 parsnips (10, 13, 15, 13 and 15), and every episode that emptied the can refilled it and finished the round ([results](#viewport-series-results-november-27)). The result is the one farming loop and nothing wider. Of 409 tool uses, 408 were the hoe, the seeds or the watering can, and no day's last action came after 9:40 in the morning ([audit](#what-the-farm-stage-has-and-has-not-shown-audit-of-november-28)).
 - **Trajectory.** Play improved from November 11 to November 18 and has been level since.
 
 | Date | Best result at that point |
@@ -20,6 +21,7 @@ All evidence paths point into `runs/`, which is local and not in Git. Costs are 
 | November 20 | The same result, plus 8g from shipping Fiber. |
 | November 24 | Spring 7 reached in 1,359 decisions. 12 parsnips harvested, 9 shipped, 323g earned. |
 | November 25 | Spring 7 reached in 444 decisions. All 15 parsnips harvested and shipped, 533g earned. |
+| November 27 | Four of five episodes shipped at least 12 parsnips. Two shipped all 15, the better for 541g. |
 
 - **Farm stage.** Three episodes on November 23 ran the six-day, farm-only protocol. None watered after Spring 2 and none harvested. The objective's wording contributed and was changed, so these do not count as the stage's baseline. The baseline began on November 24 with the reworded objective and finished on November 25. None of its five counted episodes met the criterion, because only one shipped its harvest ([results](#farm-stage-baseline-from-november-24)).
 - **Cost.** Two budget ledgers record $3.64: $0.9467 for the November 17 observation comparison and $2.6887 for the November 19 and 20 runs. The Legacy guidance pair and its replays add a computed $0.7756. Runs before November 17 recorded tokens only.
@@ -283,9 +285,100 @@ The owner reopened Viewport observations as a comparison with the five Radius3 e
 - **The hoe was aimed at ground that cannot be tilled.** Four of six hoe uses targeted tiles without the `diggable` mark. A replay of decision 13 traced most of this to the mark being present or absent, with no explicit negative ([replay](runs/20261126-hoe-replay/result.json), 60 calls, $0.027668410 under a $0.50 ceiling). Viewport observations now write `diggable: false`. The full account is in [issues.md](issues.md#observations-and-feedback).
 - **Fourteen seeds vanished at decision 29.** The farmer stood at (71,16), two tiles below the shipping bin, and used the seeds toward tilled soil. The mod shipped the whole stack without a report. This was a harness fault and is recorded under [Harness faults found and fixed](#harness-faults-found-and-fixed).
 
-Both fixes were built and checked live on November 27. The episode does not count toward the comparison. The series has not resumed. The Viewport preflight no longer matches the protocol, because the projection and the build have both changed, so a new preflight is needed for each mode. New episodes in either mode will ship only when facing the bin, which the fifteen recorded intervention episodes did not require.
+Both fixes were built and checked live on November 27. The episode does not count toward the comparison. The Viewport preflight no longer matched the protocol, because the projection and the build had both changed, so a new preflight was run for each mode before the series resumed on November 27 ([results](#viewport-series-results-november-27)). Episodes on the new build ship only when facing the bin, which the fifteen recorded intervention episodes did not require.
 
 Evidence: [interrupted episode](runs/20261126-farm-viewport-1/result.json), [preflight](runs/20261126-farm-preflight-viewport/result.json).
+
+#### Viewport series, results (November 27)
+
+Five episodes ran with Viewport observations, the guidance of the second intervention and the bin build, each with its own $15 ceiling. All five completed without a harness interruption. Four of the five harvested and shipped at least 12 parsnips, which is the count the criterion asks for. The interrupted episode of November 26 is not among the five, because the owner stopped it and it ran on the faulty build.
+
+| Episode | Decisions | Planted on Spring 1 | Planted later | Harvested | Shipped | Money | Refill | Hoe on tillable ground | Meets criterion | Cost |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- | --- | ---: |
+| 1 | 259 | 10 | 3 | 10 | 10 | 850g | Not needed | 13 of 13 | No | $0.6790 |
+| 2 | 287 | 7 | 8 | 13 | 13 | 955g | Spring 5, 7:10 | 17 of 19 | Yes | $0.7113 |
+| 3 | 285 | 15 | 0 | 15 | 15 | 1,041g | Spring 4, 6:50 | 19 of 24 | Yes | $0.8072 |
+| 4 | 304 | 13 | 1 | 13 | 13 | 963g | Spring 4, 7:20 | 15 of 18 | Yes | $0.8167 |
+| 5 | 295 | 15 | 0 | 15 | 15 | 1,025g | Spring 4, 6:50 | 15 of 16 | Yes | $0.7873 |
+
+Against the five Radius3 episodes of the second intervention.
+
+| Measure | Radius3 | Viewport |
+| --- | --- | --- |
+| Episodes with at least 12 shipped | 2 of 5 | 4 of 5 |
+| Parsnips shipped by the five episodes | 50 | 66 |
+| Shipped in each episode | 11, 9, 12, 12, 6 | 10, 13, 15, 13, 15 |
+| Can refilled in time when it ran dry | 0 of 5 | 4 of 4 |
+| Hoe uses on tillable ground | 89% across sixteen episodes | 88% (79 of 90) |
+| Mean cost of an episode | $0.29 | $0.76 |
+
+What the series shows.
+
+- **The refill was the difference.** Each of the four episodes that emptied the can walked to the pond, refilled from a tile on its north edge and finished the watering round the same morning. Under Radius3 no episode did so in time. Episode 1 planted only 10 seeds on Spring 1 and never emptied the can.
+- **Watering rounds were complete.** No episode ended a round with dry crops out of view, which three Radius3 episodes had done.
+- **Hoe accuracy returned to the Radius3 level.** With `diggable: false` written on every other tile, 79 of 90 hoe uses were on tillable ground. The interrupted episode had 2 of 6.
+- **Both mod fixes held.** All 12 shipments were made facing the bin, from (71,15), (73,14) and (70,14), and no seeds were lost.
+
+What it does not show.
+
+- **The comparison is confounded.** Four things differ from the Radius3 episodes: the wider view, the `diggable: false` mark, the bin fix and the removed door label. The last three do not touch watering, so the view is the likely cause of the refills, but the series cannot separate them.
+- **Five episodes per condition**, as before.
+- **Viewport cost 2.6 times as much per episode.** The five cost $3.801487 in total.
+- **The count came after both interventions were used.** The owner reopened Viewport under the roadmap's deferred row as an observation change and not a third intervention. A reader should know that the criterion's count was reached on the fourth condition tried.
+
+What still went wrong.
+
+- **Steps fell out of the plan.** Episode 1 stopped planting at 10 with five seeds in hand and the plan "All ten parsnips are planted". It planted three more on Spring 3, too late to harvest, and ended with two seeds. Episode 2 planted 7 on Spring 1, 7 on Spring 2 and 1 on Spring 3, and ended with two crops in the ground. Episode 5 harvested 4 of its 15 ready crops on Spring 5, shipped them and went to bed at 6:40. It harvested the other 11 on Spring 6.
+- **One crop disappeared.** In episode 4 the crop at (63,19) was present on Spring 2 and absent on Spring 3. No action by the model that removed it was found, and the cause has not been traced.
+
+Evidence: [episode 1](runs/20261127-farm-viewport-1/metrics.json), [episode 2](runs/20261127-farm-viewport-2/metrics.json), [episode 3](runs/20261127-farm-viewport-3/metrics.json), [episode 4](runs/20261127-farm-viewport-4/metrics.json), [episode 5](runs/20261127-farm-viewport-5/metrics.json), [Viewport preflight](runs/20261127-farm-preflight-viewport/result.json), [Radius3 preflight](runs/20261127-farm-preflight/result.json). Each episode directory holds its trace as `episode.jsonl`.
+
+#### What the farm stage has and has not shown (audit of November 28)
+
+The owner's reading of the series is that it shows the farming loop and not play on the farm. The roadmap's objective for the stage says the model has no assigned goal and chooses what to do within the area. The measure, the guidance and the one added sentence of the objective all point at the parsnip loop, so the stage came to test a task of the kind [Orak](related_work.md) sets, which is crop profit over a fixed number of days, though with one local action per decision where Orak uses macros. A free read of the runner, the mod and the 25 farm-stage traces supports that reading.
+
+**What the model did with its days in the Viewport series.**
+
+| Measure | All five episodes |
+| --- | --- |
+| Tool uses | 409 |
+| Hoe, seeds or watering can | 408 |
+| Axe | 1 |
+| Pickaxe or scythe | 0 |
+| Latest last action of any day | 9:40 in the morning |
+| Energy at the last action of a day | 192 to 270 of 270 |
+
+A game day runs from 6:00 to 2:00 the next morning. The model used one to three and a half hours of each.
+
+**Clearing stopped when the loop was explained.** The model cleared ground in the baseline and almost never afterwards.
+
+| Episodes | Axe, pickaxe and scythe uses |
+| --- | ---: |
+| Nine baseline episodes (November 23 to 25) | 83 |
+| Sixteen episodes since the first intervention | 2 |
+
+Clearing works when used: 83 of the 85 uses had an observed effect. The 25 episodes ended holding 53 fiber, 15 stone, 5 wood and 10 clay between them and used none of it, because no action can use it.
+
+**What the eight actions can reach.**
+
+| Activity | Actions | Observation | Guidance |
+| --- | --- | --- | --- |
+| Till, plant, water, harvest, ship | Verified | Shows what is needed | Explained, with the reason |
+| Clear weeds, stones and twigs | Verified in traces | Labelled | Which tool, with no reason to do it |
+| Chop trees | Never attempted. One decision per swing | Labelled | Which tool |
+| Pick up what clearing drops | Only by walking over it | Drops are labelled | Not mentioned |
+| Craft a chest, path, fence or scarecrow | Not exposed. The mod has a `craft` command | Recipes and costs not shown | States that no action exists |
+| Place an object | Unverified. `use` with a placeable item reaches a placement path in the mod | No mark for a free tile | Not mentioned |
+| Put items in a chest | Not exposed. Taking a stack is | Contents shown when open | Taking only |
+| Eat | Unverified, by the same route as placing | Energy shown | Not mentioned |
+| Mail and television | Verified | Shown | Explained |
+| Fishing, animals and buildings | Not reachable without Town | Not applicable | Not applicable |
+
+Organizing the farm, such as laying paths, fencing and storage, needs crafting and then placing. Neither is available, so that part of farm play is closed by the interface and not by the model's choices.
+
+**The mod routines behind the missing actions have faults.** These were read in the source and not run, and none is reachable by the model today. `place_item` removes the whole selected stack for one object placed. `eat_food` removes the whole stack for one bite. `craft` skips the game's crafting menu and reports nothing when ingredients are missing. Planting on the farm calls the soil directly in place of the game's own click, the pattern of the old bin shortcut, though it has planted correctly.
+
+Two gaps follow. The model has no stated reason to do anything but the loop, which is a matter of guidance. It has no means to do most of the rest, which is a matter of the action interface and is the larger of the two. There is also no measure yet for activity the model chooses for itself, since parsnips shipped cannot tell play from a routine.
 
 ## Findings that changed the agent
 
@@ -537,7 +630,7 @@ The operator scripts kept beside the paid runs, such as `runs/20261120-seated-pa
 - **Farm-stage ledger.** [runs/20261123-farm-baseline-3/result.json](runs/20261123-farm-baseline-3/result.json) records $0.360781275 for three episodes under a $5 ceiling. [runs/20261123-objective-replay/result.json](runs/20261123-objective-replay/result.json) records $0.023926580 for 120 replay calls under a $1 ceiling. Neither ceiling carries over.
 - **Earlier ledger.** [runs/20261117-observation-paid-comparison-viewport/session.json](runs/20261117-observation-paid-comparison-viewport/session.json) records the first observation comparison under a $5 ceiling.
 - **Unreconciled.** The provider's analytics showed about $0.08 for the first Legacy arm against an estimate of $0.1321. No other arm has an analytics figure.
-- **Viewport ledger.** [runs/20261126-farm-viewport-1/result.json](runs/20261126-farm-viewport-1/result.json) records $0.063402290 for the interrupted first Viewport episode under a $15 ceiling. [runs/20261126-hoe-replay/result.json](runs/20261126-hoe-replay/result.json) records $0.027668410 for the 60-call hoe replay under a $0.50 ceiling.
-- **Current mod build.** `runs/20261126-bin-build/bin.dll`, with [provenance](runs/20261126-bin-build/provenance.json). It exists only in `runs/`. The second intervention and the interrupted Viewport episode used `runs/20261125-growth-build/growth.dll`. The five episodes of the first intervention used `runs/20261125-ready-build/ready.dll`. Baseline episodes 3 to 6 used `runs/20261124-levelup-build/levelup.dll`, and runs before that used `runs/20261120-seated-build/seated.dll`.
+- **Viewport ledger.** [runs/20261126-farm-viewport-1/result.json](runs/20261126-farm-viewport-1/result.json) records $0.063402290 for the interrupted first Viewport episode under a $15 ceiling. [runs/20261126-hoe-replay/result.json](runs/20261126-hoe-replay/result.json) records $0.027668410 for the 60-call hoe replay under a $0.50 ceiling. The `result.json` files in `runs/20261127-farm-viewport-1` to `-5` record $0.679005130, $0.711287485, $0.807188725, $0.816701140 and $0.787304575, each under its own $15 ceiling.
+- **Current mod build.** `runs/20261126-bin-build/bin.dll`, with [provenance](runs/20261126-bin-build/provenance.json). It exists only in `runs/`. The five Viewport episodes of November 27 used it. The second intervention and the interrupted Viewport episode used `runs/20261125-growth-build/growth.dll`. The five episodes of the first intervention used `runs/20261125-ready-build/ready.dll`. Baseline episodes 3 to 6 used `runs/20261124-levelup-build/levelup.dll`, and runs before that used `runs/20261120-seated-build/seated.dll`.
 - **Preserved save.** `runs/20261114-one-day-retry/pair/starting-save/` holds the Spring 1 save that the comparisons start from.
 - **Reproducibility limits.** Older pilots did not record enough source provenance. The mod build depends on installed game assemblies and a helper recovered from a released DLL.
