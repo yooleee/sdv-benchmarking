@@ -416,7 +416,7 @@ The loop of growth, harvest and shipping has ten always-on sentences and a hint,
 
 **The mod routines behind the missing actions have faults.** These were read in the source and not run, and none is reachable by the model today. `place_item` removes the whole selected stack for one object placed. `eat_food` removes the whole stack for one bite. `craft` skips the game's crafting menu and reports nothing when ingredients are missing. Planting on the farm calls the soil directly in place of the game's own click, the pattern of the old bin shortcut, though it has planted correctly.
 
-Two gaps follow. The model has no stated reason to do anything but the loop, which is a matter of guidance. It has no means to do most of the rest, which is a matter of the action interface and is the larger of the two. There is also no measure yet for activity the model chooses for itself, since parsnips shipped cannot tell play from a routine.
+Two gaps follow. The model has no stated reason to do anything but the loop, which is a matter of guidance. It has no means to do most of the rest, which is a matter of the action interface and is the larger of the two. At the time of this audit there was also no measure for activity the model chooses for itself, since parsnips shipped cannot tell play from a routine. One was defined on November 30 and is reported in the next section.
 
 #### A measure for self-chosen play, tried on the farm-stage traces (November 30)
 

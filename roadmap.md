@@ -49,7 +49,7 @@ In at least 4 of 5 episodes, the run completes without a harness interruption an
 
 Five episodes cannot detect a small difference between two configurations. The criterion is an absolute threshold for that reason, not a comparison.
 
-The criterion is narrower than the objective. It counts one crop through one loop. It does not show that the model chooses among activities, uses the day, or does anything on the farm beyond that loop, and no measure for self-chosen activity exists yet (owner's note, November 28).
+The criterion is narrower than the objective. It counts one crop through one loop. It does not show that the model chooses among activities, uses the day, or does anything on the farm beyond that loop, and no measure for self-chosen activity existed when it was set (owner's note, November 28). One was defined on November 30 under [Next steps](#next-steps-agreed-november-29-2026).
 
 ### Steps
 
