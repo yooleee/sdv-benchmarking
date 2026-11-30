@@ -418,6 +418,55 @@ The loop of growth, harvest and shipping has ten always-on sentences and a hint,
 
 Two gaps follow. The model has no stated reason to do anything but the loop, which is a matter of guidance. It has no means to do most of the rest, which is a matter of the action interface and is the larger of the two. There is also no measure yet for activity the model chooses for itself, since parsnips shipped cannot tell play from a routine.
 
+#### A measure for self-chosen play, tried on the farm-stage traces (November 30)
+
+The [roadmap](roadmap.md#next-steps-agreed-november-29-2026) defines the measure. It was computed from the 25 farm-stage traces with no model call. The table covers completed episodes and gives the median with the lowest and highest episode. Three interrupted episodes are left out: the second of the first attempt, the second of the baseline and the Viewport episode on the faulty build.
+
+| | First attempt (2) | Baseline (5) | Intervention 1 (5) | Intervention 2 (5) | Viewport (5) |
+| --- | --- | --- | --- | --- | --- |
+| Awake hours per episode | 4.5 (1.5 to 7.5) | 7.5 (5.2 to 33.7) | 6.2 (4.5 to 10.7) | 6.5 (5.3 to 16.3) | 7.8 (7.0 to 8.5) |
+| Hours from the last farming action to bed, typical day | 2.75 (0.17 to 5.33) | 0.17 (0.17 to 0.33) | 0.17 (0.17 to 0.33) | 0.33 (0.25 to 0.42) | 0.33 (0.17 to 0.33) |
+| Actions in those windows, per episode | 102 (7 to 198) | 49 (36 to 635) | 42 (24 to 129) | 55 (45 to 383) | 39 (26 to 48) |
+| Days with another mechanic in the window | 0 (0 to 1) | 1 (0 to 2) | 0 (0 to 1) | 0 (0 to 1) | 0 (0 to 0) |
+| Distinct other mechanics in the windows | 0 (0 to 1) | 1 (0 to 6) | 0 (0 to 1) | 0 (0 to 1) | 0 (0 to 0) |
+| Distinct other mechanics at any time of day | 0 (0 to 1) | 3 (1 to 6) | 1 (1 to 2) | 2 (0 to 2) | 0 (0 to 1) |
+| Variety between episodes, 0 to 1 | 0.61 (one pair) | 0.63 (0.50 to 0.87) | 0.37 (0.14 to 0.47) | 0.35 (0.29 to 0.47) | 0.25 (0.15 to 0.38) |
+| Actions outside the loop, per episode | 12 (2 to 23) | 26 (9 to 129) | 5 (2 to 13) | 6 (1 to 57) | 2 (1 to 5) |
+| Share of those with an observed effect, pooled | 6 of 25 | 118 of 202 | 21 of 32 | 77 of 83 | 8 of 11 |
+| Repeats where the same action had done nothing that day | 2 (0 to 5) | 4 (0 to 25) | 0 | 0 | 0 |
+| Repeat looks at the map, television, mailbox or gift box | 0 (0 to 1) | 3 (0 to 37) | 0 (0 to 8) | 1 (0 to 53) | 0 (0 to 2) |
+
+Pairs of episodes from different conditions score 0.41 on variety, which is the reference for the variety row.
+
+What it shows.
+
+- **The script is a number.** On a typical day in every counted condition the model was in bed 10 to 20 game minutes after its last farming action, which is the walk to the house. In the Viewport series no day of any episode had another mechanic in that window.
+- **Variety fell as the guidance explained more of the loop:** 0.63, 0.37, 0.35 and 0.25. The least similar pair of baseline episodes (0.50) is above the most different pair of Viewport episodes (0.38). The 0.25 that remains comes from a skipped rain day, one axe swing, two misaimed interactions and a wait, so it is the floor for a scripted condition and not a sign of choice.
+- **Other mechanics in the baseline came mid-task.** It shows three kinds at any time of day and one after the task.
+
+How each action was named. The name records what was aimed at, and whether it worked is kept apart. The farming loop is tilling, planting, watering, refilling, harvesting and shipping. An interaction aimed at tilled soil with no crop counts as a failed harvest and marks the end of the task as the six do. The gift box is setup for the loop by the owner's decision. The other mechanics are clearing with the axe, pickaxe or scythe, mail, television, furniture and the map. All 8,907 actions were named, 8,829 dispatched and 78 rejected by the runner.
+
+What the earlier "other interactions" held. Furniture accounts for 86 actions, nearly all a search of the house for the gift package. 44 were interactions with tilled soil that had no crop, 33 of them in the fifth episode of the first intervention. 25 were a Parsnip used on soil as if it were seed, in baseline episodes 4, 5 and 6, and three of those opened the game's question about eating it. 42 aimed at a plain floor or wall tile.
+
+The two long episodes.
+
+- **[Baseline episode 1](runs/20261124-farm-baseline-1/episode.jsonl), 33.7 awake hours, was wandering.** It planted all 15 seeds on Spring 1. On Spring 2 it reopened the empty gift box at turn 132 and planned to collect the seeds again. For most of the next three days it searched the house, the television 13 times and the mailbox 17 times, for seeds that were in the ground. This is the notebook fault recorded under the roadmap's interventions, seen at full length. Clearing took about an hour of game time across the episode.
+- **[Episode 2 of the second intervention](runs/20261126-farm-intervention2-2/episode.jsonl), 16.3 awake hours, was the loop stuck on one step.** The can ran dry on Spring 5 with six crops one watering short. From 6:50 to 16:30 the model looked for water with 53 map opens and 231 moves, inside 51 distinct tiles around the house and the plot. The regional map does not show the farm's pond.
+
+The guidance text, sentence by sentence. The model-facing text of the second intervention and the Viewport series has 75 sentences: 4 in the objective, 3 farm sentences, 47 always on and 21 in the 15 hints. None tells the model to do something in the game. One is an instruction about the interface. Six state a fact that points at an action, and all six belong to the parsnip loop: the sentence that the farm earns money by selling what it grows, the gift package, the schedule from planting on day 1 to harvest on day 5, that produce can be sold, and the two hints that say a crop can be harvested now and produce can be shipped now. The script comes from what a sentence sort does not show. The farming paragraph runs in the order of the loop. Only loop facts state what follows from them. Hints arrive when their tile is in view.
+
+What the measure cannot tell.
+
+- **Purpose.** The mail and television uses of baseline episode 1 had effects and were not all repeats. Only the plan text showed they served a false belief.
+- **Choice from error.** Variety rises when episodes fail in different ways.
+- **Looking from doing.** Opening the map always has an effect. The second intervention's share of 77 of 83 comes from the map opens of one episode.
+- **Small differences.** Five episodes give ten pairs.
+- **What the interface closes.** The eight actions leave clearing, mail, television, furniture and the map as the only other mechanics.
+
+A harvest correction. In the baseline build a tool swung at a ripe crop harvested it. Counting those as harvests gives 76 in the six baseline episodes, which matches the record of 62 in the five counted episodes and 14 in the interrupted one. One figure differs from the audit above: 84 of the 85 clearing uses had an observed effect by this count, against 83. The audit's rule was not recorded.
+
+Evidence: the 25 traces named above, each as `episode.jsonl` in its run directory. The analysis script was a scratch file and is not in the repository, so these figures cannot be regenerated from tracked source.
+
 ## Findings that changed the agent
 
 **Exits must come from warp records.** The first pilot could not leave the farmhouse because the mod listed the exit outside its terrain grid. The runner now reads nearby exits from warp records.
