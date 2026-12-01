@@ -10,7 +10,7 @@ from unittest.mock import MagicMock, Mock, patch
 
 import comparison_runtime as runtime
 from comparison_budget import ComparisonBudget
-from comparison_metrics import measure
+from comparison_metrics import left_at_bedtime, measure
 from parsnip import TrialError
 import pilot
 from memory_features import FEATURES
@@ -698,6 +698,75 @@ class MeasurementTests(unittest.TestCase):
         self.assertEqual(result["responses_missing"], 1)
         self.assertIsNone(result["no_displacement_rate"])
         self.assertIsNone(result["positions_per_100_completed_calls"])
+
+
+def bedtime_request(turn, day, location="Farm", *, crops=(), items=(), menu="No Menu", time=700):
+    """Build one request event that carries only what left_at_bedtime reads.
+
+    crops is a sequence of (watered, ready) pairs. items is a sequence of (name, quantity).
+    """
+    tiles = []
+    for index, (watered, ready) in enumerate(crops):
+        tile = {"position": [index, 0], "crop": {"seed_id": "472"}, "watered": watered}
+        if ready:
+            tile["ready_to_harvest"] = True
+        tiles.append(tile)
+    inventory = [{"slot": slot, "name": name, "quantity": quantity} for slot, (name, quantity) in enumerate(items)]
+    world = {"day": day, "time": time, "weather": "Sunny", "location": location, "tiles": tiles,
+             "inventory": inventory, "menu": {"type": menu}}
+    return {"event": "request", "turn": turn, "input": {"world": world}}
+
+
+class BedtimeMeasureTests(unittest.TestCase):
+    def test_work_left_is_read_from_the_last_farm_view_and_the_last_inventory_of_each_day(self):
+        # Day 1: an earlier farm view shows more work than the last one, and the day ends
+        # indoors. The farm counts must come from the last farm view, the inventory from
+        # the day's last request. A menu view on the farm lists no tiles and must not count.
+        events = [
+            bedtime_request(1, 1, crops=[(False, False)] * 3, items=[("Parsnip Seeds", 9)]),
+            bedtime_request(2, 1, crops=[(True, False), (False, False), (True, True)],
+                            items=[("Parsnip Seeds", 5), ("Parsnip", 2)], time=810),
+            bedtime_request(3, 1, menu="DialogueBox", time=820),
+            bedtime_request(4, 1, "FarmHouse", items=[("Parsnip Seeds", 5), ("Parsnip", 2), ("Mixed Seeds", 1)]),
+            bedtime_request(5, 2, crops=[(True, False)] * 3),
+        ]
+        result = left_at_bedtime(events)
+        self.assertEqual(result["days"][0], {
+            "day": 1, "ended": True, "weather": "Sunny",
+            "last_farm_view": {"time": 810, "crops": 3, "ready_unharvested": 1, "dry": 1},
+            "seeds_held": 6, "produce_held": 2, "work_left": True})
+        self.assertEqual(result["ended_days_with_work_left"], 1)
+
+    def test_a_day_never_spent_outside_is_unknown_and_not_clean(self):
+        # Sleeping through a day gives no farm view. With nothing held, whether work was
+        # left is unknown (None). Reporting zero would call a skipped day a finished one.
+        events = [bedtime_request(1, 1, crops=[(True, False)]),
+                  bedtime_request(2, 2, "FarmHouse"),
+                  bedtime_request(3, 3, crops=[(True, False)])]
+        first, second, third = left_at_bedtime(events)["days"]
+        self.assertIs(first["work_left"], False)
+        self.assertIsNone(second["last_farm_view"])
+        self.assertIsNone(second["work_left"])
+        # Seeds in hand are known work even without a farm view.
+        held = left_at_bedtime([bedtime_request(1, 1, "FarmHouse", items=[("Parsnip Seeds", 2)]),
+                                bedtime_request(2, 2, "FarmHouse")])["days"][0]
+        self.assertIs(held["work_left"], True)
+        # The trace's last day has no later day, so it is not a bedtime and is not counted.
+        self.assertIs(third["ended"], False)
+
+    def test_the_final_day_counts_as_ended_when_the_episode_finished(self):
+        # A completed episode stops on the next morning without another request. The
+        # finish event's state is the evidence that the last played day ended.
+        events = [bedtime_request(1, 6, crops=[(True, True)]),
+                  {"event": "finish", "state": {"day": 7}}]
+        result = left_at_bedtime(events)
+        self.assertIs(result["days"][0]["ended"], True)
+        self.assertEqual(result["ended_days_with_work_left"], 1)
+        self.assertEqual(left_at_bedtime([]), {"days": [], "ended_days_with_work_left": 0})
+        # measure carries the same report. It needs complete states, so use the offline game's.
+        world = pilot.observe(Game())
+        full = [{"event": "request", "turn": 1, "input": {"world": world}}]
+        self.assertEqual(measure(full)["left_at_bedtime"], left_at_bedtime(full))
 
 
 if __name__ == "__main__":

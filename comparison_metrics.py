@@ -11,7 +11,7 @@ from comparison_budget import usage_cost
 from common import TrialError
 
 DEFINITIONS = {
-    "version": 2,
+    "version": 3,
     "resolved_move": "A dispatched move with a matching observed event. Interrupted moves are unresolved.",
     "no_displacement": "Resolved move whose location and final player tile equal the decision state.",
     "rejected_move": "Rejected turn with exactly one model-proposed function named move. Other rejections remain separate.",
@@ -24,8 +24,76 @@ DEFINITIONS = {
     "goals": "Calendar endpoints and observed game minutes are separate from useful progress. Chosen-goal completion needs manual trace evidence. A mechanic never attempted (for example refilling a can that never emptied) is not tested, not failed.",
     "cost": "Reported usage at frozen Standard rates. Missing detail may be conservatively priced. Unknown response cost stays separate from known cost and reserved budget.",
     "latency": "Decision and dispatch wall time, median and maximum. Dispatch includes camera settling. In-flight work can exceed the pre-send deadline.",
+    "left_at_bedtime": "Per played day, work the observation showed as available and still undone when the day ended. From the last request on the Farm with no menu open: crops listed, ready crops, and crops that are dry and not ready. From the day's last request: seeds held (item names ending in Seeds) and produce held (names in PRODUCE). A day with no such farm view has a null view, and its work_left is null unless something was held. A day is ended only when a later day is observed. Limits: it reads one view, so crops outside it are missed. It cannot see intent, so a choice to leave work counts. Held seeds count on every day they are held.",
     "interpretation": "One run per arm is descriptive. Review plans and traces for useful information gathering and failures. Do not rank by coverage alone or impose a Town objective.",
 }
+
+
+# The area whose crops the bedtime measure reads, and the item names it counts as produce.
+# Both fit the farm-only stage. Extend PRODUCE when an episode can grow a second crop.
+FARM_AREA = "Farm"
+PRODUCE = ("Parsnip",)
+
+
+def left_at_bedtime(events):
+    """
+    Count, for each played day, the work still undone when the day ended.
+
+    Args:
+        events: Iterable of recorded pilot events in chronological order.
+
+    Returns:
+        {"days": [...], "ended_days_with_work_left": int}. Each day holds its number, whether
+        it ended, the weather, the last farm view (or None), seeds_held, produce_held and
+        work_left, which is True, False or None when it could not be known.
+
+    Why:
+        Parsnips shipped cannot show a step that fell out of the plan. A model that goes to
+        bed with seeds in hand or ready crops in view has dropped a step it could see, and
+        this reads that directly from the trace. It is for analysis only and never enters
+        the model's inputs.
+    """
+    events = list(events)
+    days = {}
+    last_day_seen = None
+    for event in events:
+        state = event["input"]["world"] if event["event"] == "request" else event.get("state")
+        if state is None:
+            continue
+        # Any observed state, including the finish event's, is evidence of how far the calendar got.
+        last_day_seen = state["day"] if last_day_seen is None else max(last_day_seen, state["day"])
+        if event["event"] != "request":
+            continue
+        # Later requests of the same day overwrite earlier ones, which leaves the last of each kind.
+        day = days.setdefault(state["day"], {"farm": None})
+        day["last"] = state
+        # A menu observation lists no tiles, so it cannot serve as a view of the crops.
+        if state["location"] == FARM_AREA and state["menu"]["type"] == "No Menu":
+            day["farm"] = state
+
+    def held(state, wanted):
+        return sum(item["quantity"] or 0 for item in state["inventory"] if item.get("name") and wanted(item["name"]))
+
+    report = []
+    for number, day in sorted(days.items()):
+        view = None
+        if day["farm"] is not None:
+            crops = [tile for tile in day["farm"]["tiles"] if tile.get("crop")]
+            ready = sum(tile.get("ready_to_harvest") is True for tile in crops)
+            # A ready crop needs no more water, so only growing crops count as dry.
+            dry = sum(tile.get("watered") is False and tile.get("ready_to_harvest") is not True for tile in crops)
+            view = {"time": day["farm"]["time"], "crops": len(crops), "ready_unharvested": ready, "dry": dry}
+        seeds = held(day["last"], lambda name: name.endswith("Seeds"))
+        produce = held(day["last"], lambda name: name in PRODUCE)
+        if seeds or produce or (view and (view["ready_unharvested"] or view["dry"])):
+            work_left = True
+        else:
+            # Nothing held and no farm view is unknown, which is not the same as nothing left.
+            work_left = None if view is None else False
+        report.append({"day": number, "ended": number < last_day_seen, "weather": day["last"]["weather"],
+                       "last_farm_view": view, "seeds_held": seeds, "produce_held": produce, "work_left": work_left})
+    return {"days": report,
+            "ended_days_with_work_left": sum(day["ended"] and day["work_left"] is True for day in report)}
 
 
 def measure(events):
@@ -138,7 +206,7 @@ def measure(events):
             "action_result_null": sum("action_result" in e and e["action_result"] is None for e in outcomes),
         }
     return {"definitions_version": DEFINITIONS["version"], "request_attempts": len(requests),
-            "mechanics": mechanics, "goal_completion": "requires_manual_trace_review",
+            "mechanics": mechanics, "left_at_bedtime": left_at_bedtime(events), "goal_completion": "requires_manual_trace_review",
             "calendar_endpoints": {"first_day": first["day"], "last_day": last["day"]} if first else None,
             "completed_responses": complete, "responses_missing": len(set(requests) - set(responses)),
             "moves_dispatched": len(moves), "moves_resolved": len(resolved), "moves_unresolved": len(moves) - len(resolved),
