@@ -11,10 +11,15 @@ class MemoryFeatures:
     recent_actions: bool = True
     exploration_grid: bool = False
     tile_links: bool = True
+    # Off by default, and last, so every recorded condition and positional call is unchanged.
+    steps: bool = False
 
     def __post_init__(self):
         if self.tile_links and not self.findings:
             raise ValueError("Tile links require findings.")
+        # The step list is described to the model as what lies beyond the plan's step in hand.
+        if self.steps and not self.current_plan:
+            raise ValueError("Steps require current_plan.")
 
 
 # Memory settings shared by the paired free-play comparisons: every feature on, including

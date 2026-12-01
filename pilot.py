@@ -42,11 +42,19 @@ DEFAULT_REPLY = "Message received"  # StarDojo's reply when an action returns no
 NOTE_LIMIT = 300
 FINDING_SLOTS = 4
 FINDING_LIMIT = 160
+# The step list holds what the model means to do beyond the step in hand. Six short slots,
+# against a plan whose median was one sentence of 104 to 128 characters.
+STEP_SLOTS = 6
+STEP_LIMIT = 80
 TILE_GUIDE = (
     "For a tile finding, put the currently listed absolute {x,y} coordinates in tiles; "
     "use an empty list for general findings. Each link keeps its area, facts at writing, latest "
     "observed facts, and last observed change. New observations can supersede a finding."
 )
+# Agreed with the owner on December 1, 2026. It states how the list behaves and does not
+# tell the model to use it, so that a list of tasks does not turn play into a script.
+STEP_GUIDE = ("Steps hold what you mean to do beyond the step in hand. Each stays as written, with its "
+              "turn and day, until you change it, so replacing current_plan does not erase it.")
 HISTORY_GUIDE = ("The notebook includes recent_actions, the last five action results. "
                  "For use and interact, effects.target names the tile acted on and its facts, "
                  "and no_observed_change means nothing visible changed. action_result, when "
@@ -108,16 +116,24 @@ def notebook_instructions(features):
     if features.current_plan:
         names.append("a current_plan (300 characters)")
         edits.append("current_plan can replace the plan")
+    if features.steps:
+        names.append("six steps (slots 0–5, 80 characters each)")
+        edits.append("step_updates can write any number of step slots")
     if features.findings:
         names.append("four retained findings (slots 0–3, 160 characters each)")
         edits.append("finding_update can write one slot with a short observation grounded in an earlier turn")
     parts = []
     if names:
-        parts.append("Your episode notebook has " + " and ".join(names) + ". You choose what to remember.")
+        # Commas before a final "and". For one or two names this is the wording every
+        # recorded condition was run with.
+        listed = " and ".join(filter(None, (", ".join(names[:-1]), names[-1])))
+        parts.append("Your episode notebook has " + listed + ". You choose what to remember.")
         parts.append("With any action, " + ", and ".join(edits) + ". An empty string clears the field or slot.")
         if features.tile_links:
             parts.append(TILE_GUIDE)
         parts.append("Null keeps it unchanged.")
+        if features.steps:
+            parts.append(STEP_GUIDE)
     if features.recent_actions:
         parts.append(HISTORY_GUIDE)
     return " ".join(parts)
@@ -192,6 +208,16 @@ def tool(name, description, features=MemoryFeatures(), **fields):
         fields["finding_update"] = {"anyOf": [
             {"type": "null"},
             {"type": "object", "properties": props, "required": list(props), "additionalProperties": False},
+        ]}
+    if features.steps:
+        # A list, so a whole day's steps can be written in one action. Its length and
+        # repeated slots are checked in validate, not here, so the schema stays within
+        # the keywords the existing fields already use.
+        step = {"slot": {"type": "integer", "enum": list(range(STEP_SLOTS))}, "text": {"type": "string"}}
+        fields["step_updates"] = {"anyOf": [
+            {"type": "null"},
+            {"type": "array", "items": {"type": "object", "properties": step, "required": list(step),
+                                        "additionalProperties": False}},
         ]}
     return {"name": name, "type": "function", "description": description, "strict": True,
             "parameters": {"type": "object", "properties": fields, "required": list(fields),
@@ -600,6 +626,34 @@ def checked_finding(finding, fields, world):
     return finding
 
 
+def checked_steps(steps):
+    """
+    Check one proposed list of step edits.
+
+    Args:
+        steps: The model's step_updates value, already known not to be None.
+
+    Returns:
+        The same list when every edit is valid, or None for an empty list, which edits nothing.
+
+    Why:
+        The list is accepted or dropped whole. Applying the valid part of a faulty list
+        would leave the notebook in a state the model did not ask for and was not told about.
+    """
+    problem = ValueError(f"Step updates require at most {STEP_SLOTS} edits, each with a different slot "
+                         f"0–{STEP_SLOTS - 1} and at most {STEP_LIMIT} characters of text.")
+    if not isinstance(steps, list) or len(steps) > STEP_SLOTS:
+        raise problem
+    for step in steps:
+        if (not isinstance(step, dict) or step.keys() != {"slot", "text"}
+                or type(step["slot"]) is not int or step["slot"] not in range(STEP_SLOTS)
+                or not isinstance(step["text"], str) or len(step["text"]) > STEP_LIMIT):
+            raise problem
+    if len({step["slot"] for step in steps}) != len(steps):
+        raise problem
+    return steps or None
+
+
 def validate(response, state, *, decision_world=None, schemas=SCHEMAS, allowed_areas=None):
     """Decode exactly one allowed model action and check its arguments against the observed world.
 
@@ -636,6 +690,13 @@ def validate(response, state, *, decision_world=None, schemas=SCHEMAS, allowed_a
         except ValueError as exc:
             dropped.append({"field": "finding_update", "reason": str(exc), "proposed": finding})
             finding = None
+    steps = args.pop("step_updates", None)
+    if steps is not None:
+        try:
+            steps = checked_steps(steps)
+        except ValueError as exc:
+            dropped.append({"field": "step_updates", "reason": str(exc), "proposed": steps})
+            steps = None
     for k, value in args.items():
         if fields[k] == INTEGER and type(value) is not int:
             raise ValueError("Expected an integer.")
@@ -673,31 +734,64 @@ def validate(response, state, *, decision_world=None, schemas=SCHEMAS, allowed_a
         entries = menu.get(options.get(menu["type"]), [])
         if not 1 <= args["index"] <= len(entries):
             raise ValueError("Choose a listed one-based option.")
-    edit = None if plan is None and finding is None else (plan, finding)
+    edit = None if plan is None and finding is None and steps is None else (plan, finding, steps)
     return name, args, edit, dropped
 
 
-def empty_notebook():
-    """Return independent empty memory for one episode, with stable finding slots."""
-    return {"current_plan": "", "findings": [None] * FINDING_SLOTS}
+def empty_notebook(steps=False):
+    """Return independent empty memory for one episode, with stable finding slots.
+
+    The steps list exists only when that feature is on, so the notebook of every other
+    condition keeps the shape its traces recorded.
+    """
+    notebook = {"current_plan": "", "findings": [None] * FINDING_SLOTS}
+    if steps:
+        notebook["steps"] = [None] * STEP_SLOTS
+    return notebook
 
 
-def update_notebook(notebook, edit, turn):
+def describe_step_edits(notebook, steps):
+    """
+    Pair each step edit with the text it replaces, for the trace.
+
+    Args:
+        notebook: The notebook before the edit is applied.
+        steps: Validated step edits, each {slot, text}.
+
+    Returns:
+        A list of {slot, text, replaced}, where replaced is the slot's earlier text or None.
+
+    Why:
+        The model can overwrite a step without doing it. Only the trace can show that a
+        written step vanished, and it needs the old text beside the new to do so.
+    """
+    return [{**step, "replaced": (notebook["steps"][step["slot"]] or {}).get("text")} for step in steps]
+
+
+def update_notebook(notebook, edit, turn, day=None):
     """Apply a validated edit, preserving prior snapshots for trustworthy traces.
 
-    notebook is the last accepted memory, edit contains optional plan and finding
-    replacements, and turn dates the write. Unedited slots survive across days.
+    notebook is the last accepted memory, edit contains optional plan, finding and step
+    replacements, and turn dates the write. day is the game day, stored with each written
+    step. Unedited slots survive across days.
     """
     if edit is None:
         return notebook
-    plan, finding = edit
+    plan, finding, steps = edit
+    if steps is not None:
+        listed = notebook["steps"].copy()
+        for step in steps:
+            # An empty string clears the slot, the same convention as findings.
+            listed[step["slot"]] = ({"text": step["text"], "written_turn": turn, "written_day": day}
+                                    if step["text"] else None)
+        notebook = {**notebook, "steps": listed}
     slots = notebook["findings"].copy()
     if finding is not None:
         entry = {"text": finding["text"], "written_turn": turn}
         if finding.get("tiles"):
             entry["tiles"] = [{**tile, "last_seen_turn": turn} for tile in finding["tiles"]]
         slots[finding["slot"]] = entry if finding["text"] else None
-    return {"current_plan": notebook["current_plan"] if plan is None else plan, "findings": slots}
+    return {**notebook, "current_plan": notebook["current_plan"] if plan is None else plan, "findings": slots}
 
 
 def settle(client):
@@ -1138,7 +1232,7 @@ def run_agent(client, decide, record, *, limit, delay, start_check, reached_goal
     record({"event": "initial", "state": state,
             "observation_version": state.get("coverage", {}).get("version", 2 if has_collision else 1)})
     history = deque(maxlen=5 if features.recent_actions else 0)
-    notebook = empty_notebook()
+    notebook = empty_notebook(steps=features.steps)
     if exploration is not None:
         exploration.observe(state, 0)
     map_requested = False
@@ -1158,6 +1252,8 @@ def run_agent(client, decide, record, *, limit, delay, start_check, reached_goal
                     memory["current_plan"] = notebook["current_plan"]
                 if features.findings:
                     memory["findings"] = notebook["findings"]
+                if features.steps:
+                    memory["steps"] = notebook["steps"]
                 if features.recent_actions:
                     memory["recent_actions"] = list(history)
                 if exploration is not None:
@@ -1220,13 +1316,16 @@ def run_agent(client, decide, record, *, limit, delay, start_check, reached_goal
             history.append(rejected)
             record({"event": "rejected", **rejected, "state": state})
             continue
-        notebook = update_notebook(notebook, edit, turn)
+        # Read against the notebook as it stands before the edit, so the trace shows what was replaced.
+        step_edits = describe_step_edits(notebook, edit[2]) if edit is not None and edit[2] else None
+        notebook = update_notebook(notebook, edit, turn, state["day"])
         notebook = observe_findings(notebook, state, turn)
         action = {"turn": turn, "action": name, "args": args}
         written_memory = {key: value for key, value in notebook.items() if getattr(features, key)}
         # Present only when an edit was dropped, so other traces keep their recorded shape.
         # The trace keeps the proposed value. The model is told the field and reason only.
         record({"event": "dispatch", **action, "notebook": written_memory,
+                **({"step_edits": step_edits} if step_edits else {}),
                 **({"dropped_edits": dropped} if dropped else {})})
         action_started = time.monotonic()
         after, details = dispatch(client, name, args, state, delay)

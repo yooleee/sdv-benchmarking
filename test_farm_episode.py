@@ -217,7 +217,9 @@ class ProtocolTests(unittest.TestCase):
         self.assertEqual(settings["seconds"], 34200)
         # The foreground audit must outlive the deadline or the guard stops the episode early.
         self.assertGreater(settings["audit_seconds"], settings["seconds"])
-        self.assertTrue(all(settings["memory"].values()))
+        # Every memory feature the farm episodes ran with is on. The step list came later
+        # and stays off here, so the recorded condition is unchanged.
+        self.assertEqual({name for name, on in settings["memory"].items() if not on}, {"steps"})
         self.assertIn("The other exits from the farm are closed.", farm.guidance().objective)
 
     def test_the_observation_mode_is_a_recorded_setting_with_radius3_as_default(self):

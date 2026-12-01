@@ -64,6 +64,6 @@ class TileFindingTests(unittest.TestCase):
     def test_replacing_or_clearing_a_slot_releases_its_links(self):
         start = self.write(self.finding)
         for text in ("General finding.", ""):
-            edit = (None, {"slot": 0, "text": text, "tiles": []})
+            edit = (None, {"slot": 0, "text": text, "tiles": []}, None)
             updated = update_notebook(start, edit, 9)
             self.assertEqual(updated["findings"][0], {"text": text, "written_turn": 9} if text else None)

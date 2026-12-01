@@ -18,6 +18,9 @@ import pilot
 from baseline import request_action
 from parsnip import TrialError
 from pilot import run_pilot
+from memory_features import FEATURES, MemoryFeatures
+
+STEPS_ON = MemoryFeatures(steps=True)
 
 
 class Game:
@@ -124,12 +127,12 @@ class PilotTests(unittest.TestCase):
         good_finding = {"slot": 1, "text": "Bed is at (5,5)."}
         _, _, edit, dropped = pilot.validate(
             response("wait", seconds=1, current_plan="x" * 301, finding_update=good_finding), state)
-        self.assertEqual(edit, (None, good_finding))
+        self.assertEqual(edit, (None, good_finding, None))
         self.assertEqual([d["field"] for d in dropped], ["current_plan"])
         invented = {"slot": 0, "text": "Pond.", "tiles": [{"x": 99, "y": 99}]}
         _, _, edit, dropped = pilot.validate(
             response("wait", seconds=1, current_plan="Go outside.", finding_update=invented), state)
-        self.assertEqual(edit, ("Go outside.", None))
+        self.assertEqual(edit, ("Go outside.", None, None))
         self.assertEqual([d["field"] for d in dropped], ["finding_update"])
 
     def test_a_dropped_edit_is_traced_with_its_value_and_reported_to_the_model_without_it(self):
@@ -148,6 +151,99 @@ class PilotTests(unittest.TestCase):
         seen = [e for e in events if e["event"] == "request"][1]["input"]["notebook"]["recent_actions"][-1]
         self.assertEqual(seen["notebook_edit_dropped"], [{
             "field": "finding_update", "reason": "A linked finding tile must be listed in the current area."}])
+
+    def test_step_list_is_off_by_default_and_leaves_the_notebook_and_schema_alone(self):
+        # Recorded conditions must stay rebuildable, so the step list changes nothing unless on.
+        self.assertFalse(pilot.MemoryFeatures().steps)
+        self.assertFalse(FEATURES.steps)
+        self.assertEqual(set(pilot.empty_notebook()), {"current_plan", "findings"})
+        for tool in pilot.model_tools(pilot.MemoryFeatures()):
+            self.assertNotIn("step_updates", tool["parameters"]["properties"])
+        for tool in pilot.model_tools(STEPS_ON):
+            props = tool["parameters"]["properties"]
+            self.assertEqual(tool["parameters"]["required"], list(props))
+            item = props["step_updates"]["anyOf"][1]["items"]
+            self.assertEqual(item["properties"]["slot"]["enum"], list(range(6)))
+            self.assertEqual(item["required"], ["slot", "text"])
+
+    def test_step_list_wording_describes_the_list_and_leaves_other_conditions_word_for_word(self):
+        # The wording agreed with the owner informs and does not require. With the list
+        # off, the paragraph must not change by a character.
+        off, on = pilot.notebook_instructions(pilot.MemoryFeatures()), pilot.notebook_instructions(STEPS_ON)
+        self.assertNotIn("step", off)
+        self.assertTrue(off.startswith(
+            "Your episode notebook has a current_plan (300 characters) and four retained findings"))
+        self.assertTrue(on.startswith(
+            "Your episode notebook has a current_plan (300 characters), six steps (slots 0–5, 80 characters each) "
+            "and four retained findings (slots 0–3, 160 characters each). You choose what to remember. With any "
+            "action, current_plan can replace the plan, and step_updates can write any number of step slots, and "
+            "finding_update can write one slot"))
+        self.assertIn("Null keeps it unchanged. Steps hold what you mean to do beyond the step in hand. Each stays "
+                      "as written, with its turn and day, until you change it, so replacing current_plan does not "
+                      "erase it. The notebook includes recent_actions", on)
+        # The wording speaks of current_plan, so the list cannot be on without it.
+        with self.assertRaisesRegex(ValueError, "Steps require current_plan"):
+            MemoryFeatures(current_plan=False, steps=True)
+
+    def test_steps_are_written_several_at_once_and_survive_a_rewritten_plan(self):
+        # The failure this targets: the plan is rewritten nearly every turn and later steps
+        # fall out. Steps written once must still be shown after the plan is replaced, and
+        # the trace must record what an overwrite replaced.
+        game, events = Game(), []
+        def act(plan, steps):
+            return response("wait", seconds=1, current_plan=plan, step_updates=steps)
+        decisions = [
+            act("Till the plot.", [{"slot": 0, "text": "plant all 15 seeds"},
+                                   {"slot": 1, "text": "water every crop"},
+                                   {"slot": 2, "text": "ship the harvest"}]),
+            act("Walk to the pond.", None),
+            act("Refill the can.", [{"slot": 0, "text": ""}, {"slot": 1, "text": "water the last three crops"}]),
+            act(None, []),
+        ]
+        run_pilot(game, Mock(side_effect=decisions), events.append, limit=4, delay=lambda _: None,
+                  features=STEPS_ON)
+        books = [e["input"]["notebook"] for e in events if e["event"] == "request"]
+        self.assertEqual(books[0]["steps"], [None] * 6)
+        written = {"written_turn": 1, "written_day": 1}
+        self.assertEqual(books[1]["steps"][:3], [{"text": "plant all 15 seeds", **written},
+                                                 {"text": "water every crop", **written},
+                                                 {"text": "ship the harvest", **written}])
+        self.assertEqual(books[2]["current_plan"], "Walk to the pond.")
+        self.assertEqual(books[2]["steps"], books[1]["steps"])
+        self.assertEqual(books[3]["steps"][:3], [
+            None, {"text": "water the last three crops", "written_turn": 3, "written_day": 1},
+            {"text": "ship the harvest", **written}])
+        dispatches = [e for e in events if e["event"] == "dispatch"]
+        self.assertEqual(dispatches[0]["step_edits"][0], {"slot": 0, "text": "plant all 15 seeds", "replaced": None})
+        self.assertNotIn("step_edits", dispatches[1])
+        self.assertEqual(dispatches[2]["step_edits"], [
+            {"slot": 0, "text": "", "replaced": "plant all 15 seeds"},
+            {"slot": 1, "text": "water the last three crops", "replaced": "water every crop"}])
+        self.assertNotIn("step_edits", dispatches[3])  # An empty list is no edit.
+        self.assertEqual(dispatches[3]["notebook"]["steps"], books[3]["steps"])
+
+    def test_an_invalid_step_edit_is_dropped_whole_and_the_action_and_plan_are_kept(self):
+        # Same rule as findings. The whole list is dropped on any fault, so a partly
+        # applied list never has to be explained to the model.
+        state = pilot.observe(Game())
+        schemas = {t["name"]: t["parameters"]["properties"] for t in pilot.model_tools(STEPS_ON)}
+        ok = {"slot": 0, "text": "water"}
+        cases = {"seven edits": [{"slot": n % 6, "text": "x"} for n in range(7)],
+                 "repeated slot": [ok, {"slot": 0, "text": "ship"}],
+                 "slot out of range": [{"slot": 6, "text": "x"}],
+                 "boolean slot": [{"slot": True, "text": "x"}],
+                 "overlong text": [{"slot": 0, "text": "x" * 81}],
+                 "extra key": [{**ok, "done": True}],
+                 "not a list": ok}
+        for label, steps in cases.items():
+            with self.subTest(label):
+                name, _, edit, dropped = pilot.validate(
+                    response("wait", seconds=1, current_plan="Keep this.", step_updates=steps), state, schemas=schemas)
+                self.assertEqual((name, edit), ("wait", ("Keep this.", None, None)))
+                self.assertEqual([(d["field"], d["proposed"]) for d in dropped], [("step_updates", steps)])
+        _, _, edit, dropped = pilot.validate(
+            response("wait", seconds=1, current_plan=None, step_updates=[ok]), state, schemas=schemas)
+        self.assertEqual((edit, dropped), ((None, None, [ok]), []))
 
     def test_default_tools_and_notebook_wording_still_match_an_archived_episode(self):
         # Archived traces are only comparable while their condition can be rebuilt. This
