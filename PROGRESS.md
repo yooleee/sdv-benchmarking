@@ -368,9 +368,9 @@ Clearing works when used: 83 of the 85 uses had an observed effect. The 25 episo
 | Chop trees | Never attempted. One decision per swing | Labelled | Which tool |
 | Pick up what clearing drops | Only by walking over it | Drops are labelled | Not mentioned |
 | Craft a chest, path, fence or scarecrow | Not exposed. The mod has a `craft` command | Recipes and costs not shown | States that no action exists |
-| Place an object | Unverified. `use` with a placeable item reaches a placement path in the mod | No mark for a free tile | Not mentioned |
-| Put items in a chest | Not exposed. Taking a stack is | Contents shown when open | Taking only |
-| Eat | Unverified, by the same route as placing | Energy shown | Not mentioned |
+| Place an object | Unverified. `use` or `interact` with a placeable item reaches the game's own placement on the faced tile | No mark for a free tile | Not mentioned |
+| Put items in a chest | Not exposed. Taking a stack is. The mod has a `put_to_chest` command | Contents shown when open | Taking only |
+| Eat | Unverified. `use` or `interact` with food raises the game's own question, which `choose_option` can answer | Energy shown | Not mentioned |
 | Mail and television | Verified | Shown | Explained |
 | Fishing, animals and buildings | Not reachable without Town | Not applicable | Not applicable |
 
@@ -415,6 +415,8 @@ The loop of growth, harvest and shipping has ten always-on sentences and a hint,
 | Extent | Radius3: seven by seven tiles. Viewport: the camera rectangle, about 33 by 22 | Anything beyond it, except tiles seen earlier in the same area, which the notebook's exploration grid keeps |
 
 **The mod routines behind the missing actions have faults.** These were read in the source and not run, and none is reachable by the model today. `place_item` removes the whole selected stack for one object placed. `eat_food` removes the whole stack for one bite. `craft` skips the game's crafting menu and reports nothing when ingredients are missing. Planting on the farm calls the soil directly in place of the game's own click, the pattern of the old bin shortcut, though it has planted correctly.
+
+*Corrected on December 1 by the [mod audit](#the-mod-audit-december-1).* The runner cannot call `place_item` or `eat_food` at all. Placing and eating have another route, through the game's own code, which is the one the table above now names. Planting calls the same soil method that the game's own placement calls, on the tile the farmer faces, so it does not follow the pattern of the bin shortcut. `craft` has a further fault: with a full inventory it spends the ingredients and loses the item.
 
 Two gaps follow. The model has no stated reason to do anything but the loop, which is a matter of guidance. It has no means to do most of the rest, which is a matter of the action interface and is the larger of the two. At the time of this audit there was also no measure for activity the model chooses for itself, since parsnips shipped cannot tell play from a routine. One was defined on November 30 and is reported in the next section.
 
@@ -463,9 +465,67 @@ What the measure cannot tell.
 - **Small differences.** Five episodes give ten pairs.
 - **What the interface closes.** The eight actions leave clearing, mail, television, furniture and the map as the only other mechanics.
 
-A harvest correction. In the baseline build a tool swung at a ripe crop harvested it. Counting those as harvests gives 76 in the six baseline episodes, which matches the record of 62 in the five counted episodes and 14 in the interrupted one. One figure differs from the audit above: 84 of the 85 clearing uses had an observed effect by this count, against 83. The audit's rule was not recorded.
+A harvest correction. In the baseline build a tool swung at a ripe crop harvested it. Counting those as harvests gives 76 in the six baseline episodes, which matches the record of 62 in the five counted episodes and 14 in the interrupted one. One figure differs from the audit above: 84 of the 85 clearing uses had an observed effect by this count, against 83. The audit's rule was not recorded. The [mod audit](#the-mod-audit-december-1) found that this is the game's own rule and that it holds in the selected build.
 
 Evidence: the 25 traces named above, each as `episode.jsonl` in its run directory. The analysis script was a scratch file and is not in the repository, so these figures cannot be regenerated from tracked source.
+
+#### The mod audit (December 1)
+
+This is step 2 of the [roadmap](roadmap.md#next-steps-agreed-november-29-2026). Every mod routine the runner calls was traced from the Python side into the mod source. No game was launched and no model was called, so every fault below was read and not run. The source read is the source of the selected build: all 17 files match the hashes in its [provenance](runs/20261126-bin-build/provenance.json). Statements about the game's own behaviour come from decompiling the game installed on this machine. The decompiled files were scratch and are not in the repository.
+
+**How a command arrives.** Python sends a name and arguments over TCP. The mod finds a public method of that name on `ActionsAPI` or `InitTaskAPI` and runs it on the game's update tick. Any such method can be called by name. An unknown name gets the reply `Message received`, the same as an action that ran and had nothing to report.
+
+**How each routine reaches the game.** No routine sends real key or mouse events. Four routes are used. A game handler is the game's own handler for the act. A copy is a hand copy of a game handler kept in the mod. A game method is a lower-level method the handler would have called. Direct state means the mod edits game objects itself.
+
+| Model action | What the mod does | Route | Evidence |
+| --- | --- | --- | --- |
+| `move` | Gives the farmer to the game's path controller | Game method | Chair regression on the November 20 build, code unchanged since. Every trace |
+| `use` with a tool | The game's tool handler, aimed at the faced tile | Game handler | 408 tool uses in the Viewport series |
+| `use` with the scythe | A copy of the last part of the tool handler | Copy | Clearing in the baseline traces |
+| `use` or `interact` with seeds on the Farm | The soil's own `plant`, then one seed removed | Game method | One scripted planting on the selected build. Traces |
+| `interact` toward tilled soil | The soil's own use action, then nothing else | Game method | One scripted harvest. Traces |
+| `interact` toward the bin | Adds the stack to the bin's list | Direct state | Scripted check on the selected build. Sixteen offline cases |
+| `interact` toward a chest | Builds the chest menu itself | Direct state | The gift box in farm traces |
+| `interact` toward anything else | A copy of the game's action button | Copy | Doors, mailbox and bed in traces |
+| `use` with food or a placeable item | The same as `interact`, without shipping | As above | Seeds only |
+| `choose_item` | Sets the selected slot | Direct state | Traces |
+| `choose_option` in a chest | Moves the stack between lists | Direct state | The gift box in farm traces |
+| `choose_option` in a dialogue | A copy of the dialogue box's click | Copy | The 59-action regression on the November 20 build, code unchanged since. 48 sleep confirmations |
+| `choose_option` in a shop | A copy of the shop's click | Copy | The mechanics check only. Not read in depth |
+| `close_menu` | The dialogue box's own click or Escape. Other menus are closed directly | Game handler, then direct state | The 59-action regression |
+| `open_map` | Assigns a new map menu | Direct state | Traces |
+
+The copy of the action button matches the installed game's handler, apart from three right-click tests it had to drop. The other two copies were not compared. A game update would make a copy diverge with no warning.
+
+**The two harvest questions from November 30.** Both behaviours remain in the selected build, and both are the game's own rules. The game's tool handler first asks whether the aimed tile holds something to grab, and if so it runs that tile's action with no swing and no energy cost. The mod's tool path is identical in the baseline and selected builds. When the faced tile has nothing to act on, the game's action button tries the tile below the faced one, then the tile above it, then the farmer's own tile. Facing left or right, those are the two diagonal tiles. The trace names the requested tile, so these harvests are recorded against the wrong tile or act. The November 30 cases were not found again in the traces during this audit.
+
+**The routines step 5 needs.**
+
+| Action | Route that exists | Mod change needed | Never run |
+| --- | --- | --- | --- |
+| Place | `use` or `interact` reaches the game's `tryToPlaceItem` on the faced tile and uses one item | None | Yes |
+| Eat | `use` or `interact` raises the game's question, and `choose_option` answers it. One item is eaten | None, or a wait for the eating animation | Yes |
+| Store | `put_to_chest`, which calls the chest's own `addItem` and returns what does not fit | None | Yes |
+| Craft | `craft`, which has the faults below | Yes | Yes |
+
+`place_item` and `eat_food` can be reached only from the mod's console commands, and they stay unused.
+
+**Faults that block step 5.**
+
+- The observation shows no recipes or costs.
+- `craft` spends the ingredients and loses the item when the inventory is full. It gives one reply for success, missing ingredients and an unknown recipe, and it skips the game's count of items crafted.
+- The readiness wait ignores the eating animation.
+- At tilled soil the mod stops after the soil's own action. Fertilizer is never applied and nothing can be placed there. Basic fertilizer is among the first recipes learned, so it is the natural use for crafting on the farm.
+- The route from `choose_option` to a deposit passes a one-based option as a zero-based inventory slot. Calling `put_to_chest` directly avoids it.
+- `use` with an item that is not a tool acts like `interact`, and the guidance does not say so.
+
+**Faults that can mislabel or disturb a trace today.** The requested tile is recorded in place of the tile acted on. An unknown command looks like a silent success. Shipping skips the game's record of the last item shipped. A gift box opens as a chest menu and stays, where the game hands over its contents and removes it. A physical press of P adds a chest, and K and O also trigger debug routines.
+
+**Faults for later stages.** Seeds plant only where the area is named `Farm`. The shop routine depends on the recovered `TestUtils`. What `move` replies when a walk is blocked partway was not established.
+
+**What the audit does not show.** Nothing here was run. Reading cannot show timing or animation. The routes for placing, eating and depositing may fail in ways the source does not reveal, and a scripted session is the first act of step 5 for that reason.
+
+**The decision.** Of the routines on the model's path, none has a fault that corrupts the farming loop, and step 5 needs one new observation field, one repaired routine and a few short fixes. The owner chose on December 1 to extend the patch and not to write a separate mod. The constraints, and what would reopen the choice, are in the [roadmap](roadmap.md#next-steps-agreed-november-29-2026).
 
 ## Findings that changed the agent
 
