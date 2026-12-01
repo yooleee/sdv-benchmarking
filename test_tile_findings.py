@@ -15,13 +15,20 @@ class TileFindingTests(unittest.TestCase):
 
     def write(self, finding):
         proposal = response("wait", seconds=1, current_plan=None, finding_update=finding)
-        _, _, edit = validate(proposal, self.world)
+        _, _, edit, _ = validate(proposal, self.world)
         return update_notebook(empty_notebook(), edit, 7)
 
     def test_link_must_be_local_and_well_formed(self):
+        # An ungrounded link is dropped with its reason and nothing is written. The action
+        # itself is kept (see the dropped-edit tests in test_pilot).
         for coords in ({"x": True, "y": 5}, {"x": 5}, {"x": 99, "y": 5}):
-            with self.subTest(coords=coords), self.assertRaises(ValueError):
-                self.write({**self.finding, "tiles": [coords]})
+            with self.subTest(coords=coords):
+                finding = {**self.finding, "tiles": [coords]}
+                proposal = response("wait", seconds=1, current_plan=None, finding_update=finding)
+                name, _, edit, dropped = validate(proposal, self.world)
+                self.assertEqual((name, edit), ("wait", None))
+                self.assertEqual([d["field"] for d in dropped], ["finding_update"])
+                self.assertEqual(self.write(finding), empty_notebook())
 
     def test_warp_out_of_view_and_changes_on_an_unlinked_tile(self):
         original = self.write(self.finding)

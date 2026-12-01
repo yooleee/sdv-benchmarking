@@ -155,7 +155,7 @@ class MovementTests(unittest.TestCase):
         world = pilot.view(viewport_raw())
         with self.assertRaisesRegex(ValueError, "three"):
             pilot.validate(response("move", dx=4, dy=0, current_plan=None), world)
-        name, args, _ = pilot.validate(response("move", dx=3, dy=0, current_plan=None), world)
+        name, args, _, _ = pilot.validate(response("move", dx=3, dy=0, current_plan=None), world)
         self.assertEqual((name, args), ("move", {"dx": 3, "dy": 0}))
 
     def test_target_must_have_been_in_the_decision_observation(self):

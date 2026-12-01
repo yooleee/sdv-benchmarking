@@ -72,16 +72,28 @@ class MemorySwitchTests(unittest.TestCase):
                 pilot.run_pilot(game, decide, lambda _: None, limit=2, delay=lambda _: None, features=features)
 
     def test_disabled_write_arguments_are_rejected(self):
+        # An argument the condition's schema does not have is the wrong call shape, so the
+        # whole action is rejected.
         world = pilot.observe(Game())
         for features, args in [
             (MemoryFeatures(current_plan=False), {"current_plan": "hidden", "finding_update": None}),
             (MemoryFeatures(findings=False, tile_links=False), {"current_plan": None, "finding_update": None}),
-            (MemoryFeatures(tile_links=False), {"current_plan": None, "finding_update": {
-                "slot": 0, "text": "Seen here.", "tiles": []}}),
         ]:
             schemas = {t["name"]: t["parameters"]["properties"] for t in pilot.model_tools(features)}
             with self.subTest(features=features), self.assertRaises(ValueError):
                 pilot.validate(decision("wait", {"seconds": 1, **args}), world, schemas=schemas)
+
+    def test_tile_links_sent_while_disabled_drop_the_finding_and_keep_the_action(self):
+        # Inside a finding, a disabled part is a failed notebook edit and not a wrong call.
+        world = pilot.observe(Game())
+        features = MemoryFeatures(tile_links=False)
+        schemas = {t["name"]: t["parameters"]["properties"] for t in pilot.model_tools(features)}
+        args = {"seconds": 1, "current_plan": None,
+                "finding_update": {"slot": 0, "text": "Seen here.", "tiles": []}}
+        name, _, edit, dropped = pilot.validate(decision("wait", args), world, schemas=schemas)
+        self.assertEqual((name, edit), ("wait", None))
+        self.assertEqual([(d["field"], d["reason"]) for d in dropped],
+                         [("finding_update", "Tile links are disabled.")])
 
     def test_pilot_cli_grid_only_logs_and_sends_matching_configuration(self):
         with TemporaryDirectory() as tmp:

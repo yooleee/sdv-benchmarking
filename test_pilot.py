@@ -90,12 +90,79 @@ def mock_http_reply(raw, model_reply):
 
 
 class PilotTests(unittest.TestCase):
-    def test_out_of_range_slot_and_overlong_finding_are_rejected(self):
+    def test_out_of_range_slot_and_overlong_finding_are_dropped_and_the_action_kept(self):
+        # A malformed finding must not cost the game action. The edit is dropped with its
+        # reason and its proposed value, so the trace keeps what the model tried to write.
         state = pilot.observe(Game())
         for slot, text in ((4, "outside notebook"), (True, "not an integer slot"), (0, "x" * 161)):
-            with self.subTest(slot=slot), self.assertRaisesRegex(ValueError, "finding update"):
-                pilot.validate(response("wait", seconds=1, current_plan=None,
-                                        finding_update={"slot": slot, "text": text}), state)
+            with self.subTest(slot=slot):
+                finding = {"slot": slot, "text": text}
+                name, args, edit, dropped = pilot.validate(
+                    response("wait", seconds=1, current_plan=None, finding_update=finding), state)
+                self.assertEqual((name, args, edit), ("wait", {"seconds": 1}, None))
+                self.assertEqual([d["field"] for d in dropped], ["finding_update"])
+                self.assertIn("finding update", dropped[0]["reason"])
+                self.assertEqual(dropped[0]["proposed"], finding)
+
+    def test_close_menu_with_a_tile_linked_finding_is_accepted_while_a_menu_is_open(self):
+        # The fault recorded in issues.md: a menu observation lists no tiles, so a finding
+        # that links a tile could not be grounded and the whole close_menu was rejected.
+        game = Game()
+        game.menu = {"type": "DialogueBox", "dialogues": ["A letter."], "responses": []}
+        state = pilot.observe(game)
+        state["tiles"] = []  # Real menu observations list no tiles. The offline game still does.
+        finding = {"slot": 0, "text": "Bed at (5,5).", "tiles": [{"x": 5, "y": 5}]}
+        name, args, edit, dropped = pilot.validate(
+            response("close_menu", current_plan=None, finding_update=finding), state)
+        self.assertEqual((name, args, edit), ("close_menu", {}, None))
+        self.assertEqual(dropped, [{"field": "finding_update", "proposed": finding,
+                                    "reason": "A linked finding tile must be listed in the current area."}])
+
+    def test_a_dropped_edit_does_not_cost_the_other_edit_in_the_same_action(self):
+        # Each notebook field is judged on its own, in both directions.
+        state = pilot.observe(Game())
+        good_finding = {"slot": 1, "text": "Bed is at (5,5)."}
+        _, _, edit, dropped = pilot.validate(
+            response("wait", seconds=1, current_plan="x" * 301, finding_update=good_finding), state)
+        self.assertEqual(edit, (None, good_finding))
+        self.assertEqual([d["field"] for d in dropped], ["current_plan"])
+        invented = {"slot": 0, "text": "Pond.", "tiles": [{"x": 99, "y": 99}]}
+        _, _, edit, dropped = pilot.validate(
+            response("wait", seconds=1, current_plan="Go outside.", finding_update=invented), state)
+        self.assertEqual(edit, ("Go outside.", None))
+        self.assertEqual([d["field"] for d in dropped], ["finding_update"])
+
+    def test_a_dropped_edit_is_traced_with_its_value_and_reported_to_the_model_without_it(self):
+        # End to end through the runner, with an invented tile and no menu open. The trace
+        # keeps the proposed value. The model is told only which field and why.
+        game, events = Game(), []
+        invented = {"slot": 0, "text": "Pond.", "tiles": [{"x": 99, "y": 99}]}
+        decisions = [response("wait", seconds=1, current_plan="Look around.", finding_update=invented),
+                     response("wait", seconds=1, current_plan=None)]
+        run_pilot(game, Mock(side_effect=decisions), events.append, limit=2, delay=lambda _: None)
+        first, second = [e for e in events if e["event"] == "dispatch"]
+        self.assertEqual(first["action"], "wait")
+        self.assertEqual(first["notebook"], {"current_plan": "Look around.", "findings": [None] * 4})
+        self.assertEqual(first["dropped_edits"][0]["proposed"], invented)
+        self.assertNotIn("dropped_edits", second)  # Traces without a drop keep their old shape.
+        seen = [e for e in events if e["event"] == "request"][1]["input"]["notebook"]["recent_actions"][-1]
+        self.assertEqual(seen["notebook_edit_dropped"], [{
+            "field": "finding_update", "reason": "A linked finding tile must be listed in the current area."}])
+
+    def test_default_tools_and_notebook_wording_still_match_an_archived_episode(self):
+        # Archived traces are only comparable while their condition can be rebuilt. This
+        # pins the default action schema and notebook wording to a recorded Viewport episode.
+        trace = Path(__file__).parent / "runs/20261127-farm-viewport-1/episode.jsonl"
+        if not trace.exists():
+            self.skipTest("runs/ is not tracked. The archived episode is not on this machine.")
+        with trace.open(encoding="utf-8") as lines:
+            start = json.loads(next(lines))
+        self.assertEqual(start["event"], "start")
+        self.assertEqual(pilot.model_tools(pilot.MemoryFeatures()), start["tools"])
+        recorded = pilot.MemoryFeatures(**start["memory_features"])
+        self.assertIn(pilot.notebook_instructions(recorded).replace(
+            "effects.target names the tile acted on", "effects.target names the intended adjacent tile"),
+            start["instructions"])
 
     def test_validated_notebook_edits_persist_independently_and_rejections_do_not_write(self):
         game, events = Game(), []
@@ -569,7 +636,7 @@ class PilotTests(unittest.TestCase):
                 state = pilot.view(raw)
                 self.assertEqual(state["tiles"], [{"position": list(origin)}, {"position": warp, "exit": target}])
                 self.assertEqual(pilot.validate(response("move", dx=dx, dy=dy, current_plan=None), state),
-                                 ("move", {"dx": dx, "dy": dy}, None))
+                                 ("move", {"dx": dx, "dy": dy}, None, []))
                 for unseen in (1, 4):
                     with self.assertRaises(ValueError):
                         pilot.validate(response("move", dx=unseen, dy=0, current_plan=None), state)
@@ -649,7 +716,7 @@ class PilotTests(unittest.TestCase):
         game.move_offset = Mock(return_value="False")
         before = pilot.observe(game)
         before["tiles"].append({"position": [6, 5]})
-        name, args, _ = pilot.validate(response("move", dx=1, dy=0, current_plan=None), before)
+        name, args, _, _ = pilot.validate(response("move", dx=1, dy=0, current_plan=None), before)
         after, details = pilot.dispatch(game, name, args, before, lambda _: None)
         self.assertEqual(after["position"], before["position"])
         self.assertEqual(details["path_reply"], "False")

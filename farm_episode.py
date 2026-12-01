@@ -412,7 +412,7 @@ def scripted_step(client, guard, current, action, args, label):
         through pilot.validate and pilot.dispatch keeps them on the code an episode uses.
     """
     try:
-        name, checked, _ = pilot.validate(proposal(action, args), current, allowed_areas=AREAS)
+        name, checked, _, _ = pilot.validate(proposal(action, args), current, allowed_areas=AREAS)
     except ValueError as exc:
         raise TrialError(f"Scripted {action} {args} at {current['location']} "
                          f"{current['position']} was rejected: {exc}") from None

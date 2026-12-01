@@ -567,13 +567,52 @@ def require_start(state):
         raise TrialError("Load a fresh Year 1 Spring 1 farmhouse morning and close all menus.")
 
 
+def checked_finding(finding, fields, world):
+    """
+    Check one proposed finding and ground its tile links in the observation.
+
+    Args:
+        finding: The model's finding_update value, already known not to be None.
+        fields: The chosen action's schema properties, which say whether tile links are enabled.
+        world: The observation the model saw. Its listed tiles are the only ones a link may name.
+
+    Returns:
+        The finding, with any tile references replaced by area-qualified snapshots.
+
+    Why:
+        Every way a finding can be wrong raises ValueError from one place, so validate can
+        turn any of them into a dropped edit without knowing the individual rules.
+    """
+    if (not isinstance(finding, dict) or finding.keys() not in ({"slot", "text"}, {"slot", "text", "tiles"})
+            or type(finding["slot"]) is not int or finding["slot"] not in range(FINDING_SLOTS)
+            or not isinstance(finding["text"], str) or len(finding["text"]) > FINDING_LIMIT):
+        raise ValueError("A finding update requires slot 0–3 and at most 160 characters of text.")
+    finding_schema = fields["finding_update"]["anyOf"][1]["properties"]
+    if "tiles" in finding and "tiles" not in finding_schema:
+        raise ValueError("Tile links are disabled.")
+    if "tiles" in finding and not isinstance(finding["tiles"], list):
+        raise ValueError("Finding tiles must be a list.")
+    if finding.get("tiles") and not finding["text"]:
+        raise ValueError("An empty finding cannot link tiles.")
+    if finding.get("tiles"):
+        # A copy, so the proposed value kept for the trace still holds the model's own references.
+        finding = {**finding, "tiles": link_tiles(finding["tiles"], world)}
+    return finding
+
+
 def validate(response, state, *, decision_world=None, schemas=SCHEMAS, allowed_areas=None):
     """Decode exactly one allowed model action and check its arguments against the observed world.
 
-    Return (name, arguments, notebook edit). Ground links in decision_world, the paused
-    observation shown to the model, while checking actions against the live state.
+    Return (name, arguments, notebook edit, dropped edits). Ground links in decision_world,
+    the paused observation shown to the model, while checking actions against the live state.
     allowed_areas, when given, names the only areas the episode may enter: a move onto a
     tile whose exit label names any other area is refused like any other invalid action.
+
+    A notebook edit that fails its own checks never rejects the action. It is left out of the
+    edit and listed in dropped edits as {field, reason, proposed}, each field judged on its
+    own. A menu observation lists no tiles, so a tile-linked finding sent with close_menu
+    used to reject the whole action. An invalid action still raises ValueError, and then no
+    edit is applied at all.
     """
     calls = [item for item in response["output"] if item.get("type") == "function_call"]
     if len(calls) != 1 or not isinstance(calls[0].get("name"), str) or calls[0]["name"] not in schemas:
@@ -586,23 +625,17 @@ def validate(response, state, *, decision_world=None, schemas=SCHEMAS, allowed_a
     if not isinstance(args, dict) or args.keys() != fields.keys():
         raise ValueError("Wrong arguments for the chosen action.")
     plan, finding = args.pop("current_plan", None), args.pop("finding_update", None)
+    dropped = []
     if plan is not None and (not isinstance(plan, str) or len(plan) > NOTE_LIMIT):
-        raise ValueError("Current plan must be null or at most 300 characters.")
+        dropped.append({"field": "current_plan", "proposed": plan,
+                        "reason": "Current plan must be null or at most 300 characters."})
+        plan = None
     if finding is not None:
-        if (not isinstance(finding, dict) or finding.keys() not in ({"slot", "text"}, {"slot", "text", "tiles"})
-                or type(finding["slot"]) is not int or finding["slot"] not in range(FINDING_SLOTS)
-                or not isinstance(finding["text"], str) or len(finding["text"]) > FINDING_LIMIT):
-            raise ValueError("A finding update requires slot 0–3 and at most 160 characters of text.")
-        finding_schema = fields["finding_update"]["anyOf"][1]["properties"]
-        if "tiles" in finding and "tiles" not in finding_schema:
-            raise ValueError("Tile links are disabled.")
-        if "tiles" in finding and not isinstance(finding["tiles"], list):
-            raise ValueError("Finding tiles must be a list.")
-        if finding.get("tiles") and not finding["text"]:
-            raise ValueError("An empty finding cannot link tiles.")
-        if finding.get("tiles"):
-            world = state if decision_world is None else decision_world
-            finding["tiles"] = link_tiles(finding["tiles"], world)
+        try:
+            finding = checked_finding(finding, fields, state if decision_world is None else decision_world)
+        except ValueError as exc:
+            dropped.append({"field": "finding_update", "reason": str(exc), "proposed": finding})
+            finding = None
     for k, value in args.items():
         if fields[k] == INTEGER and type(value) is not int:
             raise ValueError("Expected an integer.")
@@ -641,7 +674,7 @@ def validate(response, state, *, decision_world=None, schemas=SCHEMAS, allowed_a
         if not 1 <= args["index"] <= len(entries):
             raise ValueError("Choose a listed one-based option.")
     edit = None if plan is None and finding is None else (plan, finding)
-    return name, args, edit
+    return name, args, edit, dropped
 
 
 def empty_notebook():
@@ -1177,8 +1210,8 @@ def run_agent(client, decide, record, *, limit, delay, start_check, reached_goal
         try:
             if any(state[k] != before[k] for k in ("day", "location", "position", "selected_slot", "menu", "inventory")):
                 raise ValueError("Game state changed before dispatch.")
-            name, args, edit = validate(response, state, decision_world=before, schemas=schemas,
-                                        allowed_areas=allowed_areas)
+            name, args, edit, dropped = validate(response, state, decision_world=before, schemas=schemas,
+                                                 allowed_areas=allowed_areas)
         except ValueError as exc:
             notebook = observe_findings(notebook, state, turn)
             rejected = {"turn": turn, "rejected": str(exc)}
@@ -1191,7 +1224,10 @@ def run_agent(client, decide, record, *, limit, delay, start_check, reached_goal
         notebook = observe_findings(notebook, state, turn)
         action = {"turn": turn, "action": name, "args": args}
         written_memory = {key: value for key, value in notebook.items() if getattr(features, key)}
-        record({"event": "dispatch", **action, "notebook": written_memory})
+        # Present only when an edit was dropped, so other traces keep their recorded shape.
+        # The trace keeps the proposed value. The model is told the field and reason only.
+        record({"event": "dispatch", **action, "notebook": written_memory,
+                **({"dropped_edits": dropped} if dropped else {})})
         action_started = time.monotonic()
         after, details = dispatch(client, name, args, state, delay)
         notebook = observe_findings(notebook, after, turn, before=state, action=name)
@@ -1211,7 +1247,9 @@ def run_agent(client, decide, record, *, limit, delay, start_check, reached_goal
         # Settling is runner timing evidence, not model-facing action feedback.
         history.append({**action, "effects": effects,
                         **{key: value for key, value in details.items()
-                           if key not in ("camera_settle", "menu_settle")}})
+                           if key not in ("camera_settle", "menu_settle")},
+                        **({"notebook_edit_dropped": [{"field": d["field"], "reason": d["reason"]} for d in dropped]}
+                           if dropped else {})})
         if reached_goal(after, state["day"]):
             return confirm_goal(client, after, record)
         state = after
