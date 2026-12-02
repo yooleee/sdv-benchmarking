@@ -109,7 +109,7 @@ A paid run refuses to start unless the preflight passed under exactly the curren
 | `--tile-links` / `--no-tile-links` | Attach observed tiles and their later changes to findings | On when findings are enabled |
 | `--steps` / `--no-steps` | Read and write six step slots kept apart from the plan | Off |
 
-Disabling findings also disables their tile links. The step list needs the plan to be enabled. It has not been used in an episode, and the farm-stage runner does not offer it yet. Each disabled field is omitted from model inputs and its writing controls are removed.
+Disabling findings also disables their tile links. The step list needs the plan to be enabled. It has been used in two replays and in no episode, and the farm-stage runner does not offer it yet. Each disabled field is omitted from model inputs and its writing controls are removed.
 
 ## Traces
 
