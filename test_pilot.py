@@ -24,6 +24,7 @@ STEPS_ON = MemoryFeatures(steps=True)
 # The step log takes the place of recent_actions, so that feature is off whenever it is on.
 LOG_ON = MemoryFeatures(recent_actions=False, step_log=True)
 FACTS_ON = MemoryFeatures(observed_facts=True)
+CLOSE_FACTS_ON = MemoryFeatures(steps=True, close_facts=True)
 
 
 class Game:
@@ -538,6 +539,86 @@ class PilotTests(unittest.TestCase):
         self.assertEqual(by_day[5], {"day": 5, "items": {"Parsnip": {"gained": 10, "lost": 10}}, "watered": 3,
                                      "crops_removed": 10, "action_results": {"shipped": 1}})
         self.assertEqual(by_day[6], {"day": 6, "money_change": 350, "watered": 3})
+
+    def test_close_facts_are_off_by_default_and_add_one_sentence_to_the_step_wording(self):
+        # Recorded conditions must stay rebuildable, and the replay of December 3 must stay
+        # comparable: with this off, the step list reads exactly as it did then.
+        self.assertFalse(pilot.MemoryFeatures().close_facts)
+        self.assertFalse(FEATURES.close_facts)
+        with self.assertRaisesRegex(ValueError, "Close facts require steps"):
+            MemoryFeatures(close_facts=True)
+        self.assertEqual(pilot.model_tools(CLOSE_FACTS_ON), pilot.model_tools(STEPS_ON))
+        off, on = pilot.notebook_instructions(STEPS_ON), pilot.notebook_instructions(CLOSE_FACTS_ON)
+        self.assertNotIn("observed_while_open", off)
+        sentence = (" A closed step also shows observed_while_open, the game runner's count of what changed "
+                    "between the turn the step was added and the turn it was closed.")
+        self.assertEqual(on.replace(sentence, ""), off)
+        self.assertIn("Replacing current_plan does not change the steps." + sentence, on)
+        # The edit itself stamps the turn and day only. The count is written after the action.
+        listed = pilot.update_steps(pilot.empty_steps(), {"add": ["x"], "close": []}, 1, 1)
+        self.assertNotIn("observed_while_open", pilot.update_steps(listed, {"add": [], "close": [1]}, 2, 1)["closed"][0])
+
+    def test_a_closed_step_shows_what_changed_from_its_add_through_its_closing_action(self):
+        # A close is the model's claim. In the replay of December 3 a planting step was
+        # closed with two seeds in hand, and gift steps were closed by the very action
+        # that took the seeds. The runner's count beside the close must cover the step's
+        # own span, both end turns included, and nothing outside it.
+        crop = {"seed_id": "472", "index_harvest": "24"}
+        held = {"money": 500, "inventory": [{"slot": 2, "name": "Watering Can", "quantity": 1, "water_left": 40}]}
+        def planted(turn, day=1):
+            return ({"turn": turn, "day": day, "time": 700, "action": "use", "args": {"direction": "down"},
+                     "items": {"Parsnip Seeds": -1}, "tiles": [{"position": [60 + turn, 19], "crop": crop}]}, held)
+        lines = [planted(turn) for turn in range(1, 6)] + [planted(6, day=2), planted(7, day=2)]
+        def close(listed, ids, turn, day, upto):
+            # The runner applies the edit, runs the action, then stamps with the lines so far.
+            closed = pilot.update_steps(listed, {"add": [], "close": ids}, turn, day)
+            return pilot.stamp_closed_steps(closed, lines[:upto], turn)
+        listed = pilot.update_steps(pilot.empty_steps(), {"add": ["early"], "close": []}, 1, 1)
+        listed = pilot.update_steps(listed, {"add": ["late", "idle"], "close": []}, 3, 1)
+        seen = json.dumps(listed)
+        both = close(listed, [1, 2], 5, 1, upto=5)
+        self.assertEqual(json.dumps(listed), seen)
+        def day(number, count):
+            return {"day": number, "items": {"Parsnip Seeds": {"lost": count}}, "planted": count}
+        # Step 1 was open over turns 1 to 5 and step 2 over turns 3 to 5.
+        self.assertEqual([step["observed_while_open"] for step in both["closed"]], [[day(1, 5)], [day(1, 3)]])
+        # The stamp equals the day's facts counted over the same lines, by the same function.
+        recount = []
+        for line, before in lines[:5]:
+            recount = pilot.add_facts(recount, line, before)
+        self.assertEqual(both["closed"][0]["observed_while_open"], recount)
+        # A later turn's stamping leaves an earlier close as it was, though more has happened.
+        later = close(both, [3], 7, 2, upto=7)
+        self.assertEqual(later["closed"][:2], both["closed"])
+        # A step open across a night has one entry for each day.
+        self.assertEqual(later["closed"][2]["observed_while_open"], [day(1, 3), day(2, 2)])
+        # A step whose span holds nothing counted shows its day as open and empty.
+        idle = pilot.update_steps(pilot.empty_steps(), {"add": ["idle"], "close": []}, 9, 2)
+        self.assertEqual(close(idle, [1], 10, 2, upto=7)["closed"][0]["observed_while_open"], [{"day": 2}])
+
+    def test_close_facts_reach_the_model_and_the_trace_through_the_runner(self):
+        # The runner must keep the lines itself, with no other memory feature turned on,
+        # and the stamp must reach both the next request and the trace's record of the close.
+        def act(name, steps, **args):
+            return response(name, current_plan=None, step_updates=steps, **args)
+        decisions = [act("interact", {"add": ["answer the sleep question"], "close": []}, direction="right"),
+                     act("choose_option", None, index=1),
+                     act("wait", {"add": [], "close": [1]}, seconds=1), act("wait", None, seconds=1)]
+        events = []
+        run_pilot(Game(), Mock(side_effect=decisions), events.append, limit=4, delay=lambda _: None,
+                  features=CLOSE_FACTS_ON)
+        books = [e["input"]["notebook"] for e in events if e["event"] == "request"]
+        self.assertEqual({"observed", "step_log"} & set(books[-1]), set())
+        # This small game changes nothing countable. The step was open on both days, so both
+        # are listed and empty: the action that ended the night is dated by the morning after.
+        stamp = books[-1]["steps"]["closed"][0]["observed_while_open"]
+        self.assertEqual(stamp, [{"day": 1}, {"day": 2}])
+        # The dispatch event is written before the action runs, so it holds the close without
+        # its count. The request that follows holds the step as the model saw it.
+        closing = [e for e in events if e["event"] == "dispatch"][2]
+        self.assertNotIn("observed_while_open", closing["step_edits"]["closed"][0])
+        self.assertEqual({k: v for k, v in books[-1]["steps"]["closed"][0].items() if k != "observed_while_open"},
+                         closing["step_edits"]["closed"][0])
 
     def test_default_tools_and_notebook_wording_still_match_an_archived_episode(self):
         # Archived traces are only comparable while their condition can be rebuilt. This

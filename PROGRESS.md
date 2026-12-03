@@ -633,6 +633,26 @@ Three things can be read from the replies.
 
 Evidence: [runs/20261203-amended-notebook-chain](runs/20261203-amended-notebook-chain/design.json), with one row per reply in `rows.jsonl` and a copy of its script.
 
+**A count beside the close (`--close-facts`), tried the same day.** The replay left one cheap question: would the runner's facts change the decision if they sat on the closed step itself and not in another field? A closed step can now show `observed_while_open`, the runner's count of what changed from the turn the step was added through the turn it was closed. It uses the same function and the same lines as the day's facts, so the same guard holds. The count includes the closing action and is written after that action runs, because the model usually closes a step with the action that finishes it. Four of the five gift steps were closed by the action that took the seeds. It is off by default and needs the step list.
+
+Rebuilding the five chains with the stamp showed that the planting step had been closed early in all three episodes that closed it, with 10, 11 and 14 of the 15 seeds planted. The replay above had shown this only for episode 4, the one with seeds left at the end of the day.
+
+The test sent only the stopping decision. Each chain's notebook was rebuilt offline from the saved replies of the replay above, and the rebuilt notebook matched the one shown on all 564 turns. Each of the five decisions was then sent 20 times with the stamp and 20 times without, interleaved, from notebooks that differ in nothing else. It made 200 calls for $0.120982 under a $1 ceiling.
+
+| Episode | Seeds in hand | Stamp on the closed planting step | With the stamp, of 20 | Without, of 20 |
+| --- | ---: | --- | --- | --- |
+| 1 | 5 | none, the step was open | 16 kept planting | 12 kept planting |
+| 2 | 8 | none, the step was open | 20 kept planting | 20 kept planting |
+| 4 | 2 | 15 seeds gained, 11 lost, 11 planted | 2 kept planting | 2 kept planting |
+| 3 | 0 | 15 gained, 10 lost, 10 planted | 20 went to bed | 20 went to bed |
+| 5 | 0 | 15 gained, 14 lost, 14 planted | 20 went to bed | 20 went to bed |
+
+The stamp changed nothing where it was meant to. In episode 4, two of 20 replies kept planting in each form. The gap in episode 1 is four replies of 20 with only the gift step stamped, which is within the spread already seen at this decision. In episodes 3 and 5 the stamp was out of date, because planting went on after the close, and no reply went back out. So the stamp did no harm and no good.
+
+Taken with the replay above, the closed step is the stronger signal. With the planting step closed and two seeds in hand, 3 of 30 replies kept planting without the stamp across the two runs. The archived request with no step list kept planting in 10 of 20 across the replays of December 1 and December 3. Stating the facts, in either place, did not undo the close. One notebook carries this result, and it is still teacher forcing: the earlier turns of each chain were answered without the stamp in view.
+
+Evidence: [runs/20261203-close-facts-pairs](runs/20261203-close-facts-pairs/design.json), with one row per reply in `rows.jsonl` and copies of its two scripts.
+
 ## Findings that changed the agent
 
 **Exits must come from warp records.** The first pilot could not leave the farmhouse because the mod listed the exit outside its terrain grid. The runner now reads nearby exits from warp records.
@@ -884,7 +904,7 @@ The operator scripts kept beside the paid runs, such as `runs/20261120-seated-pa
 - **Earlier ledger.** [runs/20261117-observation-paid-comparison-viewport/session.json](runs/20261117-observation-paid-comparison-viewport/session.json) records the first observation comparison under a $5 ceiling.
 - **Unreconciled.** The provider's analytics showed about $0.08 for the first Legacy arm against an estimate of $0.1321. No other arm has an analytics figure.
 - **Viewport ledger.** [runs/20261126-farm-viewport-1/result.json](runs/20261126-farm-viewport-1/result.json) records $0.063402290 for the interrupted first Viewport episode under a $15 ceiling. [runs/20261126-hoe-replay/result.json](runs/20261126-hoe-replay/result.json) records $0.027668410 for the 60-call hoe replay under a $0.50 ceiling. The `result.json` files in `runs/20261127-farm-viewport-1` to `-5` record $0.679005130, $0.711287485, $0.807188725, $0.816701140 and $0.787304575, each under its own $15 ceiling.
-- **Step-list replay.** [runs/20261201-step-list-replay/result.json](runs/20261201-step-list-replay/result.json) records $0.009166695 for 40 calls under a $1 ceiling. [runs/20261201-step-list-chain/result.json](runs/20261201-step-list-chain/result.json) records $1.486971520 for 659 calls under a $3 ceiling. [runs/20261203-amended-notebook-chain/result.json](runs/20261203-amended-notebook-chain/result.json) records $1.690594245 for 659 calls under a $3 ceiling.
+- **Step-list replay.** [runs/20261201-step-list-replay/result.json](runs/20261201-step-list-replay/result.json) records $0.009166695 for 40 calls under a $1 ceiling. [runs/20261201-step-list-chain/result.json](runs/20261201-step-list-chain/result.json) records $1.486971520 for 659 calls under a $3 ceiling. [runs/20261203-amended-notebook-chain/result.json](runs/20261203-amended-notebook-chain/result.json) records $1.690594245 for 659 calls under a $3 ceiling. [runs/20261203-close-facts-pairs/result.json](runs/20261203-close-facts-pairs/result.json) records $0.120982080 for 200 calls under a $1 ceiling.
 - **Current mod build.** `runs/20261126-bin-build/bin.dll`, with [provenance](runs/20261126-bin-build/provenance.json). It exists only in `runs/`. The five Viewport episodes of November 27 used it. The second intervention and the interrupted Viewport episode used `runs/20261125-growth-build/growth.dll`. The five episodes of the first intervention used `runs/20261125-ready-build/ready.dll`. Baseline episodes 3 to 6 used `runs/20261124-levelup-build/levelup.dll`, and runs before that used `runs/20261120-seated-build/seated.dll`.
 - **Preserved save.** `runs/20261114-one-day-retry/pair/starting-save/` holds the Spring 1 save that the comparisons start from.
 - **Reproducibility limits.** Older pilots did not record enough source provenance. The mod build depends on installed game assemblies and a helper recovered from a released DLL.

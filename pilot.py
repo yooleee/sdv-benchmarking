@@ -103,6 +103,11 @@ FACTS_GUIDE = ("The notebook includes observed, a count for each day of what the
                "tiles that changed in that way, refills counts the times an item's water_left rose, and "
                "action_results counts the game's own reports. It records what changed and says nothing "
                "about what is left to do.")
+# Agreed with the owner on December 3, 2026. In the replay of that day a planting step was
+# closed with two seeds in hand, and the day's facts in another field did not change the
+# decision that followed. This puts the runner's count on the same line as the model's close.
+CLOSE_FACTS_GUIDE = ("A closed step also shows observed_while_open, the game runner's count of what changed "
+                     "between the turn the step was added and the turn it was closed.")
 GRID_GUIDE = ("Your notebook.exploration_grid is a record of what you have already seen in "
                "the current area during this trial. Use it to recall places you have explored. "
                "Terrain and routes beyond the tiles you have observed remain unknown to the grid. "
@@ -178,6 +183,8 @@ def notebook_instructions(features):
         parts.append("Null keeps it unchanged.")
         if features.steps:
             parts.append(STEP_GUIDE)
+        if features.close_facts:
+            parts.append(CLOSE_FACTS_GUIDE)
     if features.recent_actions:
         parts.append(HISTORY_GUIDE)
     if features.step_log:
@@ -1321,6 +1328,62 @@ def add_facts(observed, line, before):
     return [ordered if item is entry else item for item in observed]
 
 
+def facts_while_open(lines, step):
+    """
+    Count what the runner saw change while one closed step was open.
+
+    Args:
+        lines: The episode's step-log lines so far, oldest first, as (line, before) pairs.
+            before holds the money and inventory the action was taken from (see add_facts).
+        step: The closed step, with its added_turn, added_day and closed_turn.
+
+    Returns:
+        Facts in the shape of the observed field, one entry per day, counted over the
+        actions from the turn the step was added through the turn it was closed.
+
+    Why:
+        A close is the model's claim. The runner does not judge it. It puts its own count
+        beside the claim, from the same lines and the same function as the day's facts, so
+        the same guard holds: nothing is counted that the model was not shown. Both end
+        turns are counted. The action sent with the add was taken with the step in mind.
+        The action sent with the close is usually the one that finishes the step: in the
+        replay of December 3 four of five gift steps were closed by the action that took
+        the seeds, and a span that left it out would have shown them as empty. The day
+        the step was added is always listed, so a step with nothing counted reads as open
+        and empty, not as unknown.
+    """
+    observed = add_day([], step["added_day"])
+    for line, before in lines:
+        if step["added_turn"] <= line["turn"] <= step["closed_turn"]:
+            observed = add_facts(observed, line, before)
+    return observed
+
+
+def stamp_closed_steps(listed, lines, turn):
+    """
+    Give each step closed on this turn its count of what changed while it was open.
+
+    Args:
+        listed: The step list after this turn's edit.
+        lines: The episode's step-log lines, including this turn's when its action ran.
+        turn: The turn just played.
+
+    Returns:
+        A new step list in which the steps closed on this turn carry observed_while_open.
+        Steps closed earlier keep the count they were given.
+
+    Why:
+        The count must include the closing action, whose result exists only after it has
+        run, so the stamp is written here and not when the edit is applied. The model
+        first sees a closed step on the next turn, by which time the stamp is in place.
+        The trace's dispatch event is written before the action and so holds the close
+        without the stamp. The next request's notebook holds it with the stamp.
+    """
+    closed = [{**step, "observed_while_open": facts_while_open(lines, step)} if step["closed_turn"] == turn else step
+              for step in listed["closed"]]
+    return {**listed, "closed": closed}
+
+
 def calendar(state, previous, stop_day=STOP_DAY):
     """
     Validate that the date advanced normally and report whether the episode's last morning arrived.
@@ -1507,6 +1570,9 @@ def run_agent(client, decide, record, *, limit, delay, start_check, reached_goal
     notebook = empty_notebook(steps=features.steps)
     # The runner's count of what changed each day. Never written by the model.
     observed = []
+    # Every action's line with the money and inventory it started from, kept for the whole
+    # episode only when closed steps show what changed while they were open.
+    lines = [] if features.close_facts else None
     if exploration is not None:
         exploration.observe(state, 0)
     map_requested = False
@@ -1626,7 +1692,12 @@ def run_agent(client, decide, record, *, limit, delay, start_check, reached_goal
         # One line serves both the log and the facts, so the facts cannot count anything
         # a log line would not show. The line is built even when the log itself is off.
         line = (log_line(action, state, after, effects, details, dropped)
-                if features.step_log or features.observed_facts else None)
+                if features.step_log or features.observed_facts or features.close_facts else None)
+        if lines is not None:
+            # Not the whole observation: a Viewport world lists hundreds of tiles a turn.
+            lines.append((line, {"money": state["money"], "inventory": state["inventory"]}))
+            # After the action, so a step closed with the action that finished it shows that action.
+            notebook = {**notebook, "steps": stamp_closed_steps(notebook["steps"], lines, turn)}
         if features.observed_facts:
             observed = add_facts(observed, line, state)
         if features.step_log:
