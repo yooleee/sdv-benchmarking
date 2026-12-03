@@ -130,7 +130,7 @@ SDV-run's two step-list replays showed the model rewriting its steps on 73% of t
 
 **Hosted API or open weights.** Every memory design found here is text placed in the prompt by client code. None depends on log probabilities, hidden states or state kept by the provider. The Claude starter uses tool calling, image input and prompt caching, and caching only lowers cost. A hosted model therefore does not limit which of these designs SDV-run can use. It limits cost per call and rules out training. Open weights would add fine-tuning, constrained decoding and cache reuse, but the evidence on small models is poor. LLaMA-3.2-3B scored 0.0 on Orak's Stardew task in every configuration, every model of 8B or less scored 0 on its Pokémon task, and the PokéAgent paper states that "No open-source model has completed a Pokémon RPG with harness support."
 
-**Three ingredients SDV-run lacks.** They recur in the harnesses that got furthest in both games.
+**Three ingredients SDV-run lacks.** They recur in the harnesses that got furthest in both games. All three were built on December 3, 2026, with the second applied to the step list and not to the plan ([results](PROGRESS.md#the-amended-notebook-add-or-close-steps-a-step-log-and-observed-facts-december-3)).
 
 1. A longer log of past steps that the runner writes and the model cannot rewrite.
 2. Memory that changes at intervals, not with every action.
