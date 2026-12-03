@@ -67,15 +67,15 @@ SDV-run's notebook holds one plan of at most 300 characters that the model repla
 | --- | --- | --- | --- |
 | [Voyager](https://github.com/MineDojo/Voyager/blob/main/voyager/agents/curriculum.py) | Completed tasks, failed tasks, a skill library | The harness appends. The model cannot edit | Both lists are shown in every task proposal. A separate critic decides completion |
 | [Generative Agents](https://arxiv.org/abs/2304.03442) | An append-only stream of observations, reflections and plans | Appended, then retrieved by recency, importance and relevance | A day plan is broken down from day to hour to minutes. The current action is held apart. No completion record |
-| [Cradle](https://arxiv.org/abs/2403.03186) | The last five steps, one running summary, a skill store | The summary is replaced each step | The assigned task is a fixed prompt field |
-| [StarDojo](https://github.com/WeihaoTan/StarDojo/blob/main/agent/stardojo/memory/local_memory.py) | Rolling buckets, one summary, a subtask and a long-horizon task | The summary is replaced | Target task, previous subtask and summary are separate fields. The model must first judge whether the previous subtask finished, and reuse it if not |
-| [StardewAutoPilot](https://github.com/578287897/StardewAutoPilot/blob/main/agent/autopilot.py) | A strategy file (1,500 characters), the last 30 lessons, a daily plan of 3 to 6 ordered goals | The strategy is rewritten only at night. Lessons are appended. The plan is fixed for the day | Milestones are evaluated from game state, not from the model's memory |
+| [Cradle](https://arxiv.org/abs/2403.03186) | Five steps stored per field, of which the Stardew prompts read one. One running summary and a skill store | The model rewrites the summary on every step, inside its task-inference call | The assigned task is a fixed prompt field. The model judges whether its own subtask finished |
+| [StarDojo](https://github.com/WeihaoTan/StarDojo/blob/main/agent/stardojo/memory/local_memory.py) | As published and by default: the action and image of the previous step only. Rolling buckets, a summary and a subtask exist behind flags that default to off | With the flags on, the model replaces the summary | The environment's evaluator decides task completion. With task inference on, the model must first judge whether the previous subtask finished, and reuse it if not |
+| [StardewAutoPilot](https://github.com/578287897/StardewAutoPilot/blob/main/agent/autopilot.py) | A strategy file, the last 30 lessons, a daily plan and an action script for the whole day | The strategy is rewritten only at night. Its 1,500-character limit is stated in the prompt and not enforced. Lessons are appended. The plan and script are written the night before and rewritten after a failed action, at most three times a day | Milestones are evaluated from game state, not from the model's memory. The names of finished milestones are shown in the nightly prompts |
 | [BlindWhaleFarmer](https://github.com/Darianliu23/dsh-stardew-blind-whale-farmer/blob/main/BlindWhaleFarmer/Agent.cs) | One notes string of 1,200 characters | Replaced whole through a tool | None. This is SDV-run's design at four times the size |
-| [CSXizhang/star](https://github.com/CSXizhang/star/blob/main/runtime/src/stardew_ai_runtime/companion_memory.py) | Typed entries with ids, a goal and a completed list | Appended, superseded or revoked, with history kept | Events are written only by the system on a real success. Superseded entries are not shown |
+| [CSXizhang/star](https://github.com/CSXizhang/star/blob/main/runtime/src/stardew_ai_runtime/companion_memory.py) | Typed entries with ids, and goals with a status | Appended, superseded or revoked, with history kept on disk | Events are written only by the system on a real success, and the three most recent are shown. Superseded entries, completed goals and cancelled goals are not shown. The model sees only a count of archived tasks |
 | [Vending-Bench](https://arxiv.org/abs/2502.15840) | A scratchpad, a key-value store, a vector store | The model reads, writes and deletes | None |
 | barebones-ai-village (a separate local project by this author) | Per-agent reflections and shared decisions across sessions, and a newer store of records the model creates, revises and discards | Appended at session end by the environment, or edited one record at a time | The goal is a prompt section the model cannot edit |
 
-Reported evidence is thin. Voyager lost 73% of its items without its completion check. Generative Agents scored lower without reflection and lower again without planning. Vending-Bench found that a larger history performed worse and that using memory tools made no difference. StarDojo's paper attributes 21% of errors to long-term planning, where the model "abandons plans prematurely" and "hallucinates task progress". The Stardew open-source projects report no measurements. barebones-ai-village found that a chronological log did not show which commitment was current, and that a stored belief of completion suppressed later work. It established no causal benefit from memory.
+Reported evidence is thin. Voyager lost 73% of its items without its completion check. Generative Agents scored lower without reflection and lower again without planning. Vending-Bench found that a larger history performed worse and that using memory tools made no difference. StarDojo's paper attributes 21% of GPT-4.1's blocking errors to long-term planning, where the model "often abandons plans prematurely and switches strategies inconsistently". It files "hallucinates task progress" under multimodal reasoning, also 21%. The Stardew open-source projects report no measurements. barebones-ai-village found that a chronological log did not show which commitment was current, and that a stored belief of completion suppressed later work. It established no causal benefit from memory.
 
 Four patterns recur and could transfer to the notebook.
 
@@ -84,7 +84,59 @@ Four patterns recur and could transfer to the notebook.
 - **Have the harness record completion from observed effects** (Voyager, star, StardewAutoPilot). This fits SDV-run's checking of claims against effects. Two cautions apply. A recurring task such as daily watering needs a different state from a task done once. The record must state facts the model could observe, not progress against the evaluator's criterion.
 - **Edit one item at a time** (star, Voyager). This costs a larger action schema and more ways for an action to be rejected.
 
-A larger free-text note alone has no supporting evidence. Not verified: Orak's memory, which rests on this document only, and which StarDojo configuration produced its published numbers, since the repository's task inference and reflection sit behind flags that default to off. The papers were read through a summarising fetch of their opening part.
+A larger free-text note alone has no supporting evidence. The papers were read through a summarising fetch of their opening part. Five statements in this section were corrected on December 2 after the re-reading below: the Cradle, StarDojo, StardewAutoPilot and star rows, and the placement of StarDojo's "hallucinates task progress". Orak's memory and StarDojo's published configuration, both unverified here before, are settled below.
+
+### Step history and the fate of old text (surveyed December 2, 2026)
+
+SDV-run's two step-list replays showed the model rewriting its steps on 73% of turns and treating the list as a strong anchor whether it was right or wrong ([results](PROGRESS.md#the-notebooks-step-list-and-a-measure-of-dropped-steps-december-1)). That raised a narrower question than the survey above: what does the model see of its own past steps, and what happens to a goal or note once it is finished or replaced? Every work above was read again in source and in its paper, and the search was widened to public harnesses for Pokémon. Nothing was executed.
+
+**Stardew Valley and general agents.** SDV-run shows the results of its last five actions.
+
+| Work | Past steps the model sees | Finished or replaced text |
+| --- | --- | --- |
+| [Voyager](https://github.com/MineDojo/Voyager/blob/main/voyager/agents/curriculum.py) | The previous round only, for at most four rounds per task | Code appends each task name to a completed or failed list. Both lists are shown in full, without a cap, in every task proposal. The acting call and the critic never see them |
+| [Generative Agents](https://github.com/joonspk-research/generative_agents) | No transcript. Up to 30 retrieved memories | Schedules are overwritten in place. Past actions stay in the stream and return only if retrieved |
+| [Cradle](https://github.com/BAAI-Agents/Cradle) | One previous action and reflection, two screenshots, and the running summary | A replaced subtask is shown once more as the previous subtask and then dropped. Finished work survives only if the model carries it into the next summary |
+| StarDojo | One previous action and image, in the paper and in the default code | Nothing is kept for the model |
+| [Orak](https://github.com/krafton-ai/Orak), Stardew | One previous action, one reflection on it, the current subtask and the current state | Everything older is stored and never shown. A vector store exists and is unused for Stardew |
+| StardewAutoPilot | The last 8 step lines when acting, 15 when writing the next day's script, 40 in the nightly review. Code writes each line | Earlier plans, scripts and reviews are never shown again. Old strategies are filed and not read back |
+| BlindWhaleFarmer | The last 25 to 36 lines of thoughts and tool results, written by code | Notes are replaced whole. Lines fall out of the window |
+| [duckxy166](https://github.com/duckxy166/stardew-ai-agent) | A growing transcript of the whole in-game day, reset each morning or past 240,000 characters | A rewritten plan section replaces the old text. Lessons and notes are append-only, and the last 60 lines are shown |
+| star | Kept by the external agent program's own session and its compaction | See the table above |
+| Vending-Bench | The last 30,000 tokens of history, verbatim | Older history falls out. Notes return only if the model reads them |
+
+**Pokémon harnesses.** Each row says whether it rests on code that was read (C), on the harness author or model maker (P), or on third-party write-ups (S). Web pages were read through a summarising fetch, so quoted wording is close and not exact.
+
+| Harness | Step history | Persistent memory | Who checks progress |
+| --- | --- | --- | --- |
+| [Claude Plays Pokémon, starter repository](https://github.com/davidhershey/ClaudePlaysPokemonStarter) (C) | A growing conversation. At 30 messages the same model writes a summary, which replaces all of it | None beyond the summary | Nobody. Badges, location and inventory are read from game memory and shown on every step |
+| Claude Plays Pokémon, the stream (P, S) | The same | A knowledge base the model writes, always in the prompt. Later one file of 32,000 tokens edited by string replacement, then several files ([changelog](https://docs.google.com/document/u/1/d/e/2PACX-1vRIsu2pLI21W4KjfYbN13or8E-8cvJYw570wGMEp4UQU63ZhEh9FPGgj2ark8Yk7Vyrtt9MWq3jnn4h/pub)) | A second "critic" instance reviewed the notes in one run (S). The changelog records the removal of the tooling that told the model it was stuck |
+| Gemini Plays Pokémon ([about page](https://rentry.co/gpp-about-20250612), [Google's report](https://arxiv.org/abs/2507.06261)) (P) | A summary about every 100 turns, compressed again every 1,000 | Map memory kept by the harness, later a notepad the model writes | A second instance critiques every 25 turns |
+| [GPT Plays Pokémon, FireRed](https://github.com/Clad3815/gpt-play-pokemon-firered) (C) | A summary at 120 steps or 250,000 tokens. After ten summaries they are merged into one | A key-value memory the model writes and deletes, always in the prompt | The same model criticises itself every 55 steps. The harness also marks progress from game memory, and whether the model sees that list was not confirmed |
+| Orak, Pokémon (C) | The last 20 steps, summarised again by a model call on every step | A vector store written automatically, with no edit or delete | A reflection call on every step |
+| [PokéAgent Challenge](https://arxiv.org/abs/2603.15563) (P) | Compacted past about 20 turns | A retrieved knowledge base | A separate agent that "independently checks whether objectives are truly complete" |
+
+**What the two tables show.**
+
+- **Old text is lost almost everywhere.** Only Voyager keeps finished and failed task names in view, and code writes that list, not the model. No harness keeps a rewritten note visible. They rely on a longer verbatim window and on facts read from game state.
+- **No other work lets the acting model rewrite its memory on every action.** Cradle and Orak rewrite a summary or subtask each step in a separate call. The Pokémon harnesses summarise every 30 to 120 steps. SDV-run's notebook invites an edit with every action, and the model takes it.
+- **SDV-run's window of past steps is short.** Five action results compare with 8 to 40 lines in StardewAutoPilot, 25 to 36 in BlindWhaleFarmer, a whole day in duckxy166 and 30 to 120 steps in the Pokémon harnesses.
+- **The failures match SDV-run's.** Write-ups of one Claude run describe it deleting its Mt. Moon notes, recording the area as cleared and then losing battles on purpose at least eight times (S). Google's report says goals and summaries become "poisoned" with misinformation that takes a very long time to undo (P). The PokéAgent paper lists "memory corruption cascades" and "excessive plan commitment" (P). These are the wrong anchors seen in episodes 2 and 5 of the chained replay.
+- **A critic is not a reliable guard.** The Gemini developer writes that its guidance "can often be incorrect" (P), one comparison found a critic repeating the main model's hallucinations (S), and the Claude harness removed its stuck detection (P).
+- **Game state is the common guard.** The GPT harness tells its summary to treat game memory as authoritative and to mark each claim as confirmed, inferred or unknown (C). PokéAgent verifies objectives separately. StardewAutoPilot, Voyager and star record completion from results. None of these guards was measured in isolation.
+- **Notes held in the prompt were used more than notes the model had to load.** The Claude harness author reports this, and that one always-visible file worked better than a dictionary (P).
+
+**Measurements.** Orak's Stardew scores with GPT-4o were 34.5 zero-shot, 15.6 with reflection, 54.9 with planning and 81.4 with both (Table 4). Its Pokémon scores moved far less, from 33.3 to 38.9. Cradle's ablation changes several modules at once. No work here measured memory alone, and none compared a visible completed list with its absence.
+
+**Hosted API or open weights.** Every memory design found here is text placed in the prompt by client code. None depends on log probabilities, hidden states or state kept by the provider. The Claude starter uses tool calling, image input and prompt caching, and caching only lowers cost. A hosted model therefore does not limit which of these designs SDV-run can use. It limits cost per call and rules out training. Open weights would add fine-tuning, constrained decoding and cache reuse, but the evidence on small models is poor. LLaMA-3.2-3B scored 0.0 on Orak's Stardew task in every configuration, every model of 8B or less scored 0 on its Pokémon task, and the PokéAgent paper states that "No open-source model has completed a Pokémon RPG with harness support."
+
+**Three ingredients SDV-run lacks.** They recur in the harnesses that got furthest in both games.
+
+1. A longer log of past steps that the runner writes and the model cannot rewrite.
+2. Memory that changes at intervals, not with every action.
+3. Completion taken from game state, not from the model's claim.
+
+**Limits of this reading.** No public source for the Gemini harness was found, so its notepad limits are unverified. The Claude stream after the starter repository is known from the author's changelog, interviews read through write-ups, and observers. The source of the GPT harness for Red and Crystal was not found, and the related FireRed repository was read in its place. The Vending-Bench agent was read in the paper only. StarDojo's Figure 5 and Orak's figure-only prompts were not read.
 
 ## Open-source projects
 
@@ -112,7 +164,7 @@ The open problems come from the November 13 review, now recorded in [roadmap.md]
 | [pendel001/NagiBridge-Remix](https://github.com/pendel001/NagiBridge-Remix) | Python MCP, C# HTTP mod | The AI plays as a second farmhand process joined over local multiplayer. Numbered action menu, 153 tools. PolyForm Noncommercial |
 | [Hunter-Thompson/stardew-mcp](https://github.com/Hunter-Thompson/stardew-mcp) | Go MCP, C# mod over WebSocket | Observes ±10 tiles, 11 tools with A* movement, no pause, no agent loop in the current code, no tests or license |
 | [amarisaster/StardewValley-MCP](https://github.com/amarisaster/StardewValley-MCP) | Node MCP, C# mod over a file queue | AI companions driven by scripted state machines, fire-and-forget replies. Apache-2.0 |
-| [krafton-ai/Orak](https://github.com/krafton-ai/Orak) | Python MCP, closed-source state mod | The agent chooses macros backed by keyboard and mouse inputs. The game pauses during inference. The prompt shows prior actions and refreshed state. MIT |
+| [krafton-ai/Orak](https://github.com/krafton-ai/Orak) | Python MCP, closed-source state mod | The agent chooses macros backed by keyboard and mouse inputs. The game pauses during inference. The prompt shows the one previous action and a refreshed state. MIT |
 | [Lixeer/ValleyServer](https://github.com/Lixeer/ValleyServer) | C# dedicated server with a ValleyWhale MCP mod | Its MCP configuration matches BlindWhaleFarmer word for word. Which came first is unknown. Apache-2.0 |
 | [vehemont/sdv-mcp](https://github.com/vehemont/sdv-mcp) | Python | Reads save files only, 58 tools. Each result carries a freshness stamp so the model can detect stale data. MIT |
 
@@ -165,4 +217,5 @@ The open problems come from the November 13 review, now recorded in [roadmap.md]
   - the ValleyWhale duplication
   - Pluto0508's PPO trainer and reward
 - **Paper claims:** checked against arXiv abstracts. Orak's fine-tuning details and StarDojo's RL statements were read from the papers' HTML. Orak's RL appendix was not reached in full.
+- **Re-reading of December 2:** six parallel readers covered the memory and step history of every work in the two memory sections, in source through `gh api` and in each paper's HTML. StarDojo was also read in the local checkout. Two more readers covered the Pokémon harnesses through web search and public repositories.
 - **RL scan:** keyword-based. A project could train a model without naming it in its README or file names.
