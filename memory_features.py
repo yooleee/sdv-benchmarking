@@ -13,6 +13,10 @@ class MemoryFeatures:
     tile_links: bool = True
     # Off by default, and last, so every recorded condition and positional call is unchanged.
     steps: bool = False
+    # A longer record of past actions that the runner writes, shown in place of recent_actions.
+    step_log: bool = False
+    # Counts for each day of what the runner saw change after the model's actions.
+    observed_facts: bool = False
 
     def __post_init__(self):
         if self.tile_links and not self.findings:
@@ -20,6 +24,9 @@ class MemoryFeatures:
         # The step list is described to the model as what lies beyond the plan's step in hand.
         if self.steps and not self.current_plan:
             raise ValueError("Steps require current_plan.")
+        # One record of past actions at a time, so the same action is never described twice.
+        if self.step_log and self.recent_actions:
+            raise ValueError("The step log takes the place of recent_actions. Turn recent_actions off.")
 
 
 # Memory settings shared by the paired free-play comparisons: every feature on, including

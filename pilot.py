@@ -42,23 +42,67 @@ DEFAULT_REPLY = "Message received"  # StarDojo's reply when an action returns no
 NOTE_LIMIT = 300
 FINDING_SLOTS = 4
 FINDING_LIMIT = 160
-# The step list holds what the model means to do beyond the step in hand. Six short slots,
-# against a plan whose median was one sentence of 104 to 128 characters.
-STEP_SLOTS = 6
-STEP_LIMIT = 80
+# The step list holds what the model means to do beyond the step in hand. The model may
+# add a step or close one, never reword one: in the replay of December 1 it rewrote its
+# steps on 73% of turns. At most six are open, and the ten most recently closed stay in
+# view. 100 characters: of 788 step texts in that replay none was longer, and 20 were
+# dropped at the earlier limit of 80.
+STEP_OPEN_LIMIT = 6
+STEP_CLOSED_SHOWN = 10
+STEP_LIMIT = 100
 TILE_GUIDE = (
     "For a tile finding, put the currently listed absolute {x,y} coordinates in tiles; "
     "use an empty list for general findings. Each link keeps its area, facts at writing, latest "
     "observed facts, and last observed change. New observations can supersede a finding."
 )
-# Agreed with the owner on December 1, 2026. It states how the list behaves and does not
+# Agreed with the owner on December 2, 2026. It states how the list behaves and does not
 # tell the model to use it, so that a list of tasks does not turn play into a script.
-STEP_GUIDE = ("Steps hold what you mean to do beyond the step in hand. Each stays as written, with its "
-              "turn and day, until you change it, so replacing current_plan does not erase it.")
+STEP_GUIDE = ("Steps hold what you mean to do beyond the step in hand. A step cannot be reworded once "
+              "added. Closing a step keeps it in view with the turn and day it was closed, and the ten "
+              "most recently closed are shown. Replacing current_plan does not change the steps.")
 HISTORY_GUIDE = ("The notebook includes recent_actions, the last five action results. "
                  "For use and interact, effects.target names the tile acted on and its facts, "
                  "and no_observed_change means nothing visible changed. action_result, when "
                  "present, is the game's own report of the outcome.")
+# The step log stands in place of recent_actions when that feature is on. The survey of
+# December 2 found five action results short beside the 8 to 120 past steps other
+# harnesses show, and found that the ones that got furthest let code write the record.
+STEP_LOG_LINES = 100
+# A guard, not a tuned value: no action in the five Viewport episodes changed more than two.
+LOG_TILE_LIMIT = 4
+# Agreed with the owner on December 3, 2026. "The tile the action was aimed at" holds in
+# every observation mode, so this text needs no per-mode rewording.
+LOG_GUIDE = ("The notebook includes step_log, a record of your last 100 actions that the game runner "
+             "writes, oldest first. You cannot edit it. Each line gives the turn, day and time after the "
+             "action, the action, and what changed: position, location, energy, money, items (change in "
+             "count by name), water_left, menu (the type now showing, with the text of a dialogue) and "
+             "tiles (each changed tile with its changed fields). For use and interact, target is the tile "
+             "the action was aimed at. no_observed_change means nothing visible changed, and target_facts "
+             "then describes that tile. action_result, when present, is the game's own report of the "
+             "outcome. A line with rejected is an action that was refused, with the reason.")
+# What happened is taken from game state and not from the model's notes. The survey of
+# December 2 found this the common guard in the harnesses that got furthest. The four
+# named tile changes are read from a step-log line's tile, which holds only the fields
+# that changed, so "crop" present and not null means a crop appeared on that tile.
+# Named, not generic (owner's decision, December 3, 2026): what the model reads should
+# be explicit. A new mechanic adds a row here.
+TILLED_SOIL = "StardewValley.TerrainFeatures.HoeDirt"
+TILE_FACTS = (
+    ("tilled", lambda tile: tile.get("terrain") == TILLED_SOIL),
+    ("planted", lambda tile: tile.get("crop") is not None),
+    ("watered", lambda tile: tile.get("watered") is True),
+    ("crops_removed", lambda tile: "crop" in tile and tile["crop"] is None),
+)
+# The order a day's entry is shown in, whatever order its counts first appeared.
+FACT_ORDER = ("day", "items", "money_change", *(name for name, _ in TILE_FACTS), "refills", "action_results")
+# Agreed with the owner on December 3, 2026. It names what changed and never what
+# remains, which would be the evaluator's measure of work left undone.
+FACTS_GUIDE = ("The notebook includes observed, a count for each day of what the game runner saw change "
+               "after your actions. You cannot edit it. items counts each item gained and lost by name, "
+               "money_change is the change in money, tilled, planted, watered and crops_removed count "
+               "tiles that changed in that way, refills counts the times an item's water_left rose, and "
+               "action_results counts the game's own reports. It records what changed and says nothing "
+               "about what is left to do.")
 GRID_GUIDE = ("Your notebook.exploration_grid is a record of what you have already seen in "
                "the current area during this trial. Use it to recall places you have explored. "
                "Terrain and routes beyond the tiles you have observed remain unknown to the grid. "
@@ -117,8 +161,8 @@ def notebook_instructions(features):
         names.append("a current_plan (300 characters)")
         edits.append("current_plan can replace the plan")
     if features.steps:
-        names.append("six steps (slots 0–5, 80 characters each)")
-        edits.append("step_updates can write any number of step slots")
+        names.append(f"a list of steps (at most six open, {STEP_LIMIT} characters each)")
+        edits.append("step_updates can add steps and close open steps by id")
     if features.findings:
         names.append("four retained findings (slots 0–3, 160 characters each)")
         edits.append("finding_update can write one slot with a short observation grounded in an earlier turn")
@@ -136,6 +180,10 @@ def notebook_instructions(features):
             parts.append(STEP_GUIDE)
     if features.recent_actions:
         parts.append(HISTORY_GUIDE)
+    if features.step_log:
+        parts.append(LOG_GUIDE)
+    if features.observed_facts:
+        parts.append(FACTS_GUIDE)
     return " ".join(parts)
 
 
@@ -210,14 +258,15 @@ def tool(name, description, features=MemoryFeatures(), **fields):
             {"type": "object", "properties": props, "required": list(props), "additionalProperties": False},
         ]}
     if features.steps:
-        # A list, so a whole day's steps can be written in one action. Its length and
-        # repeated slots are checked in validate, not here, so the schema stays within
-        # the keywords the existing fields already use.
-        step = {"slot": {"type": "integer", "enum": list(range(STEP_SLOTS))}, "text": {"type": "string"}}
+        # Two lists, so a whole day's steps can be added in one action and a finished step
+        # closed in the same action that adds the next. There is no way to say "reword".
+        # Lengths, ids and the open limit are checked in validate, not here, so the schema
+        # stays within the keywords the existing fields already use.
+        step = {"add": {"type": "array", "items": {"type": "string"}},
+                "close": {"type": "array", "items": INTEGER}}
         fields["step_updates"] = {"anyOf": [
             {"type": "null"},
-            {"type": "array", "items": {"type": "object", "properties": step, "required": list(step),
-                                        "additionalProperties": False}},
+            {"type": "object", "properties": step, "required": list(step), "additionalProperties": False},
         ]}
     return {"name": name, "type": "function", "description": description, "strict": True,
             "parameters": {"type": "object", "properties": fields, "required": list(fields),
@@ -626,35 +675,47 @@ def checked_finding(finding, fields, world):
     return finding
 
 
-def checked_steps(steps):
+def checked_steps(edit, listed):
     """
-    Check one proposed list of step edits.
+    Check one proposed step edit against the list it would change.
 
     Args:
-        steps: The model's step_updates value, already known not to be None.
+        edit: The model's step_updates value, already known not to be None.
+        listed: The notebook's steps as they stand, {"open": [...], "closed": [...], "next_id": int}.
 
     Returns:
-        The same list when every edit is valid, or None for an empty list, which edits nothing.
+        The same edit when it is valid, or None when both of its lists are empty, which
+        edits nothing.
 
     Why:
-        The list is accepted or dropped whole. Applying the valid part of a faulty list
-        would leave the notebook in a state the model did not ask for and was not told about.
+        The edit is accepted or dropped whole. Applying the valid part of a faulty edit
+        would leave the notebook in a state the model did not ask for and was not told
+        about. Every rule lives here, so there is one place a step edit can be refused,
+        and each refusal names its own reason because the model is shown it.
     """
-    problem = ValueError(f"Step updates require at most {STEP_SLOTS} edits, each with a different slot "
-                         f"0–{STEP_SLOTS - 1} and at most {STEP_LIMIT} characters of text.")
-    if not isinstance(steps, list) or len(steps) > STEP_SLOTS:
-        raise problem
-    for step in steps:
-        if (not isinstance(step, dict) or step.keys() != {"slot", "text"}
-                or type(step["slot"]) is not int or step["slot"] not in range(STEP_SLOTS)
-                or not isinstance(step["text"], str) or len(step["text"]) > STEP_LIMIT):
-            raise problem
-    if len({step["slot"] for step in steps}) != len(steps):
-        raise problem
-    return steps or None
+    if (not isinstance(edit, dict) or edit.keys() != {"add", "close"}
+            or not isinstance(edit["add"], list) or not isinstance(edit["close"], list)):
+        raise ValueError("Step updates require an add list of texts and a close list of ids.")
+    closing = edit["close"]
+    open_ids = {step["id"] for step in listed["open"]}
+    # type() and not isinstance: True is an int in Python and must not close step 1.
+    if any(type(step_id) is not int or step_id not in open_ids for step_id in closing):
+        raise ValueError("A step can be closed only by the id of an open step.")
+    if len(set(closing)) != len(closing):
+        raise ValueError("A step cannot be closed twice in one update.")
+    adding = edit["add"]
+    if any(not isinstance(text, str) or not 1 <= len(text) <= STEP_LIMIT for text in adding):
+        raise ValueError(f"An added step requires 1 to {STEP_LIMIT} characters of text.")
+    # Closes apply before adds, so a step closed in this update no longer counts as open.
+    still_open = [step["text"] for step in listed["open"] if step["id"] not in closing]
+    if len(set(adding)) != len(adding) or any(text in still_open for text in adding):
+        raise ValueError("An added step must differ from every open step.")
+    if len(still_open) + len(adding) > STEP_OPEN_LIMIT:
+        raise ValueError(f"At most {STEP_OPEN_LIMIT} steps can be open. Close one before adding another.")
+    return edit if adding or closing else None
 
 
-def validate(response, state, *, decision_world=None, schemas=SCHEMAS, allowed_areas=None):
+def validate(response, state, *, decision_world=None, schemas=SCHEMAS, allowed_areas=None, steps=None):
     """Decode exactly one allowed model action and check its arguments against the observed world.
 
     Return (name, arguments, notebook edit, dropped edits). Ground links in decision_world,
@@ -667,6 +728,10 @@ def validate(response, state, *, decision_world=None, schemas=SCHEMAS, allowed_a
     own. A menu observation lists no tiles, so a tile-linked finding sent with close_menu
     used to reject the whole action. An invalid action still raises ValueError, and then no
     edit is applied at all.
+
+    steps is the notebook's current step list. A step edit closes steps by id, so it can
+    only be judged against the list it would change. It is needed only when the step
+    list is on.
     """
     calls = [item for item in response["output"] if item.get("type") == "function_call"]
     if len(calls) != 1 or not isinstance(calls[0].get("name"), str) or calls[0]["name"] not in schemas:
@@ -690,13 +755,13 @@ def validate(response, state, *, decision_world=None, schemas=SCHEMAS, allowed_a
         except ValueError as exc:
             dropped.append({"field": "finding_update", "reason": str(exc), "proposed": finding})
             finding = None
-    steps = args.pop("step_updates", None)
-    if steps is not None:
+    step_edit = args.pop("step_updates", None)
+    if step_edit is not None:
         try:
-            steps = checked_steps(steps)
+            step_edit = checked_steps(step_edit, empty_steps() if steps is None else steps)
         except ValueError as exc:
-            dropped.append({"field": "step_updates", "reason": str(exc), "proposed": steps})
-            steps = None
+            dropped.append({"field": "step_updates", "reason": str(exc), "proposed": step_edit})
+            step_edit = None
     for k, value in args.items():
         if fields[k] == INTEGER and type(value) is not int:
             raise ValueError("Expected an integer.")
@@ -734,8 +799,13 @@ def validate(response, state, *, decision_world=None, schemas=SCHEMAS, allowed_a
         entries = menu.get(options.get(menu["type"]), [])
         if not 1 <= args["index"] <= len(entries):
             raise ValueError("Choose a listed one-based option.")
-    edit = None if plan is None and finding is None and steps is None else (plan, finding, steps)
+    edit = None if plan is None and finding is None and step_edit is None else (plan, finding, step_edit)
     return name, args, edit, dropped
+
+
+def empty_steps():
+    """Return a step list with nothing added yet. Ids start at 1 and only rise."""
+    return {"open": [], "closed": [], "next_id": 1}
 
 
 def empty_notebook(steps=False):
@@ -746,45 +816,92 @@ def empty_notebook(steps=False):
     """
     notebook = {"current_plan": "", "findings": [None] * FINDING_SLOTS}
     if steps:
-        notebook["steps"] = [None] * STEP_SLOTS
+        notebook["steps"] = empty_steps()
     return notebook
 
 
-def describe_step_edits(notebook, steps):
+def shown_steps(listed):
     """
-    Pair each step edit with the text it replaces, for the trace.
+    Return the part of the step list the model is shown.
 
     Args:
-        notebook: The notebook before the edit is applied.
-        steps: Validated step edits, each {slot, text}.
+        listed: The notebook's steps, {"open": [...], "closed": [...], "next_id": int}.
 
     Returns:
-        A list of {slot, text, replaced}, where replaced is the slot's earlier text or None.
+        {"open": [...], "closed": [...]}, the same entries without the runner's counter.
 
     Why:
-        The model can overwrite a step without doing it. Only the trace can show that a
-        written step vanished, and it needs the old text beside the new to do so.
+        next_id is the runner's bookkeeping. The model closes steps by the ids it can see
+        and never chooses an id, so the counter would be noise in every request.
     """
-    return [{**step, "replaced": (notebook["steps"][step["slot"]] or {}).get("text")} for step in steps]
+    return {"open": listed["open"], "closed": listed["closed"]}
+
+
+def step_changes(notebook, turn):
+    """
+    List the steps added and closed on one turn, for the trace.
+
+    Args:
+        notebook: The notebook after the turn's edit was applied.
+        turn: The turn of that edit.
+
+    Returns:
+        {"added": [...], "closed": [...]} with whole entries, or None when the turn
+        changed no step.
+
+    Why:
+        Only the ten most recently closed steps stay in the notebook. The trace must hold
+        every step in full, so that one which scrolled out of view can still be counted.
+        The runner stamps each entry with its turn, so the stamps identify this turn's work.
+    """
+    listed = notebook["steps"]
+    added = [step for step in listed["open"] if step["added_turn"] == turn]
+    closed = [step for step in listed["closed"] if step["closed_turn"] == turn]
+    return {"added": added, "closed": closed} if added or closed else None
+
+
+def update_steps(listed, edit, turn, day):
+    """
+    Apply a validated step edit: close first, then add.
+
+    Args:
+        listed: The step list before the edit.
+        edit: {"add": [text, ...], "close": [id, ...]}, already passed by checked_steps.
+        turn: The turn of the edit, stamped on every step it adds or closes.
+        day: The game day, stamped beside the turn.
+
+    Returns:
+        A new step list. The input is not changed.
+
+    Why:
+        The stamps are written here by the runner and nowhere by the model. A closed step
+        keeps its text and both pairs of stamps, which is what lets a later turn see that
+        a goal was already set and already closed.
+    """
+    closing = set(edit["close"])
+    closed = listed["closed"] + [{**step, "closed_turn": turn, "closed_day": day}
+                                 for step in listed["open"] if step["id"] in closing]
+    still_open = [step for step in listed["open"] if step["id"] not in closing]
+    next_id = listed["next_id"]
+    for text in edit["add"]:
+        still_open.append({"id": next_id, "text": text, "added_turn": turn, "added_day": day})
+        next_id += 1
+    # Oldest first. Older closed steps leave the notebook and stay in the trace.
+    return {"open": still_open, "closed": closed[-STEP_CLOSED_SHOWN:], "next_id": next_id}
 
 
 def update_notebook(notebook, edit, turn, day=None):
     """Apply a validated edit, preserving prior snapshots for trustworthy traces.
 
-    notebook is the last accepted memory, edit contains optional plan, finding and step
-    replacements, and turn dates the write. day is the game day, stored with each written
-    step. Unedited slots survive across days.
+    notebook is the last accepted memory, edit contains an optional plan, finding and step
+    edit, and turn dates the write. day is the game day, stamped on each step the edit
+    adds or closes. Steps survive across days.
     """
     if edit is None:
         return notebook
     plan, finding, steps = edit
     if steps is not None:
-        listed = notebook["steps"].copy()
-        for step in steps:
-            # An empty string clears the slot, the same convention as findings.
-            listed[step["slot"]] = ({"text": step["text"], "written_turn": turn, "written_day": day}
-                                    if step["text"] else None)
-        notebook = {**notebook, "steps": listed}
+        notebook = {**notebook, "steps": update_steps(notebook["steps"], steps, turn, day)}
     slots = notebook["findings"].copy()
     if finding is not None:
         entry = {"text": finding["text"], "written_turn": turn}
@@ -1050,6 +1167,160 @@ def describe_target(effects, before, after, direction):
     return described
 
 
+def log_line(action, before, after, effects, details, dropped):
+    """
+    Write one step-log line for a dispatched action: what changed, not what the world holds.
+
+    Args:
+        action: {"turn", "action", "args"} as dispatched.
+        before: Observation the action was taken from.
+        after: Observation after the action.
+        effects: Output of changes(before, after), with describe_target applied for use and interact.
+        details: The dispatcher's report, such as path_reply, action_result and sleep_selected.
+        dropped: Notebook edits dropped on this turn, as validate returned them.
+
+    Returns:
+        A dict with turn, day, time, action and args, then only the keys that apply.
+
+    Why:
+        A recent_actions entry repeats the whole inventory and whole tiles, up to 1,200
+        characters, which is affordable for five entries and not for a hundred. Every
+        fact here was already in that entry or in the observation, so the log shows the
+        model nothing new, only more of its own past.
+
+        Left out on purpose (owner's decision, December 3, 2026), to be restored if a
+        trace shows the model needed them:
+        - facing. The current facing is in the world.
+        - The target tile's facts before the action, except when nothing changed, where
+          they explain the failure. When something changed, tiles shows what.
+        A menu is reduced to its type, but a dialogue's text is kept, because nothing
+        else recalls what a past dialogue said.
+    """
+    line = {"turn": action["turn"], "day": after["day"], "time": after["time"],
+            "action": action["action"], "args": action["args"]}
+    for key in ("location", "position", "selected_slot", "money", "energy"):
+        if key in effects:
+            line[key] = effects[key]
+    if "inventory" in effects:
+        def held(world):
+            counts = Counter()
+            for item in world["inventory"]:
+                if item["name"]:
+                    counts[item["name"]] += item["quantity"]
+            return counts
+        old, new = held(before), held(after)
+        items = {name: new[name] - old[name] for name in sorted(old.keys() | new.keys()) if new[name] != old[name]}
+        if items:
+            line["items"] = items
+        def water(world):
+            return {item["name"]: item["water_left"] for item in world["inventory"] if "water_left" in item}
+        # By name, so a second container of water would not be confused with the first.
+        water_left = {name: left for name, left in water(after).items() if water(before).get(name) != left}
+        if water_left:
+            line["water_left"] = water_left
+    if "menu" in effects:
+        line["menu"] = effects["menu"]["type"]
+        if effects["menu"].get("dialogues"):
+            line["dialogue"] = effects["menu"]["dialogues"]
+    if "target" in effects:
+        line["target"] = effects["target"]["position"]
+    if "changed_tiles" in effects:
+        old_tiles = {tuple(tile["position"]): tile for tile in before["tiles"]}
+        tiles = []
+        for tile in effects["changed_tiles"]:
+            old = old_tiles[tuple(tile["position"])]
+            # A field the tile no longer has is shown as null, which differs from unchanged.
+            # The tile's own keys first, then the ones it lost: a list and not a set union,
+            # whose order would differ from one run of Python to the next.
+            keys = list(tile) + [key for key in old if key not in tile]
+            tiles.append({"position": tile["position"],
+                          **{key: tile.get(key) for key in keys if tile.get(key) != old.get(key)}})
+        line["tiles"] = tiles[:LOG_TILE_LIMIT]
+        if len(tiles) > LOG_TILE_LIMIT:
+            line["more_tiles_changed"] = len(tiles) - LOG_TILE_LIMIT
+    if effects.get("no_observed_change"):
+        line["no_observed_change"] = True
+        line["target_facts"] = effects["target"]["facts"]
+    # Settling is runner timing evidence, not model-facing action feedback.
+    line.update({key: value for key, value in details.items() if key not in ("camera_settle", "menu_settle")})
+    if dropped:
+        line["notebook_edit_dropped"] = [{"field": d["field"], "reason": d["reason"]} for d in dropped]
+    return line
+
+
+def add_day(observed, day):
+    """
+    Make sure the observed facts hold an entry for a day the model is playing.
+
+    Args:
+        observed: The facts so far, a list of one dict per day in day order.
+        day: The game day of the current observation.
+
+    Returns:
+        The same list when the day is present, otherwise a new list with {"day": day} added.
+
+    Why:
+        A day on which nothing changed must read as played and empty. Without its entry
+        it would look the same as a day not yet reached, and those are different facts.
+    """
+    if any(entry["day"] == day for entry in observed):
+        return observed
+    return observed + [{"day": day}]
+
+
+def add_facts(observed, line, before):
+    """
+    Add one step-log line's changes to the count for its day.
+
+    Args:
+        observed: The facts so far, a list of one dict per day in day order.
+        line: The action's step-log line, as log_line built it.
+        before: Observation the action was taken from. A line carries only the new money
+            and the new water level, so the amounts before are read from here.
+
+    Returns:
+        A new list. The entry for the line's day gains the line's item changes, money
+        change, named tile changes, refills and game report. Keys with nothing to count
+        are absent.
+
+    Why:
+        Completion is taken from game state and not from the model's claim. Every number
+        here is a sum over step-log lines, and a line restates an action result the model
+        was shown, so nothing can enter that the model could not have observed. A state of
+        the world, such as seeds still held or crops still dry, is not a change after an
+        action and so cannot be counted. That is what keeps the evaluator's measures out.
+        The line is dated by the observation after the action, so a payment that arrives
+        overnight is counted on the morning the model saw it.
+    """
+    observed = add_day(observed, line["day"])
+    entry = next(entry for entry in observed if entry["day"] == line["day"])
+    # Copied two levels deep, so an earlier request's recorded notebook is never changed.
+    new = {key: ({name: dict(count) if isinstance(count, dict) else count for name, count in value.items()}
+                 if isinstance(value, dict) else value) for key, value in entry.items()}
+    for name, change in line.get("items", {}).items():
+        counts = new.setdefault("items", {}).setdefault(name, {})
+        direction = "gained" if change > 0 else "lost"
+        counts[direction] = counts.get(direction, 0) + abs(change)
+    if "money" in line:
+        new["money_change"] = new.get("money_change", 0) + line["money"] - before["money"]
+    for tile in line.get("tiles", []):
+        for name, changed in TILE_FACTS:
+            if changed(tile):
+                new[name] = new.get(name, 0) + 1
+    # A refill is a water level that rose. Water spent is not counted here: the level is
+    # in every observation, and a pour that watered a crop is already counted as watered.
+    held_before = {item["name"]: item["water_left"] for item in before["inventory"] if "water_left" in item}
+    for name, left in line.get("water_left", {}).items():
+        if name in held_before and left > held_before[name]:
+            new["refills"] = new.get("refills", 0) + 1
+    # Only the game's own words are counted. None and other values are not a report.
+    if isinstance(line.get("action_result"), str):
+        results = new.setdefault("action_results", {})
+        results[line["action_result"]] = results.get(line["action_result"], 0) + 1
+    ordered = {key: new[key] for key in FACT_ORDER if key in new}
+    return [ordered if item is entry else item for item in observed]
+
+
 def calendar(state, previous, stop_day=STOP_DAY):
     """
     Validate that the date advanced normally and report whether the episode's last morning arrived.
@@ -1231,8 +1502,11 @@ def run_agent(client, decide, record, *, limit, delay, start_check, reached_goal
     has_collision = any("static_passable" in tile for tile in state["tiles"])
     record({"event": "initial", "state": state,
             "observation_version": state.get("coverage", {}).get("version", 2 if has_collision else 1)})
-    history = deque(maxlen=5 if features.recent_actions else 0)
+    # One record of past actions: the step log's compact lines, or the five whole results.
+    history = deque(maxlen=STEP_LOG_LINES if features.step_log else 5 if features.recent_actions else 0)
     notebook = empty_notebook(steps=features.steps)
+    # The runner's count of what changed each day. Never written by the model.
+    observed = []
     if exploration is not None:
         exploration.observe(state, 0)
     map_requested = False
@@ -1253,9 +1527,14 @@ def run_agent(client, decide, record, *, limit, delay, start_check, reached_goal
                 if features.findings:
                     memory["findings"] = notebook["findings"]
                 if features.steps:
-                    memory["steps"] = notebook["steps"]
+                    memory["steps"] = shown_steps(notebook["steps"])
                 if features.recent_actions:
                     memory["recent_actions"] = list(history)
+                if features.step_log:
+                    memory["step_log"] = list(history)
+                if features.observed_facts:
+                    observed = add_day(observed, before["day"])
+                    memory["observed"] = observed
                 if exploration is not None:
                     exploration.observe(before, turn)
                     memory["exploration_grid"] = exploration.grid(before["location"])
@@ -1307,18 +1586,19 @@ def run_agent(client, decide, record, *, limit, delay, start_check, reached_goal
             if any(state[k] != before[k] for k in ("day", "location", "position", "selected_slot", "menu", "inventory")):
                 raise ValueError("Game state changed before dispatch.")
             name, args, edit, dropped = validate(response, state, decision_world=before, schemas=schemas,
-                                                 allowed_areas=allowed_areas)
+                                                 allowed_areas=allowed_areas, steps=notebook.get("steps"))
         except ValueError as exc:
             notebook = observe_findings(notebook, state, turn)
             rejected = {"turn": turn, "rejected": str(exc)}
             if exploration is not None:
                 exploration.observe(state, turn)
-            history.append(rejected)
+            history.append({"turn": turn, "day": state["day"], "time": state["time"], "rejected": str(exc)}
+                           if features.step_log else rejected)
             record({"event": "rejected", **rejected, "state": state})
             continue
-        # Read against the notebook as it stands before the edit, so the trace shows what was replaced.
-        step_edits = describe_step_edits(notebook, edit[2]) if edit is not None and edit[2] else None
         notebook = update_notebook(notebook, edit, turn, state["day"])
+        # Read after the edit, from the runner's own stamps, so the trace holds each step whole.
+        step_edits = step_changes(notebook, turn) if edit is not None and edit[2] else None
         notebook = observe_findings(notebook, state, turn)
         action = {"turn": turn, "action": name, "args": args}
         written_memory = {key: value for key, value in notebook.items() if getattr(features, key)}
@@ -1343,12 +1623,21 @@ def run_agent(client, decide, record, *, limit, delay, start_check, reached_goal
         require_area(after, allowed_areas)
         if check_state is not None:
             check_state(after, "after_dispatch")
-        # Settling is runner timing evidence, not model-facing action feedback.
-        history.append({**action, "effects": effects,
-                        **{key: value for key, value in details.items()
-                           if key not in ("camera_settle", "menu_settle")},
-                        **({"notebook_edit_dropped": [{"field": d["field"], "reason": d["reason"]} for d in dropped]}
-                           if dropped else {})})
+        # One line serves both the log and the facts, so the facts cannot count anything
+        # a log line would not show. The line is built even when the log itself is off.
+        line = (log_line(action, state, after, effects, details, dropped)
+                if features.step_log or features.observed_facts else None)
+        if features.observed_facts:
+            observed = add_facts(observed, line, state)
+        if features.step_log:
+            history.append(line)
+        else:
+            # Settling is runner timing evidence, not model-facing action feedback.
+            history.append({**action, "effects": effects,
+                            **{key: value for key, value in details.items()
+                               if key not in ("camera_settle", "menu_settle")},
+                            **({"notebook_edit_dropped": [{"field": d["field"], "reason": d["reason"]} for d in dropped]}
+                               if dropped else {})})
         if reached_goal(after, state["day"]):
             return confirm_goal(client, after, record)
         state = after

@@ -21,6 +21,9 @@ from pilot import run_pilot
 from memory_features import FEATURES, MemoryFeatures
 
 STEPS_ON = MemoryFeatures(steps=True)
+# The step log takes the place of recent_actions, so that feature is off whenever it is on.
+LOG_ON = MemoryFeatures(recent_actions=False, step_log=True)
+FACTS_ON = MemoryFeatures(observed_facts=True)
 
 
 class Game:
@@ -162,9 +165,11 @@ class PilotTests(unittest.TestCase):
         for tool in pilot.model_tools(STEPS_ON):
             props = tool["parameters"]["properties"]
             self.assertEqual(tool["parameters"]["required"], list(props))
-            item = props["step_updates"]["anyOf"][1]["items"]
-            self.assertEqual(item["properties"]["slot"]["enum"], list(range(6)))
-            self.assertEqual(item["required"], ["slot", "text"])
+            edit = props["step_updates"]["anyOf"][1]
+            # The model can add and close. The schema offers no slot and no way to reword.
+            self.assertEqual(edit["required"], ["add", "close"])
+            self.assertEqual(edit["properties"]["add"]["items"], {"type": "string"})
+            self.assertEqual(edit["properties"]["close"]["items"], {"type": "integer"})
 
     def test_step_list_wording_describes_the_list_and_leaves_other_conditions_word_for_word(self):
         # The wording agreed with the owner informs and does not require. With the list
@@ -174,76 +179,365 @@ class PilotTests(unittest.TestCase):
         self.assertTrue(off.startswith(
             "Your episode notebook has a current_plan (300 characters) and four retained findings"))
         self.assertTrue(on.startswith(
-            "Your episode notebook has a current_plan (300 characters), six steps (slots 0–5, 80 characters each) "
-            "and four retained findings (slots 0–3, 160 characters each). You choose what to remember. With any "
-            "action, current_plan can replace the plan, and step_updates can write any number of step slots, and "
-            "finding_update can write one slot"))
-        self.assertIn("Null keeps it unchanged. Steps hold what you mean to do beyond the step in hand. Each stays "
-                      "as written, with its turn and day, until you change it, so replacing current_plan does not "
-                      "erase it. The notebook includes recent_actions", on)
+            "Your episode notebook has a current_plan (300 characters), a list of steps (at most six open, "
+            "100 characters each) and four retained findings (slots 0–3, 160 characters each). You choose what "
+            "to remember. With any action, current_plan can replace the plan, and step_updates can add steps "
+            "and close open steps by id, and finding_update can write one slot"))
+        self.assertIn("Null keeps it unchanged. Steps hold what you mean to do beyond the step in hand. A step "
+                      "cannot be reworded once added. Closing a step keeps it in view with the turn and day it "
+                      "was closed, and the ten most recently closed are shown. Replacing current_plan does not "
+                      "change the steps. The notebook includes recent_actions", on)
         # The wording speaks of current_plan, so the list cannot be on without it.
         with self.assertRaisesRegex(ValueError, "Steps require current_plan"):
             MemoryFeatures(current_plan=False, steps=True)
 
-    def test_steps_are_written_several_at_once_and_survive_a_rewritten_plan(self):
-        # The failure this targets: the plan is rewritten nearly every turn and later steps
-        # fall out. Steps written once must still be shown after the plan is replaced, and
-        # the trace must record what an overwrite replaced.
+    def test_a_closed_step_stays_in_view_with_the_runners_stamps_and_survives_a_rewritten_plan(self):
+        # The failures this targets: a step rewritten away without being done, and a
+        # finished goal written again later. A step can only be added or closed, and a
+        # closed one stays visible with the turn and day the runner saw it closed.
         game, events = Game(), []
         def act(plan, steps):
             return response("wait", seconds=1, current_plan=plan, step_updates=steps)
         decisions = [
-            act("Till the plot.", [{"slot": 0, "text": "plant all 15 seeds"},
-                                   {"slot": 1, "text": "water every crop"},
-                                   {"slot": 2, "text": "ship the harvest"}]),
+            act("Till the plot.", {"add": ["plant all 15 seeds", "water every crop", "ship the harvest"],
+                                   "close": []}),
             act("Walk to the pond.", None),
-            act("Refill the can.", [{"slot": 0, "text": ""}, {"slot": 1, "text": "water the last three crops"}]),
-            act(None, []),
+            # One action closes a step and adds the next.
+            act("Refill the can.", {"add": ["water the last three crops"], "close": [1]}),
+            act(None, {"add": [], "close": []}),
         ]
         run_pilot(game, Mock(side_effect=decisions), events.append, limit=4, delay=lambda _: None,
                   features=STEPS_ON)
         books = [e["input"]["notebook"] for e in events if e["event"] == "request"]
-        self.assertEqual(books[0]["steps"], [None] * 6)
-        written = {"written_turn": 1, "written_day": 1}
-        self.assertEqual(books[1]["steps"][:3], [{"text": "plant all 15 seeds", **written},
-                                                 {"text": "water every crop", **written},
-                                                 {"text": "ship the harvest", **written}])
+        # The model is shown the two lists and not the runner's id counter.
+        self.assertEqual(books[0]["steps"], {"open": [], "closed": []})
+        added = {"added_turn": 1, "added_day": 1}
+        first = [{"id": 1, "text": "plant all 15 seeds", **added}, {"id": 2, "text": "water every crop", **added},
+                 {"id": 3, "text": "ship the harvest", **added}]
+        self.assertEqual(books[1]["steps"], {"open": first, "closed": []})
         self.assertEqual(books[2]["current_plan"], "Walk to the pond.")
         self.assertEqual(books[2]["steps"], books[1]["steps"])
-        self.assertEqual(books[3]["steps"][:3], [
-            None, {"text": "water the last three crops", "written_turn": 3, "written_day": 1},
-            {"text": "ship the harvest", **written}])
+        fourth = {"id": 4, "text": "water the last three crops", "added_turn": 3, "added_day": 1}
+        closed = {**first[0], "closed_turn": 3, "closed_day": 1}
+        self.assertEqual(books[3]["steps"], {"open": [first[1], first[2], fourth], "closed": [closed]})
         dispatches = [e for e in events if e["event"] == "dispatch"]
-        self.assertEqual(dispatches[0]["step_edits"][0], {"slot": 0, "text": "plant all 15 seeds", "replaced": None})
+        self.assertEqual(dispatches[0]["step_edits"], {"added": first, "closed": []})
         self.assertNotIn("step_edits", dispatches[1])
-        self.assertEqual(dispatches[2]["step_edits"], [
-            {"slot": 0, "text": "", "replaced": "plant all 15 seeds"},
-            {"slot": 1, "text": "water the last three crops", "replaced": "water every crop"}])
-        self.assertNotIn("step_edits", dispatches[3])  # An empty list is no edit.
-        self.assertEqual(dispatches[3]["notebook"]["steps"], books[3]["steps"])
+        self.assertEqual(dispatches[2]["step_edits"], {"added": [fourth], "closed": [closed]})
+        self.assertNotIn("step_edits", dispatches[3])  # Two empty lists are no edit.
+        self.assertEqual(pilot.shown_steps(dispatches[3]["notebook"]["steps"]), books[3]["steps"])
+
+    def test_the_eleventh_closed_step_leaves_the_notebook_and_ids_keep_rising(self):
+        # The notebook must stay bounded however often the model closes and adds. What
+        # scrolls out was recorded in the trace on the turn it closed (see step_changes).
+        notebook = pilot.empty_notebook(steps=True)
+        for turn in range(1, 12):
+            notebook = pilot.update_notebook(notebook, (None, None, {"add": [f"step {turn}"], "close": []}), turn, 1)
+            notebook = pilot.update_notebook(notebook, (None, None, {"add": [], "close": [turn]}), turn, 1)
+            self.assertEqual(pilot.step_changes(notebook, turn)["closed"][0]["text"], f"step {turn}")
+        self.assertEqual([step["id"] for step in notebook["steps"]["closed"]], list(range(2, 12)))
+        self.assertEqual(notebook["steps"]["open"], [])
+        # An id is never reused, even with nothing open and step 1 out of view.
+        notebook = pilot.update_notebook(notebook, (None, None, {"add": ["again"], "close": []}), 12, 2)
+        self.assertEqual(notebook["steps"]["open"], [{"id": 12, "text": "again", "added_turn": 12, "added_day": 2}])
 
     def test_an_invalid_step_edit_is_dropped_whole_and_the_action_and_plan_are_kept(self):
-        # Same rule as findings. The whole list is dropped on any fault, so a partly
-        # applied list never has to be explained to the model.
+        # Same rule as findings. The whole edit is dropped on any fault, so a partly
+        # applied edit never has to be explained to the model. The list below has six
+        # open steps, ids 1 to 6, and nothing closed.
         state = pilot.observe(Game())
         schemas = {t["name"]: t["parameters"]["properties"] for t in pilot.model_tools(STEPS_ON)}
-        ok = {"slot": 0, "text": "water"}
-        cases = {"seven edits": [{"slot": n % 6, "text": "x"} for n in range(7)],
-                 "repeated slot": [ok, {"slot": 0, "text": "ship"}],
-                 "slot out of range": [{"slot": 6, "text": "x"}],
-                 "boolean slot": [{"slot": True, "text": "x"}],
-                 "overlong text": [{"slot": 0, "text": "x" * 81}],
-                 "extra key": [{**ok, "done": True}],
-                 "not a list": ok}
-        for label, steps in cases.items():
+        full = pilot.update_steps(pilot.empty_steps(), {"add": [f"step {n}" for n in range(1, 7)], "close": []}, 1, 1)
+        def check(steps, listed=full):
+            name, _, edit, dropped = pilot.validate(
+                response("wait", seconds=1, current_plan="Keep this.", step_updates=steps), state,
+                schemas=schemas, steps=listed)
+            self.assertEqual(name, "wait")
+            return edit, dropped
+        cases = {"a seventh open step": ({"add": ["one more"], "close": []}, "At most 6"),
+                 "an id that is not open": ({"add": [], "close": [7]}, "id of an open step"),
+                 "a boolean id": ({"add": [], "close": [True]}, "id of an open step"),
+                 "an id closed twice": ({"add": [], "close": [2, 2]}, "closed twice"),
+                 "an empty text": ({"add": [""], "close": [1]}, "1 to 100 characters"),
+                 "101 characters": ({"add": ["x" * 101], "close": [1]}, "1 to 100 characters"),
+                 "the text of an open step": ({"add": ["step 2"], "close": [1]}, "differ from every open step"),
+                 "the same text twice": ({"add": ["new", "new"], "close": [1, 2]}, "differ from every open step"),
+                 "a missing key": ({"add": ["x"]}, "add list of texts and a close list"),
+                 "an extra key": ({"add": [], "close": [1], "reword": {}}, "add list of texts and a close list"),
+                 "the old slot form": ([{"slot": 0, "text": "x"}], "add list of texts and a close list")}
+        for label, (steps, reason) in cases.items():
             with self.subTest(label):
-                name, _, edit, dropped = pilot.validate(
-                    response("wait", seconds=1, current_plan="Keep this.", step_updates=steps), state, schemas=schemas)
-                self.assertEqual((name, edit), ("wait", ("Keep this.", None, None)))
+                edit, dropped = check(steps)
+                self.assertEqual(edit, ("Keep this.", None, None))
                 self.assertEqual([(d["field"], d["proposed"]) for d in dropped], [("step_updates", steps)])
-        _, _, edit, dropped = pilot.validate(
-            response("wait", seconds=1, current_plan=None, step_updates=[ok]), state, schemas=schemas)
-        self.assertEqual((edit, dropped), ((None, None, [ok]), []))
+                self.assertIn(reason, dropped[0]["reason"])
+        # At six open, closing one makes room for one in the same edit: closes apply first.
+        # 100 characters is accepted. A closed step's text may be added again.
+        for steps in ({"add": ["x" * 100], "close": [3]}, {"add": ["step 3"], "close": [3]}):
+            self.assertEqual(check(steps), (("Keep this.", None, steps), []))
+        # With nothing open, no id can be closed. This is also what validate assumes when
+        # it is not given a list.
+        _, dropped = check({"add": [], "close": [1]}, listed=None)
+        self.assertIn("id of an open step", dropped[0]["reason"])
+
+    def test_step_log_is_off_by_default_and_the_model_has_no_field_that_writes_it(self):
+        # Recorded conditions must stay rebuildable, and the log is the runner's record:
+        # if any action schema could write it, it would be one more note the model rewrites.
+        self.assertFalse(pilot.MemoryFeatures().step_log)
+        self.assertFalse(FEATURES.step_log)
+        self.assertEqual(pilot.model_tools(LOG_ON), pilot.model_tools(MemoryFeatures(recent_actions=False)))
+        self.assertNotIn("step_log", json.dumps(pilot.model_tools(LOG_ON)))
+        # Two records of the same actions would describe each action twice.
+        with self.assertRaisesRegex(ValueError, "takes the place of recent_actions"):
+            MemoryFeatures(step_log=True)
+        off, on = pilot.notebook_instructions(pilot.MemoryFeatures()), pilot.notebook_instructions(LOG_ON)
+        self.assertNotIn("step_log", off)
+        self.assertNotIn("recent_actions", on)
+        self.assertTrue(on.endswith(
+            "Null keeps it unchanged. The notebook includes step_log, a record of your last 100 actions that "
+            "the game runner writes, oldest first. You cannot edit it. Each line gives the turn, day and time "
+            "after the action, the action, and what changed: position, location, energy, money, items (change "
+            "in count by name), water_left, menu (the type now showing, with the text of a dialogue) and tiles "
+            "(each changed tile with its changed fields). For use and interact, target is the tile the action "
+            "was aimed at. no_observed_change means nothing visible changed, and target_facts then describes "
+            "that tile. action_result, when present, is the game's own report of the outcome. A line with "
+            "rejected is an action that was refused, with the reason."))
+        # The Viewport and Radius3 prompts reword one phrase of the recent_actions text.
+        # The log's text has no such phrase, so those modes add only the coverage guide.
+        self.assertEqual(pilot.episode_instructions(LOG_ON, "viewport"),
+                         pilot.episode_instructions(LOG_ON, "legacy") + "\n\n" + pilot.OBSERVATION_GUIDE)
+
+    def test_a_log_line_states_what_changed_and_not_what_the_world_holds(self):
+        # A recent_actions entry repeats the whole inventory and whole tiles, up to 1,200
+        # characters. A hundred lines are affordable only as changes. The worlds below are
+        # shaped like a Viewport observation of planting, watering and a use with no effect.
+        dirt = "StardewValley.TerrainFeatures.HoeDirt"
+        def world(seeds=9, water=34, tiles=(), **changed):
+            return {"day": 1, "time": 730, "location": "Farm", "position": [65, 19], "facing": "right",
+                    "selected_slot": 5, "money": 500, "energy": 246.0, "health": 100, "menu": {"type": "No Menu"},
+                    "inventory": [{"slot": 0, "name": "Hoe", "quantity": 1},
+                                  {"slot": 2, "name": "Watering Can", "quantity": 1, "water_left": water},
+                                  {"slot": 5, "name": "Parsnip Seeds" if seeds else None, "quantity": seeds or None}],
+                    "tiles": [{"position": list(xy), **facts} for xy, facts in tiles], **changed}
+        def line(action, before, after, dropped=(), **details):
+            effects = pilot.describe_target(pilot.changes(before, after), before, after, action["args"]["direction"])
+            return pilot.log_line({"turn": 58, **action}, before, after, effects, details, list(dropped))
+        use = {"action": "use", "args": {"direction": "right"}}
+        start = {"turn": 58, "day": 1, "time": 740, **use}
+        tilled = {"terrain": dirt, "static_passable": True, "diggable": True}
+        crop = {"seed_id": "472", "index_harvest": "24"}
+
+        planted = line(use, world(tiles=[((66, 19), tilled)]),
+                       world(seeds=8, time=740, tiles=[((66, 19), {**tilled, "crop": crop, "watered": False})]))
+        self.assertEqual(planted, {**start, "items": {"Parsnip Seeds": -1}, "target": [66, 19],
+                                   "tiles": [{"position": [66, 19], "crop": crop, "watered": False}]})
+
+        # The last seed empties its slot. The count still falls by one, by name.
+        last = line(use, world(seeds=1), world(seeds=0, time=740))
+        self.assertEqual(last["items"], {"Parsnip Seeds": -1})
+
+        dry = {**tilled, "crop": crop, "watered": False}
+        watered = line(use, world(tiles=[((66, 19), dry)]),
+                       world(water=33, time=740, energy=244.0, tiles=[((66, 19), {**dry, "watered": True})]))
+        self.assertEqual(watered, {**start, "energy": 244.0, "water_left": {"Watering Can": 33}, "target": [66, 19],
+                                   "tiles": [{"position": [66, 19], "watered": True}]})
+
+        # Harvesting removes the crop. A field that is gone reads null, not unchanged.
+        ready = {**tilled, "crop": crop, "watered": True}
+        harvested = line(use, world(tiles=[((66, 19), ready)]), world(time=740, tiles=[((66, 19), tilled)]))
+        self.assertEqual(harvested["tiles"], [{"position": [66, 19], "crop": None, "watered": None}])
+
+        # Nothing changed but the facing, which the log leaves out. The target's facts
+        # are shown here and only here, because they explain the failure.
+        stone = {"object": "Stone", "static_passable": False}
+        nothing = line({"action": "use", "args": {"direction": "left"}}, world(tiles=[((64, 19), stone)]),
+                       world(facing="left", tiles=[((64, 19), stone)]), action_result="Nothing happened.")
+        self.assertEqual(nothing, {"turn": 58, "day": 1, "time": 730, "action": "use", "args": {"direction": "left"},
+                                   "target": [64, 19], "no_observed_change": True, "target_facts": stone,
+                                   "action_result": "Nothing happened."})
+        self.assertNotIn("target_facts", planted)
+
+        # More changed tiles than the limit are counted and not listed. Timing evidence
+        # from the dispatcher never reaches the model.
+        row = [((60 + x, 20), dry) for x in range(6)]
+        rain = line(use, world(tiles=row), world(tiles=[(xy, {**dry, "watered": True}) for xy, _ in row]),
+                    camera_settle={"wait_ms": 300})
+        self.assertEqual((len(rain["tiles"]), rain["more_tiles_changed"]), (4, 2))
+        self.assertNotIn("camera_settle", rain)
+
+    def test_the_step_log_keeps_dialogue_rejections_and_dropped_edits_across_a_night(self):
+        # The log replaces recent_actions, so it must carry everything that told the model
+        # an action or an edit had failed. A dialogue's text is kept because nothing else
+        # recalls what a past dialogue said. Lines written before a night are still shown after it.
+        def act(name, **args):
+            return response(name, current_plan=None, **args)
+        decisions = [act("interact", direction="right"), act("move", dx=1, dy=0), act("choose_option", index=1),
+                     response("wait", seconds=1, current_plan=None, finding_update={"slot": 9, "text": "x", "tiles": []}),
+                     act("wait", seconds=1)]
+        events = []
+        run_pilot(Game(), Mock(side_effect=decisions), events.append, limit=5, delay=lambda _: None, features=LOG_ON)
+        books = [e["input"]["notebook"] for e in events if e["event"] == "request"]
+        self.assertEqual(books[0]["step_log"], [])
+        self.assertNotIn("recent_actions", books[-1])
+        self.assertEqual(books[-1]["step_log"], [
+            {"turn": 1, "day": 1, "time": 600, "action": "interact", "args": {"direction": "right"},
+             "menu": "DialogueBox", "dialogue": ["Go to sleep for the night?"], "target": [6, 5]},
+            {"turn": 2, "day": 1, "time": 600, "rejected": "A menu is open."},
+            {"turn": 3, "day": 2, "time": 600, "action": "choose_option", "args": {"index": 1},
+             "menu": "No Menu", "sleep_selected": True},
+            {"turn": 4, "day": 2, "time": 600, "action": "wait", "args": {"seconds": 1}, "notebook_edit_dropped": [
+                {"field": "finding_update",
+                 "reason": "A finding update requires slot 0–3 and at most 160 characters of text."}]}])
+        # The trace's own rejected event keeps the shape every earlier trace has.
+        rejected = next(e for e in events if e["event"] == "rejected")
+        self.assertEqual({k: rejected[k] for k in ("turn", "rejected")}, {"turn": 2, "rejected": "A menu is open."})
+
+    def test_the_step_log_holds_one_hundred_lines_and_drops_the_oldest(self):
+        # A bounded window keeps the cost of a request predictable however long a day runs.
+        events = []
+        decide = Mock(side_effect=lambda inputs, **images: response("wait", seconds=1, current_plan=None))
+        run_pilot(Game(), decide, events.append, limit=103, delay=lambda _: None, features=LOG_ON)
+        logs = [e["input"]["notebook"]["step_log"] for e in events if e["event"] == "request"]
+        self.assertEqual([len(logs[n]) for n in (0, 5, 100, 102)], [0, 5, 100, 100])
+        self.assertEqual([line["turn"] for line in logs[102]], list(range(3, 103)))
+
+    def test_observed_facts_are_off_by_default_and_come_from_the_runner_alone(self):
+        # Recorded conditions must stay rebuildable. The facts are the runner's count, so
+        # no action schema may write them, and nothing in the runner may read the evaluator:
+        # its measures of work left undone must never reach the model.
+        self.assertFalse(pilot.MemoryFeatures().observed_facts)
+        self.assertFalse(FEATURES.observed_facts)
+        self.assertEqual(pilot.model_tools(FACTS_ON), pilot.model_tools(pilot.MemoryFeatures()))
+        self.assertNotIn("comparison_metrics", Path(pilot.__file__).read_text(encoding="utf-8"))
+        off, on = pilot.notebook_instructions(pilot.MemoryFeatures()), pilot.notebook_instructions(FACTS_ON)
+        self.assertNotIn("observed,", off)
+        self.assertEqual(on, off + (
+            " The notebook includes observed, a count for each day of what the game runner saw change after "
+            "your actions. You cannot edit it. items counts each item gained and lost by name, money_change is "
+            "the change in money, tilled, planted, watered and crops_removed count tiles that changed in that "
+            "way, refills counts the times an item's water_left rose, and action_results counts the game's own "
+            "reports. It records what changed and says nothing about what is left to do."))
+
+    def test_each_kind_of_change_is_counted_once_under_its_own_name_and_day(self):
+        # Completion comes from game state, not from the model's note. Each line below is
+        # shaped like a step-log line from the Viewport episodes: a tile holds only the
+        # fields that changed.
+        dirt, crop = "StardewValley.TerrainFeatures.HoeDirt", {"seed_id": "472", "index_harvest": "24"}
+        def line(day, **changes):
+            return {"turn": 1, "day": day, "time": 700, "action": "use", "args": {"direction": "down"}, **changes}
+        def tile(**fields):
+            return [{"position": [66, 19], **fields}]
+        def held(water):
+            # The observation before the action: 500g and a watering can at this level.
+            return {"money": 500, "inventory": [{"slot": 2, "name": "Watering Can", "quantity": 1, "water_left": water}]}
+        lines = [
+            (line(1, items={"Parsnip Seeds": 15}, menu="Chest"), held(40)),
+            (line(1, tiles=tile(terrain=dirt)), held(40)),
+            (line(1, items={"Parsnip Seeds": -1}, tiles=tile(crop=crop, watered=False, growth_stage="0 of 4")), held(40)),
+            (line(1, water_left={"Watering Can": 39}, tiles=tile(watered=True)), held(40)),
+            # Water poured where nothing became watered changes no tile. It is neither a
+            # watered tile nor a refill. The lower level is in the world and in the log.
+            (line(1, water_left={"Watering Can": 38}), held(39)),
+            # A weed cut down is a tile change with no name in the table. It is not counted.
+            (line(1, tiles=tile(object=None, static_passable=True)), held(38)),
+            # A seed planted on soil that was already wet shows a crop that is watered at once.
+            (line(1, items={"Parsnip Seeds": -1}, tiles=tile(crop=crop, watered=True)), held(38)),
+            # The level rose, at a pond or any other source: one refill, however much was added.
+            (line(1, water_left={"Watering Can": 40}), held(0)),
+            (line(5, items={"Parsnip": 1}, tiles=tile(crop=None, watered=None, ready_to_harvest=None)), held(40)),
+            (line(5, items={"Parsnip": -1}, action_result="shipped"), held(40)),
+            (line(5, no_observed_change=True, target_facts={}, action_result=None), held(40)),
+            # The payment arrives overnight and is dated by the morning the model saw it.
+            (line(6, money=535, sleep_selected=True), held(40)),
+        ]
+        observed = []
+        for entry, before in lines:
+            earlier = json.dumps(observed)
+            later = pilot.add_facts(observed, entry, before)
+            # An earlier request's recorded notebook must never change under it.
+            self.assertEqual(json.dumps(observed), earlier)
+            observed = later
+        self.assertEqual(observed, [
+            {"day": 1, "items": {"Parsnip Seeds": {"gained": 15, "lost": 2}}, "tilled": 1, "planted": 2, "watered": 2,
+             "refills": 1},
+            {"day": 5, "items": {"Parsnip": {"gained": 1, "lost": 1}}, "crops_removed": 1,
+             "action_results": {"shipped": 1}},
+            {"day": 6, "money_change": 35}])
+        # Keys are shown in one fixed order, whatever order the changes arrived in.
+        self.assertEqual(list(observed[0]), ["day", "items", "tilled", "planted", "watered", "refills"])
+        # A day with nothing observed is present and empty: played, and nothing changed.
+        self.assertEqual(pilot.add_day(observed, 7)[-1], {"day": 7})
+        self.assertIs(pilot.add_day(observed, 5), observed)
+
+    def test_observed_facts_reach_the_model_with_or_without_the_step_log(self):
+        # The two fields are separate conditions for a replay. The facts are built from
+        # the same line as the log, and must not need the log to be shown.
+        def act(name, **args):
+            return response(name, current_plan=None, **args)
+        for features in (FACTS_ON, MemoryFeatures(recent_actions=False, step_log=True, observed_facts=True)):
+            with self.subTest(features=features):
+                events = []
+                decisions = [act("interact", direction="right"), act("choose_option", index=1), act("wait", seconds=1)]
+                run_pilot(Game(), Mock(side_effect=decisions), events.append, limit=3, delay=lambda _: None,
+                          features=features)
+                books = [e["input"]["notebook"] for e in events if e["event"] == "request"]
+                self.assertEqual("step_log" in books[0], features.step_log)
+                # Day 1 is listed before anything has happened on it, and stays after the night.
+                self.assertEqual([book["observed"] for book in books],
+                                 [[{"day": 1}], [{"day": 1}], [{"day": 1}, {"day": 2}]])
+
+    def test_observed_facts_of_an_archived_episode_are_sums_over_its_step_log_lines(self):
+        # The guard against leaking the evaluator's measures: every count must be a sum
+        # over lines the model was shown. This rebuilds the lines of the first Viewport
+        # episode and compares the facts with a separate recount and with known days.
+        trace = Path(__file__).parent / "runs/20261127-farm-viewport-1/episode.jsonl"
+        if not trace.exists():
+            self.skipTest("runs/ is not tracked. The archived episode is not on this machine.")
+        with trace.open(encoding="utf-8") as stored:
+            events = [json.loads(text) for text in stored]
+        requests = {e["turn"]: e["input"]["world"] for e in events if e["event"] == "request"}
+        dispatched = {e["turn"]: e for e in events if e["event"] == "dispatch"}
+        trace_only = ("event", "utc", "turn", "state", "effects", "action_ms")
+        lines, observed = [], []
+        for event in events:
+            if event["event"] != "observed":
+                continue
+            before, action = requests[event["turn"]], dispatched[event["turn"]]
+            line = pilot.log_line({"turn": event["turn"], "action": action["action"], "args": action["args"]},
+                                  before, event["state"], event["effects"],
+                                  {k: v for k, v in event.items() if k not in trace_only}, [])
+            water = next(item["water_left"] for item in before["inventory"] if "water_left" in item)
+            lines.append((line, before["money"], water))
+            observed = pilot.add_facts(observed, line, before)
+        by_day = {entry["day"]: entry for entry in observed}
+        for day, entry in by_day.items():
+            today = [entry for entry in lines if entry[0]["day"] == day]
+            tiles = [tile for line, _, _ in today for tile in line.get("tiles", [])]
+            changes = [(name, count) for line, _, _ in today for name, count in line.get("items", {}).items()]
+            recount = {
+                "tilled": sum(tile.get("terrain", "").endswith("HoeDirt") for tile in tiles),
+                "planted": sum(bool(tile.get("crop")) for tile in tiles),
+                "watered": sum(tile.get("watered") is True for tile in tiles),
+                "crops_removed": sum("crop" in tile and not tile["crop"] for tile in tiles),
+                "money_change": sum(line["money"] - money for line, money, _ in today if "money" in line),
+                "refills": sum(line.get("water_left", {}).get("Watering Can", -1) > water for line, _, water in today),
+                "gained": sum(count for _, count in changes if count > 0),
+                "lost": -sum(count for _, count in changes if count < 0),
+                "reports": sum(isinstance(line.get("action_result"), str) for line, _, _ in today)}
+            items = entry.get("items", {}).values()
+            found = {**{name: entry.get(name, 0) for name in ("tilled", "planted", "watered", "crops_removed",
+                                                              "money_change", "refills")},
+                     "gained": sum(item.get("gained", 0) for item in items),
+                     "lost": sum(item.get("lost", 0) for item in items),
+                     "reports": sum(entry.get("action_results", {}).values())}
+            self.assertEqual(found, recount, f"day {day}")
+        # Known from the episode: 15 seeds taken and 10 planted on Spring 1, 10 parsnips
+        # harvested and shipped on Spring 5, and 350g paid on the morning of Spring 6.
+        self.assertEqual(by_day[1], {"day": 1, "items": {"Parsnip Seeds": {"gained": 15, "lost": 10}},
+                                     "tilled": 10, "planted": 10, "watered": 10})
+        self.assertEqual(by_day[5], {"day": 5, "items": {"Parsnip": {"gained": 10, "lost": 10}}, "watered": 3,
+                                     "crops_removed": 10, "action_results": {"shipped": 1}})
+        self.assertEqual(by_day[6], {"day": 6, "money_change": 350, "watered": 3})
 
     def test_default_tools_and_notebook_wording_still_match_an_archived_episode(self):
         # Archived traces are only comparable while their condition can be rebuilt. This
