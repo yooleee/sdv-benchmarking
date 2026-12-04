@@ -168,7 +168,11 @@ def request_preview(world, mode, guidance=None, *, call_limit=pilot.CALL_LIMIT, 
         grid.observe(world, turn)
     # The fields and their order are those pilot.run_agent sends on a first turn. The
     # opening check of an episode compares the two, so a difference stops a run for free.
-    memory = pilot.empty_notebook()
+    blank = pilot.empty_notebook()
+    memory = {"current_plan": blank["current_plan"]}
+    if features.plan_interval:
+        memory["plan_state"] = pilot.plan_state(None, 1, True)[0]
+    memory["findings"] = blank["findings"]
     if features.steps:
         memory["steps"] = pilot.shown_steps(pilot.empty_steps())
     if features.recent_actions:

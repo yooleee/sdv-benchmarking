@@ -50,6 +50,14 @@ FINDING_LIMIT = 160
 STEP_OPEN_LIMIT = 6
 STEP_CLOSED_SHOWN = 10
 STEP_LIMIT = 100
+# The plan changes at intervals. In the five episodes of December 3 it was rewritten on 86%
+# of turns, and three of them rewrote it to "All ten parsnips are planted" with seeds in
+# hand and went to bed. 25 turns allows about four plans on a first day of 100 turns.
+PLAN_INTERVAL = 25
+PLAN_GUIDE = (f"current_plan can be replaced on the first turn of a day, or once {PLAN_INTERVAL} turns have "
+              "passed since it was last replaced. A replacement sent at another time is not applied, and "
+              "the action still goes ahead. plan_state gives the turn and day the plan was written and "
+              "next_edit_turn, the turn from which it can be replaced.")
 TILE_GUIDE = (
     "For a tile finding, put the currently listed absolute {x,y} coordinates in tiles; "
     "use an empty list for general findings. Each link keeps its area, facts at writing, latest "
@@ -181,6 +189,8 @@ def notebook_instructions(features):
         if features.tile_links:
             parts.append(TILE_GUIDE)
         parts.append("Null keeps it unchanged.")
+        if features.plan_interval:
+            parts.append(PLAN_GUIDE)
         if features.steps:
             parts.append(STEP_GUIDE)
         if features.close_facts:
@@ -722,7 +732,8 @@ def checked_steps(edit, listed):
     return edit if adding or closing else None
 
 
-def validate(response, state, *, decision_world=None, schemas=SCHEMAS, allowed_areas=None, steps=None):
+def validate(response, state, *, decision_world=None, schemas=SCHEMAS, allowed_areas=None, steps=None,
+             locked_plan=None):
     """Decode exactly one allowed model action and check its arguments against the observed world.
 
     Return (name, arguments, notebook edit, dropped edits). Ground links in decision_world,
@@ -739,6 +750,11 @@ def validate(response, state, *, decision_world=None, schemas=SCHEMAS, allowed_a
     steps is the notebook's current step list. A step edit closes steps by id, so it can
     only be judged against the list it would change. It is needed only when the step
     list is on.
+
+    locked_plan is given only on a turn when the plan interval keeps the plan closed. It is
+    {"text": the plan as it stands, "reason": why a replacement is refused}. A different
+    plan is then dropped with that reason. The same text sent again is no replacement and
+    is left out without being reported.
     """
     calls = [item for item in response["output"] if item.get("type") == "function_call"]
     if len(calls) != 1 or not isinstance(calls[0].get("name"), str) or calls[0]["name"] not in schemas:
@@ -755,6 +771,10 @@ def validate(response, state, *, decision_world=None, schemas=SCHEMAS, allowed_a
     if plan is not None and (not isinstance(plan, str) or len(plan) > NOTE_LIMIT):
         dropped.append({"field": "current_plan", "proposed": plan,
                         "reason": "Current plan must be null or at most 300 characters."})
+        plan = None
+    if plan is not None and locked_plan is not None:
+        if plan != locked_plan["text"]:
+            dropped.append({"field": "current_plan", "proposed": plan, "reason": locked_plan["reason"]})
         plan = None
     if finding is not None:
         try:
@@ -825,6 +845,30 @@ def empty_notebook(steps=False):
     if steps:
         notebook["steps"] = empty_steps()
     return notebook
+
+
+def plan_state(written, turn, first_of_day):
+    """
+    Say when the plan was written and from which turn it can be replaced.
+
+    Args:
+        written: None before any plan is written, else (turn, day) of the last replacement.
+        turn: The turn about to be decided.
+        first_of_day: Whether this is the first turn decided on its game day.
+
+    Returns:
+        (shown, open): shown is {"written_turn", "written_day", "next_edit_turn"} for the
+        notebook, and open is whether a replacement sent on this turn is applied.
+
+    Why:
+        One function gives both the model's view and the runner's rule, so what the model
+        is told about the next edit can never differ from what the runner enforces.
+    """
+    if written is None:
+        return {"written_turn": None, "written_day": None, "next_edit_turn": turn}, True
+    next_turn = written[0] + PLAN_INTERVAL
+    shown = {"written_turn": written[0], "written_day": written[1], "next_edit_turn": next_turn}
+    return shown, first_of_day or turn >= next_turn
 
 
 def shown_steps(listed):
@@ -1570,6 +1614,9 @@ def run_agent(client, decide, record, *, limit, delay, start_check, reached_goal
     notebook = empty_notebook(steps=features.steps)
     # The runner's count of what changed each day. Never written by the model.
     observed = []
+    # When the plan was last replaced, as (turn, day), and the last day a turn was decided on.
+    # Used only with the plan interval.
+    plan_written, day_decided, plan_open = None, None, True
     # Every action's line with the money and inventory it started from, kept for the whole
     # episode only when closed steps show what changed while they were open.
     lines = [] if features.close_facts else None
@@ -1590,6 +1637,9 @@ def run_agent(client, decide, record, *, limit, delay, start_check, reached_goal
                 memory = {}
                 if features.current_plan:
                     memory["current_plan"] = notebook["current_plan"]
+                if features.plan_interval:
+                    memory["plan_state"], plan_open = plan_state(plan_written, turn, before["day"] != day_decided)
+                    day_decided = before["day"]
                 if features.findings:
                     memory["findings"] = notebook["findings"]
                 if features.steps:
@@ -1652,7 +1702,11 @@ def run_agent(client, decide, record, *, limit, delay, start_check, reached_goal
             if any(state[k] != before[k] for k in ("day", "location", "position", "selected_slot", "menu", "inventory")):
                 raise ValueError("Game state changed before dispatch.")
             name, args, edit, dropped = validate(response, state, decision_world=before, schemas=schemas,
-                                                 allowed_areas=allowed_areas, steps=notebook.get("steps"))
+                                                 allowed_areas=allowed_areas, steps=notebook.get("steps"),
+                                                 locked_plan=None if plan_open else {
+                                                     "text": notebook["current_plan"],
+                                                     "reason": "The plan can be replaced on the first turn of a day "
+                                                               f"or from turn {plan_written[0] + PLAN_INTERVAL}."})
         except ValueError as exc:
             notebook = observe_findings(notebook, state, turn)
             rejected = {"turn": turn, "rejected": str(exc)}
@@ -1662,6 +1716,9 @@ def run_agent(client, decide, record, *, limit, delay, start_check, reached_goal
                            if features.step_log else rejected)
             record({"event": "rejected", **rejected, "state": state})
             continue
+        # Sending the plan again word for word does not start the interval again.
+        if features.plan_interval and edit is not None and edit[0] not in (None, notebook["current_plan"]):
+            plan_written = (turn, state["day"])
         notebook = update_notebook(notebook, edit, turn, state["day"])
         # Read after the edit, from the runner's own stamps, so the trace holds each step whole.
         step_edits = step_changes(notebook, turn) if edit is not None and edit[2] else None

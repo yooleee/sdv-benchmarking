@@ -19,6 +19,8 @@ class MemoryFeatures:
     observed_facts: bool = False
     # A closed step shows what the runner saw change while the step was open.
     close_facts: bool = False
+    # The plan can be replaced on a day's first turn or a set number of turns after its last change.
+    plan_interval: bool = False
 
     def __post_init__(self):
         if self.tile_links and not self.findings:
@@ -28,6 +30,8 @@ class MemoryFeatures:
             raise ValueError("Steps require current_plan.")
         if self.close_facts and not self.steps:
             raise ValueError("Close facts require steps.")
+        if self.plan_interval and not self.current_plan:
+            raise ValueError("The plan interval requires current_plan.")
         # One record of past actions at a time, so the same action is never described twice.
         if self.step_log and self.recent_actions:
             raise ValueError("The step log takes the place of recent_actions. Turn recent_actions off.")

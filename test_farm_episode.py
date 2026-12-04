@@ -18,7 +18,7 @@ from decimal import Decimal
 import io
 import json
 from pathlib import Path
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -227,9 +227,9 @@ class ProtocolTests(unittest.TestCase):
         # The foreground audit must outlive the deadline or the guard stops the episode early.
         self.assertGreater(settings["audit_seconds"], settings["seconds"])
         # Every memory feature the farm episodes ran with is on. The step list, the step log
-        # and the observed facts came later and stay off here, so the recorded condition is unchanged.
+        # the observed facts and the plan interval came later and stay off here, so the recorded condition is unchanged.
         self.assertEqual({name for name, on in settings["memory"].items() if not on},
-                         {"steps", "step_log", "observed_facts", "close_facts"})
+                         {"steps", "step_log", "observed_facts", "close_facts", "plan_interval"})
         self.assertIn("The other exits from the farm are closed.", farm.guidance().objective)
 
     def test_the_observation_mode_is_a_recorded_setting_with_radius3_as_default(self):
@@ -550,6 +550,31 @@ class PreflightTests(unittest.TestCase):
         with patch.object(httpx2.HTTPTransport, "handle_request", side_effect=reply), \
                 redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
             farm.run_episode(self.root / "episode", directory, "5", features=AMENDED,
+                             runtime=FakeRuntime(self.profile, game=MapGame()), key="offline-not-a-key")
+        # The request went out, so the opening check passed. The fake provider then refused it.
+        self.assertEqual(len(sent), 1)
+
+    def test_a_preflight_with_the_plan_interval_saves_the_opening_its_episode_sends(self):
+        # The plan interval adds a runner-written field beside the plan. The preflight's
+        # opening must hold it where the live runner puts it, or the paid run would stop
+        # at the opening check.
+        features = replace(AMENDED, plan_interval=True)
+        self.assertTrue(self.preflight(MapGame(), features=features)[0])
+        directory = self.root / "preflight"
+        notebook = json.loads(json.loads((directory / farm.OPENING).read_text())["input"])["notebook"]
+        self.assertEqual(list(notebook), ["current_plan", "plan_state", "findings", "steps", "step_log",
+                                          "observed", "exploration_grid"])
+        self.assertEqual(notebook["plan_state"], {"written_turn": None, "written_day": None, "next_edit_turn": 1})
+        # A preflight made without the interval does not start an episode with it.
+        with self.assertRaisesRegex(TrialError, "different protocol"):
+            farm.check(directory, features=AMENDED)
+        sent = []
+        def reply(request):
+            sent.append(json.loads(request.content))
+            return httpx2.Response(401, json={"error": {"message": "offline", "type": "invalid_request_error"}})
+        with patch.object(httpx2.HTTPTransport, "handle_request", side_effect=reply), \
+                redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            farm.run_episode(self.root / "episode", directory, "5", features=features,
                              runtime=FakeRuntime(self.profile, game=MapGame()), key="offline-not-a-key")
         # The request went out, so the opening check passed. The fake provider then refused it.
         self.assertEqual(len(sent), 1)

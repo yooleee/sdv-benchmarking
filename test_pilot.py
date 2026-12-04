@@ -540,6 +540,68 @@ class PilotTests(unittest.TestCase):
                                      "crops_removed": 10, "action_results": {"shipped": 1}})
         self.assertEqual(by_day[6], {"day": 6, "money_change": 350, "watered": 3})
 
+    def test_the_plan_interval_is_off_by_default_and_adds_one_sentence_and_no_tool_field(self):
+        # Recorded conditions must stay rebuildable: with this off, wording, tools and the
+        # notebook are what the episodes of December 3 were run with.
+        self.assertFalse(pilot.MemoryFeatures().plan_interval)
+        self.assertFalse(FEATURES.plan_interval)
+        with self.assertRaisesRegex(ValueError, "The plan interval requires current_plan"):
+            MemoryFeatures(current_plan=False, plan_interval=True)
+        on = MemoryFeatures(plan_interval=True)
+        # The tool is the same on every turn, so the provider's prompt cache is not broken.
+        self.assertEqual(pilot.model_tools(on), pilot.model_tools(MemoryFeatures()))
+        with_rule, without = pilot.notebook_instructions(on), pilot.notebook_instructions(MemoryFeatures())
+        self.assertNotIn("plan_state", without)
+        self.assertEqual(with_rule.replace(" " + pilot.PLAN_GUIDE, ""), without)
+        self.assertIn("Null keeps it unchanged. " + pilot.PLAN_GUIDE, with_rule)
+        game, events = Game(), []
+        run_pilot(game, Mock(side_effect=[response("wait", seconds=1, current_plan="x")] * 2), events.append,
+                  limit=2, delay=lambda _: None)
+        self.assertNotIn("plan_state", [e for e in events if e["event"] == "request"][1]["input"]["notebook"])
+
+    def test_the_plan_is_replaced_only_on_a_days_first_turn_or_after_the_interval(self):
+        # The failure this targets: in three of five episodes on December 3 the plan was
+        # rewritten to "All ten parsnips are planted" a turn or two after the last planting,
+        # with seeds in hand, and the model went to bed. A plan that changes at intervals
+        # still reads as it was written before the work.
+        game, events = Game(), []
+        def act(plan, name="wait", **args):
+            return response(name, current_plan=plan, **(args or {"seconds": 1}))
+        decisions = ([act("Plant all 15 seeds."), act("All ten are planted. Sleep."), act("Plant all 15 seeds.")]
+                     + [act(None)] * 22
+                     + [act("Water the last crop."), act(None, "interact", direction="up"),
+                        act(None, "choose_option", index=1), act("Water every crop."), act("All watered. Sleep."),
+                        act(None)])
+        run_pilot(game, Mock(side_effect=decisions), events.append, limit=len(decisions), delay=lambda _: None,
+                  features=MemoryFeatures(plan_interval=True))
+        books = {e["turn"]: e["input"]["notebook"] for e in events if e["event"] == "request"}
+        sent = {e["turn"]: e for e in events if e["event"] == "dispatch"}
+        self.assertEqual(len(sent), len(decisions))  # No action was lost to a dropped plan.
+        # The field sits beside the plan, and before any plan is written every turn is open.
+        self.assertEqual(list(books[1])[:2], ["current_plan", "plan_state"])
+        self.assertEqual(books[1]["plan_state"], {"written_turn": None, "written_day": None, "next_edit_turn": 1})
+        first = {"written_turn": 1, "written_day": 1, "next_edit_turn": 26}
+        self.assertEqual((books[2]["current_plan"], books[2]["plan_state"]), ("Plant all 15 seeds.", first))
+        # Turn 2 is too early. The edit is dropped with its reason and the action goes ahead.
+        self.assertEqual(sent[2]["dropped_edits"], [{
+            "field": "current_plan", "proposed": "All ten are planted. Sleep.",
+            "reason": "The plan can be replaced on the first turn of a day or from turn 26."}])
+        self.assertEqual((books[3]["current_plan"], books[3]["plan_state"]), ("Plant all 15 seeds.", first))
+        # Sending the plan again word for word is no replacement: nothing is dropped and
+        # the interval does not start again.
+        self.assertNotIn("dropped_edits", sent[3])
+        self.assertEqual(books[26]["plan_state"], first)
+        # Turn 26 is 25 turns after the plan was written.
+        second = {"written_turn": 26, "written_day": 1, "next_edit_turn": 51}
+        self.assertEqual((books[27]["current_plan"], books[27]["plan_state"]), ("Water the last crop.", second))
+        # Turn 29 is the first turn of Spring 2, so the plan can change three turns later.
+        third = {"written_turn": 29, "written_day": 2, "next_edit_turn": 54}
+        self.assertEqual((books[30]["current_plan"], books[30]["plan_state"]), ("Water every crop.", third))
+        # The day's second turn is closed again.
+        self.assertEqual(sent[30]["dropped_edits"][0]["reason"],
+                         "The plan can be replaced on the first turn of a day or from turn 54.")
+        self.assertEqual((books[31]["current_plan"], books[31]["plan_state"]), ("Water every crop.", third))
+
     def test_close_facts_are_off_by_default_and_add_one_sentence_to_the_step_wording(self):
         # Recorded conditions must stay rebuildable, and the replay of December 3 must stay
         # comparable: with this off, the step list reads exactly as it did then.
