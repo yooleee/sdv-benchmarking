@@ -689,6 +689,41 @@ Two replies were borderline. One without the facts would consider planting "if p
 
 Evidence: [runs/20261203-piece-by-piece-pairs](runs/20261203-piece-by-piece-pairs/design.json), with one row per reply in `rows.jsonl` and copies of its three scripts.
 
+**Five episodes with the amended notebook, played the same day.** The farm-stage runner gained the memory flags, and five Viewport episodes ran with the step list, the step log and the observed facts on and the count on closed steps off. Everything else was the protocol of the November 27 series, which is the baseline. That series ran before the `close_menu` fix, so the two differ in that as well. The measures were named before the first episode.
+
+| Episode | Calls | Planted | Shipped | Money | Seeds held at the Spring 1 bedtime | Ready crops left at a bedtime | Cost |
+| --- | ---: | ---: | ---: | ---: | ---: | --- | ---: |
+| 1 | 281 | 15 | 15 | 541g | 0 | 0 | $0.9159 |
+| 2 | 287 | 15 | 15 | 525g | 2 | 0 | $0.9237 |
+| 3 | 330 | 15 | 14 | 490g | 0 | 2 on Spring 5, 1 on Spring 6 | $1.1006 |
+| 4 | 306 | 15 | 12 | 420g | 1 | 1 on Spring 5 | $1.0208 |
+| 5 | 202 | 10 | 10 | 358g | 5 | 0 | $0.6411 |
+
+| Measure | November 27 baseline | Amended notebook |
+| --- | --- | --- |
+| Episodes with work left at a bedtime | 4 of 5 | 4 of 5 |
+| Seeds held at the Spring 1 bedtime | 15 of 75 | 8 of 75 |
+| Ready crops left at a bedtime | 12 | 4 |
+| Episodes with at least 12 shipped (the guard) | 4 of 5 | 4 of 5 |
+| Parsnips shipped by the five episodes | 66 | 66 |
+| Shipped in each episode | 10, 13, 15, 13, 15 | 15, 15, 14, 12, 10 |
+| Money earned by the five episodes | 2,334g | 2,334g |
+
+The guard held. The outcome did not move: the two series shipped the same number of parsnips and earned the same money. Less was left at bedtime, at 8 seeds against 15 and 4 ready crops against 12. With five episodes a side, and with the baseline's 12 ready crops coming almost wholly from one episode that left 11, this is not a clear shift. All five episodes completed with no rejected action and no interruption, and the profile was restored after each.
+
+**How the notebook behaved in play.**
+
+- **The step list was written once and then left.** Every episode wrote three or four steps on its first turn. After that the list changed on 3 to 5 turns an episode, 25 of 1,406 turns in all, and no step edit was dropped. The steps were broad, such as "Plant and water seeds, then maintain watering through harvest." Episode 4 left "Reach the farm and prepare a plot for parsnips" open until Spring 5.
+- **The plan still carried the work.** It was rewritten on 1,212 of 1,406 turns, which is 86%.
+- **The observed facts were correct.** Each episode's final record agrees with its trace, for example 15 seeds gained and 10 lost, 10 tilled, 10 planted and 10 watered on Spring 1 of episode 5.
+- **One edit was dropped in the series,** a finding longer than 160 characters.
+
+**The early stop happened in play, with the facts in view.** Three episodes went to bed on Spring 1 holding seeds. In each the day's facts read 15 seeds gained and fewer lost (13, 14 and 10), and the plan read "All 13 parsnips are planted", "All 14 parsnips are planted" and "All ten parsnips are planted". In episodes 4 and 5 the planting step was still open. Episode 2 closed it at the bed with two seeds in hand. Episodes 2 and 4 planted the rest on Spring 2. Episode 5 held its five seeds to the end, with the planting step open on every day, and closed that step on Spring 6. This is the same failure as baseline episode 1, in the same words. Episode 1 of this series closed its planting step with two seeds in hand, added a step to plant the rest and planted them, so an early close is not fatal either.
+
+**Reading.** The three ingredients as built did not change what the five episodes achieved. The plan decides when the day's work is over, the model rewrites the plan nearly every turn, and neither an open step nor a correct count of seeds beside it held the plan to the work. The step list changes at intervals, as the second ingredient asks, but the model does not consult it. Three changes were on together, so the smaller amounts left at bedtime cannot be credited to any one of them.
+
+Evidence: [runs/20261203-farm-viewport-amended-1](runs/20261203-farm-viewport-amended-1/metrics.json) to [runs/20261203-farm-viewport-amended-5](runs/20261203-farm-viewport-amended-5/metrics.json), each with its trace in `episode.jsonl`, and the [preflight](runs/20261203-farm-preflight-viewport-amended/protocol.json) they share.
+
 ## Findings that changed the agent
 
 **Exits must come from warp records.** The first pilot could not leave the farmhouse because the mod listed the exit outside its terrain grid. The runner now reads nearby exits from warp records.
@@ -941,6 +976,7 @@ The operator scripts kept beside the paid runs, such as `runs/20261120-seated-pa
 - **Unreconciled.** The provider's analytics showed about $0.08 for the first Legacy arm against an estimate of $0.1321. No other arm has an analytics figure.
 - **Viewport ledger.** [runs/20261126-farm-viewport-1/result.json](runs/20261126-farm-viewport-1/result.json) records $0.063402290 for the interrupted first Viewport episode under a $15 ceiling. [runs/20261126-hoe-replay/result.json](runs/20261126-hoe-replay/result.json) records $0.027668410 for the 60-call hoe replay under a $0.50 ceiling. The `result.json` files in `runs/20261127-farm-viewport-1` to `-5` record $0.679005130, $0.711287485, $0.807188725, $0.816701140 and $0.787304575, each under its own $15 ceiling.
 - **Step-list replay.** [runs/20261201-step-list-replay/result.json](runs/20261201-step-list-replay/result.json) records $0.009166695 for 40 calls under a $1 ceiling. [runs/20261201-step-list-chain/result.json](runs/20261201-step-list-chain/result.json) records $1.486971520 for 659 calls under a $3 ceiling. [runs/20261203-amended-notebook-chain/result.json](runs/20261203-amended-notebook-chain/result.json) records $1.690594245 for 659 calls under a $3 ceiling. [runs/20261203-close-facts-pairs/result.json](runs/20261203-close-facts-pairs/result.json) records $0.120982080 for 200 calls under a $1 ceiling. [runs/20261203-remove-closing-pairs-2/result.json](runs/20261203-remove-closing-pairs-2/result.json) records $0.180322030 for 300 calls under a $1 ceiling, after [a start](runs/20261203-remove-closing-pairs/result.json) that made no call and spent nothing. [runs/20261203-piece-by-piece-pairs/result.json](runs/20261203-piece-by-piece-pairs/result.json) records $0.169764635 for 300 calls under a $1 ceiling.
+- **Amended-notebook episodes.** [runs/20261203-farm-viewport-amended-5/result.json](runs/20261203-farm-viewport-amended-5/result.json) records $4.602244780 for the five episodes and 1,406 calls under a $15 ceiling, carried from episode to episode. The episodes cost $0.915895175, $0.923740815, $1.100645770, $1.020821515 and $0.641141505. The preflight made no model call.
 - **Current mod build.** `runs/20261126-bin-build/bin.dll`, with [provenance](runs/20261126-bin-build/provenance.json). It exists only in `runs/`. The five Viewport episodes of November 27 used it. The second intervention and the interrupted Viewport episode used `runs/20261125-growth-build/growth.dll`. The five episodes of the first intervention used `runs/20261125-ready-build/ready.dll`. Baseline episodes 3 to 6 used `runs/20261124-levelup-build/levelup.dll`, and runs before that used `runs/20261120-seated-build/seated.dll`.
 - **Preserved save.** `runs/20261114-one-day-retry/pair/starting-save/` holds the Spring 1 save that the comparisons start from.
 - **Reproducibility limits.** Older pilots did not record enough source provenance. The mod build depends on installed game assemblies and a helper recovered from a released DLL.

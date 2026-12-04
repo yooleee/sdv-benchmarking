@@ -114,7 +114,7 @@ A paid run refuses to start unless the preflight passed under exactly the curren
 | `--observed-facts` / `--no-observed-facts` | Receive the runner's count for each day of what changed after the model's actions | Off |
 | `--close-facts` / `--no-close-facts` | Show on each closed step the runner's count of what changed while it was open | Off |
 
-Disabling findings also disables their tile links. The step list needs the plan to be enabled, and close facts need the step list. The step log needs `--no-recent-actions`, because it takes that field's place. These four have been used in replays and in no episode. Each disabled field is omitted from model inputs and its writing controls are removed.
+Disabling findings also disables their tile links. The step list needs the plan to be enabled, and close facts need the step list. The step log needs `--no-recent-actions`, because it takes that field's place. The step list, the step log and the observed facts were used in five episodes on December 3. Close facts have been used only in replays. Each disabled field is omitted from model inputs and its writing controls are removed.
 
 ## Traces
 
