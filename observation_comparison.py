@@ -145,7 +145,7 @@ def scene_worlds(raw, *, menu=False, modes=MODES):
     return worlds
 
 
-def request_preview(world, mode, guidance=None, *, call_limit=pilot.CALL_LIMIT):
+def request_preview(world, mode, guidance=None, *, call_limit=pilot.CALL_LIMIT, features=FEATURES):
     """Build an unsent API payload with fresh, coverage-specific episode memory.
 
     Args:
@@ -154,6 +154,9 @@ def request_preview(world, mode, guidance=None, *, call_limit=pilot.CALL_LIMIT):
         guidance: Frozen YAML treatment, or None for historical compatibility.
         call_limit: Decision cap shown to the model. A protocol with another cap passes
             its own, so its preview equals the request its episode will send.
+        features: Memory settings of the episode. They must keep the plan, the findings
+            and the exploration grid, which every caller of this preview uses. The
+            default is the setting of the recorded comparisons.
     Returns:
         The actual text-only Responses request shape. No preview labels enter it.
     Why:
@@ -163,13 +166,23 @@ def request_preview(world, mode, guidance=None, *, call_limit=pilot.CALL_LIMIT):
     grid = ExplorationMap()
     for turn in (0, 1):
         grid.observe(world, turn)
-    memory = {**pilot.empty_notebook(), "recent_actions": [],
-              "exploration_grid": grid.grid(world["location"])}
+    # The fields and their order are those pilot.run_agent sends on a first turn. The
+    # opening check of an episode compares the two, so a difference stops a run for free.
+    memory = pilot.empty_notebook()
+    if features.steps:
+        memory["steps"] = pilot.shown_steps(pilot.empty_steps())
+    if features.recent_actions:
+        memory["recent_actions"] = []
+    if features.step_log:
+        memory["step_log"] = []
+    if features.observed_facts:
+        memory["observed"] = pilot.add_day([], world["day"])
+    memory["exploration_grid"] = grid.grid(world["location"])
     inputs = {"turn": 1, "call_limit": call_limit, "world": deepcopy(world), "notebook": memory}
     if guidance is not None:
         pilot.apply_guidance(inputs, guidance)
-    return {**action_payload(inputs, instructions=pilot.episode_instructions(FEATURES, mode, guidance),
-                            tools=pilot.model_tools(FEATURES), reasoning_effort="medium",
+    return {**action_payload(inputs, instructions=pilot.episode_instructions(features, mode, guidance),
+                            tools=pilot.model_tools(features), reasoning_effort="medium",
                             max_output_tokens=OUTPUT_LIMIT), "service_tier": "default"}
 
 

@@ -74,6 +74,8 @@ No model call or game session should start without an approved budget. Only one 
 2. `python farm_episode.py preflight runs/NEW_PREFLIGHT` launches the game for about a minute and makes no model call. It saves the opening request, declines the sleep question twice to check that a dismissed dialogue is reported correctly, walks to the east edge of the farm, requires the exits to BusStop to be refused, re-enters the farmhouse and restores the profile and save.
 3. `python farm_episode.py run runs/NEW_EPISODE --preflight runs/NEW_PREFLIGHT --ceiling-usd X` plays one paid episode using `OPENAI_API_KEY`. The ceiling has no default. For a later episode under the same approved ceiling, add `--carry-in runs/PREVIOUS_EPISODE/result.json` so that earlier spending counts against it.
 
+All three subcommands take `--mode` and the memory flags listed under [Memory switches](#memory-switches) below. With no memory flag the episode uses the recorded setting, which has the exploration grid on. The memory settings are part of the protocol a preflight saves, so a run needs a preflight made with the same flags, and `check` lists the memory that is on.
+
 A paid run refuses to start unless the preflight passed under exactly the current code, guidance, save and mod build. Any change to a source file therefore needs a new preflight. The run also refuses an output directory that already exists. It writes `episode.jsonl`, `metrics.json` and `result.json`, including when it is interrupted. The game must stay in the foreground on the built-in display for the whole episode, which can last up to 9.5 hours.
 
 **Free play with the early defaults.** `python pilot.py --env-file /path/to/.env` starts a paid episode against a game that is already running. Use `--max-calls N` for a lower ceiling and Ctrl-C to interrupt. This command uses Legacy observations, low reasoning effort, a 512-token output cap and the built-in mechanics guide. It is kept for compatibility. The results from November 18 to 20 were driven by one-off operator scripts kept beside their runs, which work only at the tag above.
@@ -112,7 +114,7 @@ A paid run refuses to start unless the preflight passed under exactly the curren
 | `--observed-facts` / `--no-observed-facts` | Receive the runner's count for each day of what changed after the model's actions | Off |
 | `--close-facts` / `--no-close-facts` | Show on each closed step the runner's count of what changed while it was open | Off |
 
-Disabling findings also disables their tile links. The step list needs the plan to be enabled, and close facts need the step list. The step log needs `--no-recent-actions`, because it takes that field's place. These four have been used in replays and in no episode, and the farm-stage runner does not offer them yet. Each disabled field is omitted from model inputs and its writing controls are removed.
+Disabling findings also disables their tile links. The step list needs the plan to be enabled, and close facts need the step list. The step log needs `--no-recent-actions`, because it takes that field's place. These four have been used in replays and in no episode. Each disabled field is omitted from model inputs and its writing controls are removed.
 
 ## Traces
 

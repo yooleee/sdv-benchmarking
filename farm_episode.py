@@ -35,7 +35,7 @@ from common import PROJECT, START, TrialError, file_hash, save_fingerprint, writ
 from comparison_budget import CONTEXT_LIMIT, OUTPUT_LIMIT, RATES, ComparisonBudget, usage_cost
 from comparison_metrics import measure
 from comparison_runtime import PROFILE_FILES, LocalRuntime, TrialGuard, prepare_arm, preserve_profile
-from memory_features import FEATURES
+from memory_features import FEATURES, add_memory_flags, resolve_memory
 import observation_comparison as comparison
 import pilot
 from stardew_guidance import CONFIG, StardewGuidance
@@ -137,12 +137,14 @@ def guidance():
     return StardewGuidance.load(end_day=END_DAY, farm_only=True)
 
 
-def protocol(mode=MODE):
+def protocol(mode=MODE, features=FEATURES):
     """
     Return the farm-stage settings together with fingerprints of every input file.
 
     Args:
         mode: Observation mode, one of MODES.
+        features: Memory settings of the episode. The default is the setting every
+            farm episode before December 3, 2026 ran with.
 
     Returns:
         A JSON-safe dict. Raises TrialError if the mode is unknown, or if the mod build
@@ -162,7 +164,7 @@ def protocol(mode=MODE):
     return {"stage": "farm", "model": MODEL, "observation_mode": mode, "reasoning": REASONING,
             "max_output_tokens": OUTPUT_LIMIT, "stop_day": STOP_DAY, "end_day": END_DAY,
             "allowed_areas": list(AREAS), "call_limit": CAP, "seconds": SECONDS,
-            "audit_seconds": AUDIT_SECONDS, "memory": asdict(FEATURES), "display": comparison.DISPLAY,
+            "audit_seconds": AUDIT_SECONDS, "memory": asdict(features), "display": comparison.DISPLAY,
             "guidance": "yaml_farm_only", "config_sha256": file_hash(CONFIG), "pyyaml": yaml.__version__,
             "pricing": {"checked_date": "2026-11-17", "usd_per_million": RATES, "context_limit": CONTEXT_LIMIT},
             "save": save_fingerprint(START), "mod_build": comparison.BUILD, "mods": comparison.MODS,
@@ -171,13 +173,14 @@ def protocol(mode=MODE):
             "source_sha256": {name: file_hash(PROJECT / name) for name in SOURCES}}
 
 
-def opening_request(inputs, instructions):
+def opening_request(inputs, instructions, features=FEATURES):
     """
     Build the request body the episode sends for a given model input.
 
     Args:
         inputs: The model input dict (turn, call_limit, world, notebook, guidance).
         instructions: The episode instructions string.
+        features: Memory settings of the episode, which decide the tools' memory fields.
 
     Returns:
         The Responses API body as a dict, including the service tier.
@@ -187,7 +190,7 @@ def opening_request(inputs, instructions):
         it with the one saved by the preflight. Building it in one function means they
         compare like with like.
     """
-    return {**action_payload(inputs, instructions=instructions, tools=pilot.model_tools(FEATURES),
+    return {**action_payload(inputs, instructions=instructions, tools=pilot.model_tools(features),
                              reasoning_effort=REASONING, max_output_tokens=OUTPUT_LIMIT),
             "service_tier": "default"}
 
@@ -225,7 +228,7 @@ def verified_preflight(directory, settings):
     return opening
 
 
-def opening_check(reference, directory, instructions):
+def opening_check(reference, directory, instructions, features=FEATURES):
     """
     Return a check that the episode's first request equals the preflight's.
 
@@ -233,6 +236,7 @@ def opening_check(reference, directory, instructions):
         reference: The opening request saved by the preflight.
         directory: Episode evidence directory, where the actual request is saved.
         instructions: The episode instructions string.
+        features: Memory settings of the episode.
 
     Returns:
         A function taking the first model input. It raises TrialError on a difference.
@@ -243,7 +247,7 @@ def opening_check(reference, directory, instructions):
         costs nothing.
     """
     def check(inputs):
-        actual = opening_request(inputs, instructions)
+        actual = opening_request(inputs, instructions, features)
         write_json(directory / "opening.request.json", actual)
         compared = []
         for body in (reference, actual):
@@ -287,7 +291,8 @@ def carried_spending(path, ceiling):
     return spent
 
 
-def run_episode(output, preflight, ceiling_usd, *, mode=MODE, carry_in=None, runtime=None, key=None):
+def run_episode(output, preflight, ceiling_usd, *, mode=MODE, features=FEATURES, carry_in=None, runtime=None,
+                key=None):
     """
     Launch the game, play one paid farm-stage episode and write its evidence.
 
@@ -296,6 +301,8 @@ def run_episode(output, preflight, ceiling_usd, *, mode=MODE, carry_in=None, run
         preflight: pathlib.Path of a passing preflight directory for the current protocol.
         ceiling_usd: Approved spending ceiling for the batch, as a decimal string.
         mode: Observation mode, one of MODES. The preflight must be in the same mode.
+        features: Memory settings of the episode. The preflight must have been made
+            with the same ones, because they are part of the protocol it saved.
         carry_in: Optional pathlib.Path of the previous episode's result.json.
         runtime: Object with LocalRuntime's interface. Tests pass a fake. By default the
             real game is launched.
@@ -310,7 +317,7 @@ def run_episode(output, preflight, ceiling_usd, *, mode=MODE, carry_in=None, run
         open, result.json and metrics.json are written on every exit path, because an
         interrupted episode is evidence too and its spending must be carried forward.
     """
-    settings, text = protocol(mode), guidance()
+    settings, text = protocol(mode, features), guidance()
     reference = verified_preflight(preflight, settings)
     try:
         ceiling = Decimal(ceiling_usd)
@@ -334,7 +341,7 @@ def run_episode(output, preflight, ceiling_usd, *, mode=MODE, carry_in=None, run
     write_json(output / "protocol.json", {"protocol": settings, "ceiling_usd": str(ceiling),
                "carry_in_usd": str(carry), "carry_in_source": None if carry_in is None else str(carry_in),
                "preflight": str(preflight)})
-    instructions = pilot.episode_instructions(FEATURES, mode, text)
+    instructions = pilot.episode_instructions(features, mode, text)
     trace = output / "episode.jsonl"
     started, outcome, reason = stamp(), "interrupted", None
     try:
@@ -345,9 +352,9 @@ def run_episode(output, preflight, ceiling_usd, *, mode=MODE, carry_in=None, run
                 guard = TrialGuard(client, runtime.check_focus, seconds=SECONDS)
                 budget.begin_arm(mode)
                 outcome = pilot.trace_episode(
-                    client, key, trace, features=FEATURES, horizon=CAP, guidance=text,
+                    client, key, trace, features=features, horizon=CAP, guidance=text,
                     reasoning_effort=REASONING, max_output_tokens=OUTPUT_LIMIT, budget=budget,
-                    check_state=guard, check_opening=opening_check(reference, output, instructions),
+                    check_state=guard, check_opening=opening_check(reference, output, instructions, features),
                     stop_day=STOP_DAY, allowed_areas=AREAS, metadata={"protocol": settings})
             finally:
                 runtime.stop()
@@ -562,13 +569,14 @@ def boundary_fixture(client, guard):
     return {"steps": steps, "refused_exits": refused}
 
 
-def run_preflight(output, *, mode=MODE, runtime=None):
+def run_preflight(output, *, mode=MODE, features=FEATURES, runtime=None):
     """
     Launch the game without any model call and record whether the protocol's setup works.
 
     Args:
         output: pathlib.Path of a new evidence directory. It must not exist.
         mode: Observation mode, one of MODES.
+        features: Memory settings of the episodes this preflight is for.
         runtime: Object with LocalRuntime's interface. Tests pass a fake. By default the
             real game is launched.
 
@@ -581,7 +589,7 @@ def run_preflight(output, *, mode=MODE, runtime=None):
         actions dispatch, that a declined dialogue is reported as it settles, that the
         area boundary holds on the real map and that the profile is restored afterwards.
     """
-    settings, text = protocol(mode), guidance()
+    settings, text = protocol(mode, features), guidance()
     output.mkdir(parents=True, exist_ok=False)
     if runtime is None:
         runtime = LocalRuntime(GAME_ROOT, PROFILE, output)
@@ -593,7 +601,7 @@ def run_preflight(output, *, mode=MODE, runtime=None):
             try:
                 client = runtime.start(mode)
                 guard = TrialGuard(client, runtime.check_focus, seconds=PREFLIGHT_SECONDS)
-                prepare_arm(client, guard, output / "opening", text, call_limit=CAP)
+                prepare_arm(client, guard, output / "opening", text, call_limit=CAP, features=features)
                 write_json(output / "dialogue.json", dialogue_fixture(client, guard))
                 write_json(output / "boundary.json", boundary_fixture(client, guard))
                 passed = True
@@ -614,16 +622,18 @@ def run_preflight(output, *, mode=MODE, runtime=None):
     return passed
 
 
-def check(preflight=None, *, mode=MODE):
+def check(preflight=None, *, mode=MODE, features=FEATURES):
     """
     Verify the protocol's inputs offline and return a summary, with no game or model.
 
     Args:
         preflight: Optional pathlib.Path of a preflight directory to verify as well.
         mode: Observation mode, one of MODES.
+        features: Memory settings to check under.
 
     Returns:
-        A JSON-safe dict with the main settings, a cost estimate at the cap and, when a
+        A JSON-safe dict with the main settings, the memory features that are on, a cost
+        estimate at the cap (measured without the step log, which adds input) and, when a
         preflight is given, confirmation that its opening request can be rebuilt exactly.
 
     Why:
@@ -631,15 +641,17 @@ def check(preflight=None, *, mode=MODE):
         answers whether the pinned build is in place and whether an existing preflight
         still matches the code.
     """
-    settings, text = protocol(mode), guidance()
+    settings, text = protocol(mode, features), guidance()
     summary = {"check": "passed", "paid_calls": 0, "observation_mode": mode, "call_limit": CAP, "stop_day": STOP_DAY,
                "allowed_areas": list(AREAS), "hours_limit": SECONDS / 3600, "objective": text.objective,
+               "memory": [name for name, on in asdict(features).items() if on],
                "estimate_at_cap_usd": str((ESTIMATE_USD_PER_CALL[mode] * CAP).quantize(Decimal("0.01"))),
                "estimate_basis": f"November 20 {mode} rate, not a bound",
                "largest_ceiling_usd": MAX_CEILING_USD, "preflight": None}
     if preflight is not None:
         reference = verified_preflight(preflight, settings)
-        rebuilt = opening_request(json.loads(reference["input"]), pilot.episode_instructions(FEATURES, mode, text))
+        rebuilt = opening_request(json.loads(reference["input"]), pilot.episode_instructions(features, mode, text),
+                                  features)
         if rebuilt != reference:
             raise TrialError("The preflight's opening request cannot be rebuilt from the current code.")
         summary["preflight"] = "matches the current protocol"
@@ -677,19 +689,24 @@ def main(argv=None):
     for command in (checking, preparing, running):
         command.add_argument("--mode", choices=MODES, default=MODE,
                              help=f"observation mode (default {MODE}). A run needs a preflight in the same mode")
+        # The same flags as pilot.py. With none given the memory is the recorded setting,
+        # grid included. A run needs a preflight made with the same flags.
+        add_memory_flags(command)
     args = parser.parse_args(argv)
+    features = resolve_memory(args, parser, grid_default=True)
     try:
         if args.command == "check":
             print(json.dumps(check(None if args.preflight is None else args.preflight.resolve(),
-                                   mode=args.mode), indent=2))
+                                   mode=args.mode, features=features), indent=2))
             return 0
         if sys.platform != "darwin":
             parser.error("The game launch supports macOS only.")
         if args.command == "preflight":
-            passed = run_preflight(args.output.resolve(), mode=args.mode)
+            passed = run_preflight(args.output.resolve(), mode=args.mode, features=features)
             print(f"Preflight {'passed' if passed else 'FAILED'}. Evidence: {args.output.resolve()}")
             return 0 if passed else 1
         outcome = run_episode(args.output.resolve(), args.preflight.resolve(), args.ceiling_usd, mode=args.mode,
+                              features=features,
                               carry_in=None if args.carry_in is None else args.carry_in.resolve())
     except (TrialError, FileExistsError) as exc:
         print(f"Refused: {exc}", file=sys.stderr)

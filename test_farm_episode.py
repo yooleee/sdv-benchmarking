@@ -18,6 +18,7 @@ from decimal import Decimal
 import io
 import json
 from pathlib import Path
+from dataclasses import asdict
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -27,10 +28,17 @@ import httpx2
 from common import TrialError, write_json
 from comparison_runtime import PROFILE_FILES
 import farm_episode as farm
+from memory_features import FEATURES, MemoryFeatures
 import observation_comparison as comparison
 import pilot
 from test_observation_comparison import complete_scene
 from test_pilot import Game, response
+
+# The three ingredients of December 3 on together: the add-or-close step list, the runner's
+# step log in place of the five-entry window, and the observed facts. The grid stays on as
+# in every farm episode.
+AMENDED = MemoryFeatures(exploration_grid=True, recent_actions=False, steps=True, step_log=True,
+                         observed_facts=True)
 
 USAGE = {"input_tokens": 1000, "output_tokens": 200, "total_tokens": 1200,
          "input_tokens_details": {"cached_tokens": 0, "cache_write_tokens": 0}}
@@ -189,18 +197,19 @@ class FakeRuntime:
         self.stops += 1
 
 
-def make_preflight(directory, **changes):
+def make_preflight(directory, features=FEATURES, **changes):
     """Write a preflight directory in the layout farm_episode.run_episode reads.
 
-    changes replaces whole files by stem, for example result={"paid": True, "passed": True}.
+    features are the memory settings the preflight was made under. changes replaces whole
+    files by stem, for example result={"paid": True, "passed": True}.
     """
-    files = {"protocol": farm.protocol(), "result": {"paid": False, "passed": True},
+    files = {"protocol": farm.protocol(features=features), "result": {"paid": False, "passed": True},
              "restoration": {"original_files_match": {name: True for name in PROFILE_FILES}}}
     (directory / "opening").mkdir(parents=True)
     for stem, value in {**files, **changes}.items():
         write_json(directory / f"{stem}.json", value)
     write_json(directory / farm.OPENING, comparison.request_preview(
-        pilot.observe(FarmGame()), farm.MODE, farm.guidance(), call_limit=farm.CAP))
+        pilot.observe(FarmGame()), farm.MODE, farm.guidance(), call_limit=farm.CAP, features=features))
     return directory
 
 
@@ -243,6 +252,21 @@ class ProtocolTests(unittest.TestCase):
             farm.verified_preflight(radius3, farm.protocol())
             with self.assertRaisesRegex(TrialError, "different protocol"):
                 farm.verified_preflight(radius3, farm.protocol("viewport"))
+
+    def test_memory_features_are_a_recorded_setting_and_need_their_own_preflight(self):
+        # An episode with the amended notebook must differ from the recorded ones in the
+        # memory settings alone, and a preflight made without them shows nothing about the
+        # opening request they produce. Spending on them must need its own preflight.
+        default, amended = farm.protocol(), farm.protocol(features=AMENDED)
+        self.assertEqual(default["memory"], asdict(FEATURES))
+        self.assertEqual(amended["memory"], asdict(AMENDED))
+        self.assertEqual({k: v for k, v in amended.items() if k != "memory"},
+                         {k: v for k, v in default.items() if k != "memory"})
+        with TemporaryDirectory() as tmp:
+            recorded = make_preflight(Path(tmp) / "recorded")
+            with self.assertRaisesRegex(TrialError, "different protocol"):
+                farm.verified_preflight(recorded, amended)
+            farm.verified_preflight(make_preflight(Path(tmp) / "amended", AMENDED), amended)
 
     def test_a_different_mod_build_is_refused(self):
         # Results are only comparable on the seated build. A rebuilt or swapped DLL must stop
@@ -319,6 +343,52 @@ class EpisodeTests(unittest.TestCase):
         self.assertTrue(all(self.read("restoration.json")["original_files_match"].values()))
         for name in ("metrics.json", "protocol.json", "opening.request.json", "stardew_valley.yaml"):
             self.assertTrue((self.root / "episode" / name).exists(), name)
+
+    def test_an_episode_with_the_amended_notebook_shows_the_log_and_facts_and_is_measured(self):
+        # The series planned on December 3 turns the step list, the step log and the observed
+        # facts on. A whole episode must run with them, show the runner's records to the
+        # model in place of the five-entry window, and still produce its metrics.
+        self.preflight = make_preflight(self.root / "amended-preflight", AMENDED)
+        runtime = FakeRuntime(self.profile)
+
+        def reply(request):
+            self.sent.append(json.loads(request.content))
+            if len(self.sent) == 1:
+                body = response("interact", direction="right", current_plan="Sleep.",
+                                step_updates={"add": ["Sleep each night."], "close": []})
+            elif runtime.game.menu["type"] == "No Menu":
+                body = response("interact", direction="right", current_plan=None, step_updates=None)
+            else:
+                body = response("choose_option", index=1, current_plan=None, step_updates=None)
+            body.update(id="offline", object="response", usage=USAGE)
+            return httpx2.Response(200, json=body)
+        with patch.object(httpx2.HTTPTransport, "handle_request", side_effect=reply), \
+                redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            outcome = farm.run_episode(self.root / "episode", self.preflight, "5", runtime=runtime,
+                                       key="offline-not-a-key", features=AMENDED)
+        self.assertEqual(outcome, "completed")
+        self.assertEqual(runtime.game.day, 7)
+        first, last = (json.loads(body["input"])["notebook"] for body in (self.sent[0], self.sent[-1]))
+        fields = ["current_plan", "findings", "steps", "step_log", "observed", "exploration_grid"]
+        self.assertEqual((list(first), list(last)), (fields, fields))
+        self.assertEqual((first["step_log"], first["observed"]), ([], [{"day": 1}]))
+        # The runner wrote one line for each earlier action and one facts entry for each day played.
+        self.assertEqual(len(last["step_log"]), len(self.sent) - 1)
+        self.assertEqual([entry["day"] for entry in last["observed"]], list(range(1, 7)))
+        self.assertEqual([step["text"] for step in last["steps"]["open"]], ["Sleep each night."])
+        self.assertIn("step_updates", self.sent[0]["tools"][0]["parameters"]["properties"])
+        self.assertIn("step_log", self.sent[0]["instructions"])
+        start = json.loads((self.root / "episode/episode.jsonl").read_text().splitlines()[0])
+        self.assertEqual(start["memory_features"], asdict(AMENDED))
+        self.assertEqual(self.read("protocol.json")["protocol"]["memory"], asdict(AMENDED))
+        self.assertTrue((self.root / "episode/metrics.json").exists())
+
+    def test_a_preflight_without_the_amended_notebook_does_not_start_an_episode_with_it(self):
+        # The gate runs before the game opens, so a mismatch costs nothing.
+        runtime = FakeRuntime(self.profile)
+        with self.assertRaisesRegex(TrialError, "different protocol"):
+            self.play(runtime, features=AMENDED)
+        self.assertEqual((runtime.started, self.sent, (self.root / "episode").exists()), (0, [], False))
 
     def test_opening_that_differs_from_the_preflight_stops_before_any_model_call(self):
         # If the game does not start in the reviewed state, nothing may be sent or spent.
@@ -408,10 +478,10 @@ class PreflightTests(unittest.TestCase):
         self.profile = self.root / "profile"
         self.profile.mkdir()
 
-    def preflight(self, game, name="preflight"):
+    def preflight(self, game, name="preflight", **kwargs):
         runtime = FakeRuntime(self.profile, game=game)
         with redirect_stdout(io.StringIO()):
-            passed = farm.run_preflight(self.root / name, runtime=runtime)
+            passed = farm.run_preflight(self.root / name, runtime=runtime, **kwargs)
         return passed, runtime, json.loads((self.root / name / "result.json").read_text())
 
     def test_preflight_walks_to_the_edge_is_refused_there_and_returns_indoors(self):
@@ -457,6 +527,32 @@ class PreflightTests(unittest.TestCase):
         # The request went out, so the opening check passed. The fake provider then refused it.
         self.assertEqual(len(sent), 1)
         self.assertEqual(sent[0], json.loads((self.root / "episode/opening.request.json").read_text()))
+
+    def test_a_preflight_with_the_amended_notebook_saves_the_opening_its_episode_sends(self):
+        # The preflight builds its opening request apart from the live runner. With the
+        # amended notebook the two must still agree field for field, or every paid run
+        # would stop at the opening check.
+        self.assertTrue(self.preflight(MapGame(), features=AMENDED)[0])
+        directory = self.root / "preflight"
+        opening = json.loads((directory / farm.OPENING).read_text())
+        notebook = json.loads(opening["input"])["notebook"]
+        self.assertEqual(list(notebook), ["current_plan", "findings", "steps", "step_log", "observed",
+                                          "exploration_grid"])
+        self.assertEqual((notebook["steps"], notebook["step_log"], notebook["observed"]),
+                         ({"open": [], "closed": []}, [], [{"day": 1}]))
+        self.assertEqual(farm.check(directory, features=AMENDED)["preflight"], "matches the current protocol")
+        with self.assertRaisesRegex(TrialError, "different protocol"):
+            farm.check(directory)
+        sent = []
+        def reply(request):
+            sent.append(json.loads(request.content))
+            return httpx2.Response(401, json={"error": {"message": "offline", "type": "invalid_request_error"}})
+        with patch.object(httpx2.HTTPTransport, "handle_request", side_effect=reply), \
+                redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            farm.run_episode(self.root / "episode", directory, "5", features=AMENDED,
+                             runtime=FakeRuntime(self.profile, game=MapGame()), key="offline-not-a-key")
+        # The request went out, so the opening check passed. The fake provider then refused it.
+        self.assertEqual(len(sent), 1)
 
     def test_preflight_declines_and_closes_the_sleep_question_and_stays_on_spring_1(self):
         # The second farm episode was interrupted after the model answered No to the sleep
@@ -538,6 +634,22 @@ class CommandTests(unittest.TestCase):
             with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()) as errors:
                 self.assertEqual(farm.main(["check", "--preflight", str(preflight)]), 1)
             self.assertIn("cannot be rebuilt", errors.getvalue())
+
+    def test_memory_flags_select_the_notebook_and_the_check_names_what_is_on(self):
+        # The owner reads the check before approving a paid run, so it must say which memory
+        # the run would use. No flags must mean the recorded condition.
+        amended = ["--steps", "--step-log", "--no-recent-actions", "--observed-facts"]
+        for flags, features in (([], FEATURES), (amended, AMENDED)):
+            output = io.StringIO()
+            with self.subTest(flags=flags), redirect_stdout(output):
+                self.assertEqual(farm.main(["check", *flags]), 0)
+                self.assertEqual(json.loads(output.getvalue())["memory"],
+                                 [name for name, on in asdict(features).items() if on])
+        # A set of flags the memory rules reject is a usage error, before anything runs.
+        with redirect_stderr(io.StringIO()) as errors, self.assertRaises(SystemExit) as stop:
+            farm.main(["check", "--step-log"])
+        self.assertEqual(stop.exception.code, 2)
+        self.assertIn("recent_actions", errors.getvalue())
 
     def test_a_paid_run_cannot_start_without_a_ceiling_a_preflight_and_an_output(self):
         # argparse exits with status 2 when a required argument is missing. No default may
