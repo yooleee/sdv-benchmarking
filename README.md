@@ -115,7 +115,7 @@ A paid run refuses to start unless the preflight passed under exactly the curren
 | `--close-facts` / `--no-close-facts` | Show on each closed step the runner's count of what changed while it was open | Off |
 | `--plan-interval` / `--no-plan-interval` | Let the plan be replaced only on a day's first turn or 25 turns after it was last replaced | Off |
 
-Disabling findings also disables their tile links. The step list needs the plan to be enabled, and close facts need the step list. The step log needs `--no-recent-actions`, because it takes that field's place. The step list, the step log and the observed facts were used in five episodes on December 3. Close facts have been used only in replays. The plan interval needs the plan to be enabled and has been used in no episode. Each disabled field is omitted from model inputs and its writing controls are removed.
+Disabling findings also disables their tile links. The step list needs the plan to be enabled, and close facts need the step list. The step log needs `--no-recent-actions`, because it takes that field's place. The step list, the step log and the observed facts were used in five episodes on December 3. Close facts have been used only in replays. The plan interval needs the plan to be enabled and was used in five episodes on December 4. Each disabled field is omitted from model inputs and its writing controls are removed.
 
 ## Traces
 

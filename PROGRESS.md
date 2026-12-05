@@ -724,6 +724,46 @@ The guard held. The outcome did not move: the two series shipped the same number
 
 Evidence: [runs/20261203-farm-viewport-amended-1](runs/20261203-farm-viewport-amended-1/metrics.json) to [runs/20261203-farm-viewport-amended-5](runs/20261203-farm-viewport-amended-5/metrics.json), each with its trace in `episode.jsonl`, and the [preflight](runs/20261203-farm-preflight-viewport-amended/protocol.json) they share.
 
+#### The plan interval: a plan that changes at set points (December 4)
+
+**Why.** In the series of December 3 the plan decided when a day's work was over, and the model rewrote it on 86% of turns. The owner had kept the plan editable on every turn when the step list was amended, and reopened that choice after the series.
+
+**What was built (`--plan-interval`, off by default).** The model can replace `current_plan` on the first turn of a game day, or from 25 turns after it last replaced it. A replacement sent at any other time is dropped with a reason and the action still goes ahead. Sending the same text again is not a replacement. A runner-written field, `plan_state`, sits beside the plan and gives the turn and day it was written and the turn from which it can be replaced. The tool is the same on every turn. No field was added for a note on each turn.
+
+**The series.** Five Viewport episodes ran with the step list, the step log, the observed facts and the plan interval on. This differs from the series of December 3 in the interval alone. The measures were the same and were named before the first episode.
+
+| Episode | Calls | Planted | Shipped | Money | Seeds held at the Spring 1 bedtime | Left at a later bedtime | Plan replaced | Plan edits dropped | Cost |
+| --- | ---: | ---: | ---: | ---: | ---: | --- | ---: | ---: | ---: |
+| 1 | 353 | 15 | 15 | 525g | 0 | 6 dry crops on Spring 4 | 17 | 76 | $1.1573 |
+| 2 | 341 | 15 | 14 | 498g | 1 | the seed, until Spring 6 | 18 | 71 | $1.0884 |
+| 3 | 356 | 15 | 15 | 533g | 0 | nothing | 17 | 50 | $1.2077 |
+| 4 | 277 | 15 | 15 | 525g | 0 | nothing | 14 | 52 | $0.9451 |
+| 5 | 280 | 15 | 15 | 533g | 0 | 3 ready crops on Spring 5 | 14 | 39 | $0.9815 |
+
+Episode 4 in this table is a second attempt. The first was interrupted on Spring 2 at turn 155, when the game window lost the foreground and the runner's guard stopped it. It had planted and watered all 15 seeds on Spring 1. It is kept as [runs/20261204-farm-viewport-plan-interval-4](runs/20261204-farm-viewport-plan-interval-4/result.json) and is not counted below.
+
+| Measure | November 27 baseline | December 3, three ingredients | December 4, with the plan interval |
+| --- | --- | --- | --- |
+| Episodes with work left at a bedtime | 4 of 5 | 4 of 5 | 3 of 5 |
+| Seeds held at the Spring 1 bedtime | 15 of 75 | 8 of 75 | 1 of 75 |
+| Ready crops left at a bedtime | 12 | 4 | 3 |
+| Episodes with at least 12 shipped (the guard) | 4 of 5 | 4 of 5 | 5 of 5 |
+| Parsnips shipped by the five episodes | 66 | 66 | 74 |
+| Shipped in each episode | 10, 13, 15, 13, 15 | 15, 15, 14, 12, 10 | 15, 14, 15, 15, 15 |
+| Money earned by the five episodes | 2,334g | 2,334g | 2,614g |
+
+**What the plan did.** It was replaced 80 times in 1,607 turns, about 16 times an episode against about 250. On Spring 1 it counted the work down in every episode, for example "remaining 13", then 10, 7 and 4, and it read "All 15 parsnips are planted" only once they were. The lowest episode shipped 14, against 10 in each earlier series.
+
+**What it did not do.**
+
+- **The early stop still happened once.** In episode 2 the plan read "Plant and water the final three parsnip seeds today". The model planted two, and on the first turn it was allowed to replace the plan it wrote "All 14 planted parsnips are watered on Spring 1. Sleep". The interval narrows the failure and does not remove it.
+- **A plan in force did not always hold the model to it.** In episode 1 the can ran dry on Spring 4 with the plan reading "water all 15 parsnips, then sleep". The model looked at the map twice and went to bed with six crops dry. It watered them the next day and shipped all 15.
+- **The model kept sending plans it could not write.** 288 plan edits were dropped, on 18% of turns, with `next_edit_turn` in view.
+
+**Limits.** Five episodes a side cannot establish the difference. Episodes that went to bed on Spring 1 with seeds number six of ten without the interval and one of five with it, or one of six with the interrupted episode, and a difference of that size arises by chance about one time in eight. The task also has little room to show a gain, since 15 parsnips is the most an episode can ship and the baseline already shipped 66 of 75. Episode 3 had 30 of 174 moves end without displacement, against 2 to 9 in the others, and the cause has not been read.
+
+Evidence: [runs/20261204-farm-viewport-plan-interval-1](runs/20261204-farm-viewport-plan-interval-1/metrics.json), [2](runs/20261204-farm-viewport-plan-interval-2/metrics.json), [3](runs/20261204-farm-viewport-plan-interval-3/metrics.json), [4-rerun](runs/20261204-farm-viewport-plan-interval-4-rerun/metrics.json) and [5](runs/20261204-farm-viewport-plan-interval-5/metrics.json), with the [preflight](runs/20261204-farm-preflight-viewport-plan-interval/protocol.json) they share.
+
 ## Findings that changed the agent
 
 **Exits must come from warp records.** The first pilot could not leave the farmhouse because the mod listed the exit outside its terrain grid. The runner now reads nearby exits from warp records.
@@ -977,6 +1017,7 @@ The operator scripts kept beside the paid runs, such as `runs/20261120-seated-pa
 - **Viewport ledger.** [runs/20261126-farm-viewport-1/result.json](runs/20261126-farm-viewport-1/result.json) records $0.063402290 for the interrupted first Viewport episode under a $15 ceiling. [runs/20261126-hoe-replay/result.json](runs/20261126-hoe-replay/result.json) records $0.027668410 for the 60-call hoe replay under a $0.50 ceiling. The `result.json` files in `runs/20261127-farm-viewport-1` to `-5` record $0.679005130, $0.711287485, $0.807188725, $0.816701140 and $0.787304575, each under its own $15 ceiling.
 - **Step-list replay.** [runs/20261201-step-list-replay/result.json](runs/20261201-step-list-replay/result.json) records $0.009166695 for 40 calls under a $1 ceiling. [runs/20261201-step-list-chain/result.json](runs/20261201-step-list-chain/result.json) records $1.486971520 for 659 calls under a $3 ceiling. [runs/20261203-amended-notebook-chain/result.json](runs/20261203-amended-notebook-chain/result.json) records $1.690594245 for 659 calls under a $3 ceiling. [runs/20261203-close-facts-pairs/result.json](runs/20261203-close-facts-pairs/result.json) records $0.120982080 for 200 calls under a $1 ceiling. [runs/20261203-remove-closing-pairs-2/result.json](runs/20261203-remove-closing-pairs-2/result.json) records $0.180322030 for 300 calls under a $1 ceiling, after [a start](runs/20261203-remove-closing-pairs/result.json) that made no call and spent nothing. [runs/20261203-piece-by-piece-pairs/result.json](runs/20261203-piece-by-piece-pairs/result.json) records $0.169764635 for 300 calls under a $1 ceiling.
 - **Amended-notebook episodes.** [runs/20261203-farm-viewport-amended-5/result.json](runs/20261203-farm-viewport-amended-5/result.json) records $4.602244780 for the five episodes and 1,406 calls under a $15 ceiling, carried from episode to episode. The episodes cost $0.915895175, $0.923740815, $1.100645770, $1.020821515 and $0.641141505. The preflight made no model call.
+- **Plan-interval episodes.** [runs/20261204-farm-viewport-plan-interval-5/result.json](runs/20261204-farm-viewport-plan-interval-5/result.json) records $5.871143345 under a $15 ceiling, carried from episode to episode. That is $5.380066495 for the five completed episodes and 1,607 calls, and $0.491076850 for the interrupted first attempt at episode 4 and its 155 calls. The preflight made no model call.
 - **Current mod build.** `runs/20261126-bin-build/bin.dll`, with [provenance](runs/20261126-bin-build/provenance.json). It exists only in `runs/`. The five Viewport episodes of November 27 used it. The second intervention and the interrupted Viewport episode used `runs/20261125-growth-build/growth.dll`. The five episodes of the first intervention used `runs/20261125-ready-build/ready.dll`. Baseline episodes 3 to 6 used `runs/20261124-levelup-build/levelup.dll`, and runs before that used `runs/20261120-seated-build/seated.dll`.
 - **Preserved save.** `runs/20261114-one-day-retry/pair/starting-save/` holds the Spring 1 save that the comparisons start from.
 - **Reproducibility limits.** Older pilots did not record enough source provenance. The mod build depends on installed game assemblies and a helper recovered from a released DLL.
