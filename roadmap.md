@@ -88,6 +88,29 @@ The order below was agreed with the owner. Each step still needs its own plan an
 
 Steps 3 and 4 may swap if cost comes to matter more than dropped steps.
 
+### Proposed on December 5, 2026, and not yet decided
+
+The owner will review the directions below in a fresh session before anything is built. Nothing here is approved.
+
+**Why the parsnip task is being left.** Three series of five episodes shipped 66, 66 and 74 of 75 parsnips ([comparison](PROGRESS.md#the-plan-interval-a-plan-that-changes-at-set-points-december-4)). An episode can ship at most 15, and the baseline was already at 66, so nine parsnips separate the baseline from a perfect series. Most episodes ship 13 to 15 under any condition, and each total turns on whether one episode stops planting early on Spring 1. The step list, the step log and the observed facts sat beside the plan and did not constrain that choice. The plan interval is the first change to the plan itself and the first to move the totals. Seeds were held at the Spring 1 bedtime in 6 of 10 episodes without the interval and in 1 of 5 with it, a gap that chance alone produces about one time in eight. The task cannot show more than this.
+
+**Longer moves (step 4), proposed first.** Read and measured on December 5, with nothing built or run:
+
+- The three-tile limit is in the runner (`MOVE_RADIUS` in [pilot.py](pilot.py)), not the mod. The mod's `move_relative` takes any offset and finds the path, so no mod change is needed.
+- A move must already target a listed tile, so letting a move reach any tile in view needs only the radius check lifted. The proposal is a setting that defaults to three, so recorded conditions keep their behaviour.
+- The Viewport lists about 32 by 21 tiles, which is about 16 to each side of the farmer and 10 above or below.
+- In the five plan-interval episodes, 725 of 1,607 turns were moves and 338 of those went the full three tiles. The longest unbroken run of moves was 29 turns. If every run of moves became one move, 22% of turns would go. That is an upper bound, since routes turn corners and leave the view.
+- Not verified: what happens when a long path crosses the bed, the farmhouse door or an exit to a closed area (the boundary rule checks the target tile only), whether longer paths fail more often, and how much game time a long walk uses. A scripted game session with no model call would answer these.
+- The parsnip task can still measure this change, with parsnips shipped as the guard and calls, cost and game time as the measures.
+
+**A task with more room.** Three options were named:
+
+- Open the seed shop for a longer stay, so the model buys seeds with its earnings and replants. Money at the end has no ceiling. This is step 6, taken before step 5. It needs more allowed areas, a test that buying through the mod works, a fresh look at the repeated-answer risk accepted for the farm and farmhouse only, a new preflight route, new measures and a new baseline. None of this has been checked.
+- A longer stay on the farm only. It needs almost no code, and after the parsnips ship on Spring 5 it has nothing measurable left.
+- Step 5 as written, with new actions on the farm.
+
+**Repeating the parsnip conditions** for five more episodes each would show whether 74 against 66 holds, and no more than that.
+
 ## Deferred
 
 Each item has a condition for reopening it.
