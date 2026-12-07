@@ -5,7 +5,7 @@ from itertools import chain, cycle
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pilot
 from baseline import action_payload
@@ -158,6 +158,60 @@ class MovementTests(unittest.TestCase):
         name, args, _, _ = pilot.validate(response("move", dx=3, dy=0, current_plan=None), world)
         self.assertEqual((name, args), ("move", {"dx": 3, "dy": 0}))
 
+    def test_move_radius_view_reaches_any_listed_tile_and_nothing_else(self):
+        # With the limit lifted the listed-tile rule is the only limit, so the reach is
+        # what the model can see. [9,5] is listed, four tiles east. [10,5] is off screen.
+        world = pilot.view(viewport_raw())
+        name, args, _, _ = pilot.validate(response("move", dx=4, dy=0, current_plan=None), world,
+                                          move_radius=pilot.MOVE_TO_VIEW)
+        self.assertEqual((name, args), ("move", {"dx": 4, "dy": 0}))
+        with self.assertRaisesRegex(ValueError, "listed tile"):
+            pilot.validate(response("move", dx=5, dy=0, current_plan=None), world,
+                           move_radius=pilot.MOVE_TO_VIEW)
+
+    def test_a_numeric_move_radius_is_enforced_and_named_in_the_refusal(self):
+        # A number other than three is a per-axis limit of its own. The refusal the
+        # model reads must state the limit actually in force.
+        world = pilot.view(viewport_raw())
+        self.assertEqual(pilot.validate(response("move", dx=4, dy=0, current_plan=None), world,
+                                        move_radius=4)[0], "move")
+        with self.assertRaisesRegex(ValueError, "within 2 tiles"):
+            pilot.validate(response("move", dx=3, dy=0, current_plan=None), world, move_radius=2)
+
+    def test_a_closed_exit_is_refused_at_any_distance(self):
+        # The boundary rule reads the target tile's exit label. Lifting the move limit
+        # must not open a labelled exit that is now within reach.
+        raw = viewport_raw()
+        raw["Player"]["Location"] = raw["Observation"]["location"] = "Farm"
+        raw["Exits"] = [{"position": "9, 5", "target": "BusStop"}]
+        world = pilot.view(raw)
+        with self.assertRaisesRegex(ValueError, "exit to BusStop is closed"):
+            pilot.validate(response("move", dx=4, dy=0, current_plan=None), world,
+                           move_radius=pilot.MOVE_TO_VIEW, allowed_areas=("Farm", "FarmHouse"))
+
+    def test_an_invalid_move_radius_is_refused_before_any_episode(self):
+        # Zero, a negative number, a boolean or an unknown word would each silently
+        # change what the model may do, so the setting is checked where it enters.
+        for bad in (0, -1, True, "screen", None, 2.5):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                pilot.episode_instructions(MemoryFeatures(), "viewport", move_radius=bad)
+
+    def test_instructions_state_the_move_limit_in_force(self):
+        # Every recorded condition used three tiles, so that prompt must stay byte
+        # for byte. A lifted limit must replace the three-tile sentence, not sit beside it.
+        features = MemoryFeatures()
+        default = pilot.episode_instructions(features, "viewport")
+        self.assertEqual(pilot.episode_instructions(features, "viewport", move_radius=3), default)
+        self.assertTrue(default.endswith(pilot.OBSERVATION_GUIDE))
+        self.assertTrue(default.endswith(
+            "A move's dx and dy must each be within -3 to 3 even when more distant tiles are visible."))
+        lifted = pilot.episode_instructions(features, "viewport", move_radius=pilot.MOVE_TO_VIEW)
+        self.assertTrue(lifted.endswith("A move can target any listed tile, including one far from the farmer."))
+        self.assertNotIn("-3 to 3", lifted)
+        self.assertEqual(lifted.rsplit(" A move", 1)[0], default.rsplit(" A move's", 1)[0])
+        self.assertTrue(pilot.episode_instructions(features, "viewport", move_radius=8).endswith(
+            "A move's dx and dy must each be within -8 to 8 even when more distant tiles are visible."))
+
     def test_target_must_have_been_in_the_decision_observation(self):
         # A camera change after inference must not legitimize an invented target.
         world = pilot.view(viewport_raw())
@@ -167,6 +221,25 @@ class MovementTests(unittest.TestCase):
 
 
 class ClientTests(unittest.TestCase):
+    def test_a_move_waits_sixty_seconds_for_its_reply_and_other_commands_thirty(self):
+        # The mod replies to a move only when the walk ends. A long move walked for 18.6
+        # seconds in the probe of December 6, so a move gets a longer wait than the rest.
+        # Fake the socket and freeze the clock: the wait handed to the socket is then
+        # exactly the configured limit.
+        for send, operation, seconds in ((lambda c: c.move_offset(9, 3), "move_relative", 60),
+                                         (lambda c: c.take_stack(0, 1), "take_from_chest", 30)):
+            with self.subTest(operation=operation):
+                link = MagicMock()
+                wire = link.__enter__.return_value
+                wire.recv.side_effect = TimeoutError("no reply")
+                with (patch("parsnip.socket.create_connection", return_value=link),
+                      patch("parsnip.time.monotonic", return_value=100.0),
+                      self.assertRaises(TimeoutError) as caught):
+                    send(pilot.PilotClient(10783))
+                wire.settimeout.assert_called_once_with(seconds)
+                self.assertEqual(caught.exception.transport_details["timeout_s"], seconds)
+                self.assertEqual(caught.exception.transport_details["operation"], operation)
+
     def test_versioned_mode_is_explicit_and_never_silently_downgrades(self):
         # Fake only the game transport. An old installed DLL must fail before a
         # paid request, while existing callers still use the legacy command.
@@ -779,6 +852,21 @@ class ConsumerTests(unittest.TestCase):
         self.assertEqual(recorded["world"]["coverage"]["capture_phase"], "update")
         self.assertNotIn("private", payloads[0]["input"])
         self.assertEqual(events[-1]["outcome"], "budget_exhausted")
+
+    def test_trace_records_the_move_radius_in_use_and_its_wording(self):
+        # The start event is how a later reader tells a long-move episode from a
+        # three-tile one, so it must hold the setting in force and the prompt sent.
+        def request(inputs, **options):
+            return response("wait", seconds=1, current_plan=None)
+        with TemporaryDirectory() as directory, patch("pilot.PilotProvider") as provider:
+            provider.return_value.__enter__.return_value.request_action.side_effect = request
+            trace = Path(directory) / "viewport.jsonl"
+            pilot.trace_episode(TransitionGame(), "fake-key", trace, features=MemoryFeatures(exploration_grid=True),
+                                horizon=1, move_radius=pilot.MOVE_TO_VIEW)
+            start = json.loads(trace.read_text().splitlines()[0])
+        self.assertEqual(start["move_radius"], "view")
+        self.assertTrue(start["instructions"].endswith(
+            "A move can target any listed tile, including one far from the farmer."))
 
 
 if __name__ == "__main__":

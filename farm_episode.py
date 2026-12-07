@@ -137,7 +137,7 @@ def guidance():
     return StardewGuidance.load(end_day=END_DAY, farm_only=True)
 
 
-def protocol(mode=MODE, features=FEATURES):
+def protocol(mode=MODE, features=FEATURES, move_radius=pilot.MOVE_RADIUS):
     """
     Return the farm-stage settings together with fingerprints of every input file.
 
@@ -145,6 +145,9 @@ def protocol(mode=MODE, features=FEATURES):
         mode: Observation mode, one of MODES.
         features: Memory settings of the episode. The default is the setting every
             farm episode before December 3, 2026 ran with.
+        move_radius: Tiles a move may cover on each axis, or pilot.MOVE_TO_VIEW for any
+            listed tile. The default is the three tiles of every episode before
+            December 7, 2026.
 
     Returns:
         A JSON-safe dict. Raises TrialError if the mode is unknown, or if the mod build
@@ -158,12 +161,13 @@ def protocol(mode=MODE, features=FEATURES):
     """
     if mode not in MODES:
         raise TrialError(f"Unknown observation mode {mode!r}. Use one of {', '.join(MODES)}.")
+    pilot.require_move_radius(move_radius)
     installed = PROJECT / comparison.MODS / "StardojoMod/StardojoMod.dll"
     if file_hash(PROJECT / comparison.BUILD) != DLL_SHA256 or file_hash(installed) != DLL_SHA256:
         raise TrialError("The mod build or the installed mod DLL differs from the pinned seated build.")
     return {"stage": "farm", "model": MODEL, "observation_mode": mode, "reasoning": REASONING,
             "max_output_tokens": OUTPUT_LIMIT, "stop_day": STOP_DAY, "end_day": END_DAY,
-            "allowed_areas": list(AREAS), "call_limit": CAP, "seconds": SECONDS,
+            "allowed_areas": list(AREAS), "move_radius": move_radius, "call_limit": CAP, "seconds": SECONDS,
             "audit_seconds": AUDIT_SECONDS, "memory": asdict(features), "display": comparison.DISPLAY,
             "guidance": "yaml_farm_only", "config_sha256": file_hash(CONFIG), "pyyaml": yaml.__version__,
             "pricing": {"checked_date": "2026-11-17", "usd_per_million": RATES, "context_limit": CONTEXT_LIMIT},
@@ -292,7 +296,7 @@ def carried_spending(path, ceiling):
 
 
 def run_episode(output, preflight, ceiling_usd, *, mode=MODE, features=FEATURES, carry_in=None, runtime=None,
-                key=None):
+                key=None, move_radius=pilot.MOVE_RADIUS):
     """
     Launch the game, play one paid farm-stage episode and write its evidence.
 
@@ -307,6 +311,8 @@ def run_episode(output, preflight, ceiling_usd, *, mode=MODE, features=FEATURES,
         runtime: Object with LocalRuntime's interface. Tests pass a fake. By default the
             real game is launched.
         key: Provider API key. Read from the gitignored .env by default.
+        move_radius: The move limit of the episode (see protocol). The preflight must
+            have been made with the same one.
 
     Returns:
         The outcome: "completed", "budget_exhausted" or "interrupted".
@@ -317,7 +323,7 @@ def run_episode(output, preflight, ceiling_usd, *, mode=MODE, features=FEATURES,
         open, result.json and metrics.json are written on every exit path, because an
         interrupted episode is evidence too and its spending must be carried forward.
     """
-    settings, text = protocol(mode, features), guidance()
+    settings, text = protocol(mode, features, move_radius), guidance()
     reference = verified_preflight(preflight, settings)
     try:
         ceiling = Decimal(ceiling_usd)
@@ -341,7 +347,7 @@ def run_episode(output, preflight, ceiling_usd, *, mode=MODE, features=FEATURES,
     write_json(output / "protocol.json", {"protocol": settings, "ceiling_usd": str(ceiling),
                "carry_in_usd": str(carry), "carry_in_source": None if carry_in is None else str(carry_in),
                "preflight": str(preflight)})
-    instructions = pilot.episode_instructions(features, mode, text)
+    instructions = pilot.episode_instructions(features, mode, text, move_radius)
     trace = output / "episode.jsonl"
     started, outcome, reason = stamp(), "interrupted", None
     try:
@@ -355,7 +361,8 @@ def run_episode(output, preflight, ceiling_usd, *, mode=MODE, features=FEATURES,
                     client, key, trace, features=features, horizon=CAP, guidance=text,
                     reasoning_effort=REASONING, max_output_tokens=OUTPUT_LIMIT, budget=budget,
                     check_state=guard, check_opening=opening_check(reference, output, instructions, features),
-                    stop_day=STOP_DAY, allowed_areas=AREAS, metadata={"protocol": settings})
+                    stop_day=STOP_DAY, allowed_areas=AREAS, move_radius=move_radius,
+                    metadata={"protocol": settings})
             finally:
                 runtime.stop()
     except TrialError as exc:
@@ -512,13 +519,16 @@ def dialogue_fixture(client, guard):
     return {"steps": steps, "declined_index": index, "close_menu_dismissed_question": dismissed}
 
 
-def boundary_fixture(client, guard):
+def boundary_fixture(client, guard, move_radius=pilot.MOVE_RADIUS):
     """
     Walk to the edge of the farm, confirm the exits there are refused, and walk back in.
 
     Args:
         client: Game client on the restored save, with the farmer at FarmHouse [8, 9].
         guard: Foreground, display and deadline checks, called around every action.
+        move_radius: The move limit of the episodes this preflight is for. Every closed
+            exit a move could name under that limit must be refused. The scripted walk
+            itself uses steps of at most three tiles under any limit.
 
     Returns:
         A JSON-safe dict with every step taken and every exit that was refused. Raises
@@ -548,14 +558,16 @@ def boundary_fixture(client, guard):
         take(*step)
     x, y = current["position"]
     closed = [tile for tile in current["tiles"] if tile.get("exit") not in (None, *AREAS)
-              and max(abs(tile["position"][0] - x), abs(tile["position"][1] - y)) <= pilot.MOVE_RADIUS]
+              and (move_radius == pilot.MOVE_TO_VIEW
+                   or max(abs(tile["position"][0] - x), abs(tile["position"][1] - y)) <= move_radius)]
     if not closed:
         raise TrialError("No exit to another area is within reach at the edge of the farm.")
     refused = []
     for tile in closed:
         dx, dy = tile["position"][0] - x, tile["position"][1] - y
         try:
-            pilot.validate(proposal("move", {"dx": dx, "dy": dy}), current, allowed_areas=AREAS)
+            pilot.validate(proposal("move", {"dx": dx, "dy": dy}), current, allowed_areas=AREAS,
+                           move_radius=move_radius)
         except ValueError as exc:
             refused.append({"position": tile["position"], "exit": tile["exit"], "message": str(exc)})
         else:
@@ -569,7 +581,7 @@ def boundary_fixture(client, guard):
     return {"steps": steps, "refused_exits": refused}
 
 
-def run_preflight(output, *, mode=MODE, features=FEATURES, runtime=None):
+def run_preflight(output, *, mode=MODE, features=FEATURES, runtime=None, move_radius=pilot.MOVE_RADIUS):
     """
     Launch the game without any model call and record whether the protocol's setup works.
 
@@ -579,6 +591,7 @@ def run_preflight(output, *, mode=MODE, features=FEATURES, runtime=None):
         features: Memory settings of the episodes this preflight is for.
         runtime: Object with LocalRuntime's interface. Tests pass a fake. By default the
             real game is launched.
+        move_radius: The move limit of the episodes this preflight is for (see protocol).
 
     Returns:
         True if every check passed, otherwise False. The reason is in result.json.
@@ -589,7 +602,7 @@ def run_preflight(output, *, mode=MODE, features=FEATURES, runtime=None):
         actions dispatch, that a declined dialogue is reported as it settles, that the
         area boundary holds on the real map and that the profile is restored afterwards.
     """
-    settings, text = protocol(mode, features), guidance()
+    settings, text = protocol(mode, features, move_radius), guidance()
     output.mkdir(parents=True, exist_ok=False)
     if runtime is None:
         runtime = LocalRuntime(GAME_ROOT, PROFILE, output)
@@ -601,9 +614,10 @@ def run_preflight(output, *, mode=MODE, features=FEATURES, runtime=None):
             try:
                 client = runtime.start(mode)
                 guard = TrialGuard(client, runtime.check_focus, seconds=PREFLIGHT_SECONDS)
-                prepare_arm(client, guard, output / "opening", text, call_limit=CAP, features=features)
+                prepare_arm(client, guard, output / "opening", text, call_limit=CAP, features=features,
+                            move_radius=move_radius)
                 write_json(output / "dialogue.json", dialogue_fixture(client, guard))
-                write_json(output / "boundary.json", boundary_fixture(client, guard))
+                write_json(output / "boundary.json", boundary_fixture(client, guard, move_radius))
                 passed = True
             finally:
                 runtime.stop()
@@ -622,7 +636,7 @@ def run_preflight(output, *, mode=MODE, features=FEATURES, runtime=None):
     return passed
 
 
-def check(preflight=None, *, mode=MODE, features=FEATURES):
+def check(preflight=None, *, mode=MODE, features=FEATURES, move_radius=pilot.MOVE_RADIUS):
     """
     Verify the protocol's inputs offline and return a summary, with no game or model.
 
@@ -630,6 +644,7 @@ def check(preflight=None, *, mode=MODE, features=FEATURES):
         preflight: Optional pathlib.Path of a preflight directory to verify as well.
         mode: Observation mode, one of MODES.
         features: Memory settings to check under.
+        move_radius: The move limit to check under (see protocol).
 
     Returns:
         A JSON-safe dict with the main settings, the memory features that are on, a cost
@@ -641,21 +656,45 @@ def check(preflight=None, *, mode=MODE, features=FEATURES):
         answers whether the pinned build is in place and whether an existing preflight
         still matches the code.
     """
-    settings, text = protocol(mode, features), guidance()
+    settings, text = protocol(mode, features, move_radius), guidance()
     summary = {"check": "passed", "paid_calls": 0, "observation_mode": mode, "call_limit": CAP, "stop_day": STOP_DAY,
-               "allowed_areas": list(AREAS), "hours_limit": SECONDS / 3600, "objective": text.objective,
+               "allowed_areas": list(AREAS), "move_radius": move_radius, "hours_limit": SECONDS / 3600, "objective": text.objective,
                "memory": [name for name, on in asdict(features).items() if on],
                "estimate_at_cap_usd": str((ESTIMATE_USD_PER_CALL[mode] * CAP).quantize(Decimal("0.01"))),
                "estimate_basis": f"November 20 {mode} rate, not a bound",
                "largest_ceiling_usd": MAX_CEILING_USD, "preflight": None}
     if preflight is not None:
         reference = verified_preflight(preflight, settings)
-        rebuilt = opening_request(json.loads(reference["input"]), pilot.episode_instructions(features, mode, text),
-                                  features)
+        rebuilt = opening_request(json.loads(reference["input"]),
+                                  pilot.episode_instructions(features, mode, text, move_radius), features)
         if rebuilt != reference:
             raise TrialError("The preflight's opening request cannot be rebuilt from the current code.")
         summary["preflight"] = "matches the current protocol"
     return summary
+
+
+def move_radius_argument(text):
+    """
+    Read the --move-radius value from the command line.
+
+    Args:
+        text: The argument as typed: a whole number, or the word in pilot.MOVE_TO_VIEW.
+
+    Returns:
+        An int, or pilot.MOVE_TO_VIEW. Raises argparse.ArgumentTypeError for anything else,
+        which argparse reports as a usage error.
+
+    Why:
+        The limit is part of the protocol a paid run is approved under, so a mistyped
+        value must stop the command and not fall back to a default.
+    """
+    try:
+        value = text if text == pilot.MOVE_TO_VIEW else int(text)
+        pilot.require_move_radius(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(
+            f"must be a positive whole number or {pilot.MOVE_TO_VIEW!r}, not {text!r}") from None
+    return value
 
 
 def main(argv=None):
@@ -692,21 +731,25 @@ def main(argv=None):
         # The same flags as pilot.py. With none given the memory is the recorded setting,
         # grid included. A run needs a preflight made with the same flags.
         add_memory_flags(command)
+        command.add_argument("--move-radius", type=move_radius_argument, default=pilot.MOVE_RADIUS,
+                             help=f"tiles a move may cover on each axis, or {pilot.MOVE_TO_VIEW!r} for any listed "
+                                  f"tile (default {pilot.MOVE_RADIUS}). A run needs a preflight with the same value")
     args = parser.parse_args(argv)
     features = resolve_memory(args, parser, grid_default=True)
     try:
         if args.command == "check":
             print(json.dumps(check(None if args.preflight is None else args.preflight.resolve(),
-                                   mode=args.mode, features=features), indent=2))
+                                   mode=args.mode, features=features, move_radius=args.move_radius), indent=2))
             return 0
         if sys.platform != "darwin":
             parser.error("The game launch supports macOS only.")
         if args.command == "preflight":
-            passed = run_preflight(args.output.resolve(), mode=args.mode, features=features)
+            passed = run_preflight(args.output.resolve(), mode=args.mode, features=features,
+                                   move_radius=args.move_radius)
             print(f"Preflight {'passed' if passed else 'FAILED'}. Evidence: {args.output.resolve()}")
             return 0 if passed else 1
         outcome = run_episode(args.output.resolve(), args.preflight.resolve(), args.ceiling_usd, mode=args.mode,
-                              features=features,
+                              features=features, move_radius=args.move_radius,
                               carry_in=None if args.carry_in is None else args.carry_in.resolve())
     except (TrialError, FileExistsError) as exc:
         print(f"Refused: {exc}", file=sys.stderr)

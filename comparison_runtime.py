@@ -473,7 +473,8 @@ class TrialGuard:
             raise TrialError(f"Arm deadline reached during {phase} check.")
 
 
-def prepare_arm(client, guard, directory, guidance, *, call_limit=pilot.CALL_LIMIT, features=FEATURES):
+def prepare_arm(client, guard, directory, guidance, *, call_limit=pilot.CALL_LIMIT, features=FEATURES,
+                move_radius=pilot.MOVE_RADIUS):
     """Capture an actual paused opening and real map request without model calls.
 
     Args:
@@ -485,6 +486,7 @@ def prepare_arm(client, guard, directory, guidance, *, call_limit=pilot.CALL_LIM
             cap of the episode that will later be compared with this opening.
         features: Memory settings of that episode, so the saved opening request has the
             notebook, wording and tools its first turn will send.
+        move_radius: The move limit of that episode, which its instructions state.
     Returns:
         The opening request, plus local map-image evidence stored on disk.
     Why:
@@ -498,7 +500,7 @@ def prepare_arm(client, guard, directory, guidance, *, call_limit=pilot.CALL_LIM
             raise TrialError("Unexpected opening time or position.")
         raw = json.loads(client.observe())
         opening = comparison.request_preview(world, client.observation_mode, guidance, call_limit=call_limit,
-                                             features=features)
+                                             features=features, move_radius=move_radius)
         write_json(directory / "opening-raw.json", raw)
         write_json(directory / "opening.request.json", opening)
     client.open_map()

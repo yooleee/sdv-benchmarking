@@ -850,7 +850,10 @@ class PilotTests(unittest.TestCase):
                     self.assertEqual(r["error"], "TimeoutError")
                     self.assertTrue(r["utc"].endswith("+00:00"))
                     self.assertGreaterEqual(r["elapsed_s"], 0)
-                    self.assertEqual(r["timeout_s"], 45 if r["service"] == "OpenAI" else 30)
+                    # A move waits longer than other game commands, because the mod
+                    # replies only when the walk ends (pilot.MOVE_REPLY_SECONDS).
+                    self.assertEqual(r["timeout_s"], 45 if r["service"] == "OpenAI"
+                                     else 60 if r["operation"] == "move_relative" else 30)
                 self.assertEqual(rows[-1]["outcome"], "interrupted")
                 self.assertEqual(rows[-1]["summary"]["calls_attempted"], 1)
                 events = [r["event"] for r in rows]

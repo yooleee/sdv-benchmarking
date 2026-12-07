@@ -145,7 +145,8 @@ def scene_worlds(raw, *, menu=False, modes=MODES):
     return worlds
 
 
-def request_preview(world, mode, guidance=None, *, call_limit=pilot.CALL_LIMIT, features=FEATURES):
+def request_preview(world, mode, guidance=None, *, call_limit=pilot.CALL_LIMIT, features=FEATURES,
+                    move_radius=pilot.MOVE_RADIUS):
     """Build an unsent API payload with fresh, coverage-specific episode memory.
 
     Args:
@@ -157,6 +158,8 @@ def request_preview(world, mode, guidance=None, *, call_limit=pilot.CALL_LIMIT, 
         features: Memory settings of the episode. They must keep the plan, the findings
             and the exploration grid, which every caller of this preview uses. The
             default is the setting of the recorded comparisons.
+        move_radius: The move limit of the episode, which the instructions state. The
+            default is the three tiles of the recorded comparisons.
     Returns:
         The actual text-only Responses request shape. No preview labels enter it.
     Why:
@@ -185,7 +188,7 @@ def request_preview(world, mode, guidance=None, *, call_limit=pilot.CALL_LIMIT, 
     inputs = {"turn": 1, "call_limit": call_limit, "world": deepcopy(world), "notebook": memory}
     if guidance is not None:
         pilot.apply_guidance(inputs, guidance)
-    return {**action_payload(inputs, instructions=pilot.episode_instructions(features, mode, guidance),
+    return {**action_payload(inputs, instructions=pilot.episode_instructions(features, mode, guidance, move_radius),
                             tools=pilot.model_tools(features), reasoning_effort="medium",
                             max_output_tokens=OUTPUT_LIMIT), "service_tier": "default"}
 

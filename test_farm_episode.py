@@ -268,6 +268,21 @@ class ProtocolTests(unittest.TestCase):
                 farm.verified_preflight(recorded, amended)
             farm.verified_preflight(make_preflight(Path(tmp) / "amended", AMENDED), amended)
 
+    def test_the_move_radius_is_a_recorded_setting_and_needs_its_own_preflight(self):
+        # A long-move series must differ from the recorded ones in the move limit alone.
+        # The limit changes the prompt and what validation accepts, so a preflight made
+        # at three tiles shows nothing about an episode that may move across the view.
+        default, lifted = farm.protocol(), farm.protocol(move_radius=pilot.MOVE_TO_VIEW)
+        self.assertEqual((default["move_radius"], lifted["move_radius"]), (3, "view"))
+        self.assertEqual({k: v for k, v in lifted.items() if k != "move_radius"},
+                         {k: v for k, v in default.items() if k != "move_radius"})
+        with self.assertRaisesRegex(ValueError, "Move radius"):
+            farm.protocol(move_radius=0)
+        with TemporaryDirectory() as tmp:
+            recorded = make_preflight(Path(tmp) / "recorded")
+            with self.assertRaisesRegex(TrialError, "different protocol"):
+                farm.verified_preflight(recorded, lifted)
+
     def test_a_different_mod_build_is_refused(self):
         # Results are only comparable on the seated build. A rebuilt or swapped DLL must stop
         # every command, including the offline check.
@@ -627,6 +642,37 @@ class PreflightTests(unittest.TestCase):
                 with self.assertRaisesRegex(TrialError, "did not pass"):
                     farm.verified_preflight(self.root / name, farm.protocol())
 
+    def test_a_preflight_with_long_moves_saves_the_opening_its_episode_sends(self):
+        # The move limit is stated in the prompt. The preflight builds its opening request
+        # apart from the live runner, so both must carry the lifted wording, or every paid
+        # run would stop at the opening check. The closed exits must still be refused.
+        self.assertTrue(self.preflight(MapGame(), move_radius=pilot.MOVE_TO_VIEW)[0])
+        directory = self.root / "preflight"
+        opening = json.loads((directory / farm.OPENING).read_text())
+        self.assertTrue(opening["instructions"].endswith(
+            "A move can target any listed tile, including one far from the farmer."))
+        boundary = json.loads((directory / "boundary.json").read_text())
+        self.assertEqual([(e["exit"], e["position"]) for e in boundary["refused_exits"]],
+                         [("BusStop", [80, j]) for j in range(15, 19)])
+        self.assertEqual(farm.check(directory, move_radius=pilot.MOVE_TO_VIEW)["preflight"],
+                         "matches the current protocol")
+        # A preflight made with long moves does not start a three-tile episode.
+        with self.assertRaisesRegex(TrialError, "different protocol"):
+            farm.check(directory)
+        sent = []
+        def reply(request):
+            sent.append(json.loads(request.content))
+            return httpx2.Response(401, json={"error": {"message": "offline", "type": "invalid_request_error"}})
+        with patch.object(httpx2.HTTPTransport, "handle_request", side_effect=reply), \
+                redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            farm.run_episode(self.root / "episode", directory, "5", move_radius=pilot.MOVE_TO_VIEW,
+                             runtime=FakeRuntime(self.profile, game=MapGame()), key="offline-not-a-key")
+        # The request went out, so the opening check passed. The fake provider then refused it.
+        self.assertEqual(len(sent), 1)
+        self.assertEqual(sent[0]["instructions"], opening["instructions"])
+        start = json.loads((self.root / "episode/episode.jsonl").read_text().splitlines()[0])
+        self.assertEqual(start["move_radius"], "view")
+
     def test_an_exit_that_validation_accepts_fails_the_preflight_without_being_taken(self):
         # If the boundary rule were broken, the preflight must report it and must not walk the
         # farmer off the farm to find out.
@@ -675,6 +721,20 @@ class CommandTests(unittest.TestCase):
             farm.main(["check", "--step-log"])
         self.assertEqual(stop.exception.code, 2)
         self.assertIn("recent_actions", errors.getvalue())
+
+    def test_the_move_radius_flag_takes_a_number_or_view_and_the_check_names_it(self):
+        # The owner reads the check before approving a paid run, so it must say how far a
+        # move may reach. No flag must mean the recorded three tiles.
+        for flags, expected in (([], 3), (["--move-radius", "8"], 8), (["--move-radius", "view"], "view")):
+            output = io.StringIO()
+            with self.subTest(flags=flags), redirect_stdout(output):
+                self.assertEqual(farm.main(["check", *flags]), 0)
+                self.assertEqual(json.loads(output.getvalue())["move_radius"], expected)
+        # Anything else is a usage error, before anything runs.
+        for bad in ("0", "-2", "far", "2.5"):
+            with self.subTest(bad=bad), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as stop:
+                farm.main(["check", "--move-radius", bad])
+            self.assertEqual(stop.exception.code, 2)
 
     def test_a_paid_run_cannot_start_without_a_ceiling_a_preflight_and_an_output(self):
         # argparse exits with status 2 when a required argument is missing. No default may

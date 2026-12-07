@@ -37,7 +37,15 @@ MAX_CALL_LIMIT = 7200
 # 1 to STOP_DAY - 1. Four is the original three-day protocol; callers may pass another.
 STOP_DAY = 4
 VIEW_RADIUS = 3  # Legacy observe_v2 projection only; independent of movement.
+# The most tiles a move may cover on each axis. Three is the limit of every episode
+# recorded before December 2026, when the view itself was three tiles. MOVE_TO_VIEW
+# lifts it: a move may then target any listed tile, so the reach is what is on screen.
 MOVE_RADIUS = 3
+MOVE_TO_VIEW = "view"
+# The mod replies to a move only when the walk ends, and the walk follows the game's
+# path, not the offset. In the probe of December 6, 2026 a target six tiles away took
+# 18.6 seconds around debris. Other commands keep the client's 30 seconds.
+MOVE_REPLY_SECONDS = 60
 DEFAULT_REPLY = "Message received"  # StarDojo's reply when an action returns nothing.
 NOTE_LIMIT = 300
 FINDING_SLOTS = 4
@@ -127,16 +135,58 @@ GRID_GUIDE = ("Your notebook.exploration_grid is a record of what you have alrea
                "that actually led to a change of area, including where you stood. "
                "Opening the regional map does not add tiles to the grid. Grid symbols: "
                + json.dumps(LEGEND))
-OBSERVATION_GUIDE = (
+COVERAGE_GUIDE = (
     "world.coverage describes the supplied tile coverage: viewport follows the camera, "
     "radius3 covers at most three tiles in each direction from the farmer. Tile bounds "
     "are [left, top, right-exclusive, bottom-exclusive]. Partially covered ground tiles "
     "are included. These are game-state annotations, not a pixel-only reading: sprites "
     "and the HUD can obscure included ground. A boundary_entrance exit names an entrance "
     "at anchor; its position is the movement trigger and may be outside the map with "
-    "no measured terrain or passability. Menus supply no fresh world tiles. A move's "
-    "dx and dy must each be within -3 to 3 even when more distant tiles are visible."
+    "no measured terrain or passability. Menus supply no fresh world tiles."
 )
+
+
+def require_move_radius(move_radius):
+    """
+    Refuse a move radius that is neither a positive whole number nor MOVE_TO_VIEW.
+
+    Args:
+        move_radius: The setting as given by a caller.
+
+    Returns:
+        None. Raises ValueError for anything else, including a boolean, zero and None.
+
+    Why:
+        The setting decides both what validate accepts and what the prompt tells the
+        model. A mistyped value would otherwise change an episode without any error.
+    """
+    if move_radius != MOVE_TO_VIEW and (type(move_radius) is not int or move_radius < 1):
+        raise ValueError(f"Move radius must be a positive whole number or {MOVE_TO_VIEW!r}.")
+
+
+def observation_guide(move_radius=MOVE_RADIUS):
+    """
+    Return the coverage guide ending with the sentence for the move limit in force.
+
+    Args:
+        move_radius: Tiles a move may cover on each axis, or MOVE_TO_VIEW for no limit
+            beyond the listed tiles.
+
+    Returns:
+        The guide text appended to version-three instructions, as a str.
+
+    Why:
+        The prompt must not state a limit the runner does not enforce. At the default
+        of three the text is the one every recorded Radius3 and Viewport episode was sent.
+    """
+    require_move_radius(move_radius)
+    if move_radius == MOVE_TO_VIEW:
+        return COVERAGE_GUIDE + " A move can target any listed tile, including one far from the farmer."
+    return (COVERAGE_GUIDE + f" A move's dx and dy must each be within -{move_radius} to {move_radius} "
+            "even when more distant tiles are visible.")
+
+
+OBSERVATION_GUIDE = observation_guide()
 
 MECHANICS_GUIDE = """Reading the game
 `location` names the current area. `position` and the positions in `tiles` are absolute tile coordinates. The tile list describes the area near the farmer. A nearby `exit` names the area it connects to. The world map shows regional geography and the player marker.
@@ -223,13 +273,15 @@ def free_play_instructions(features, guidance=None):
     return model_instructions(guidance.objective, features, mechanics=guidance.common)
 
 
-def episode_instructions(features, observation_mode="legacy", guidance=None):
+def episode_instructions(features, observation_mode="legacy", guidance=None, move_radius=MOVE_RADIUS):
     """Build the same mode-specific instructions for previews and live episodes.
 
     Args:
         features: Enabled episode memory fields.
         observation_mode: legacy, radius3, or viewport.
         guidance: Optional existing YAML treatment, separate from coverage mode.
+        move_radius: The move limit the episode enforces (see observation_guide). The
+            Legacy prompt never stated a limit and still does not.
     Returns:
         The free-play prompt, with the coverage guide only for version three.
     Why:
@@ -237,13 +289,14 @@ def episode_instructions(features, observation_mode="legacy", guidance=None):
     """
     if observation_mode not in ("legacy", "radius3", "viewport"):
         raise ValueError("Unknown observation mode.")
+    require_move_radius(move_radius)
     instructions = free_play_instructions(features, guidance)
     if observation_mode != "legacy":
         # Keep the historical Legacy prompt frozen. Version-three feedback labels
         # the intended tile, which is not an independently observed engine hit.
         instructions = instructions.replace("effects.target names the tile acted on",
                                             "effects.target names the intended adjacent tile")
-        instructions += "\n\n" + OBSERVATION_GUIDE
+        instructions += "\n\n" + observation_guide(move_radius)
     return instructions
 
 
@@ -371,7 +424,7 @@ class PilotClient(GameClient):
 
     def move_offset(self, dx, dy):
         """Return the pathfinder's reply for one relative destination without alternate-tile retries."""
-        return self._post_message(f"move_relative%{dx}%{dy}")
+        return self._post_message(f"move_relative%{dx}%{dy}", receive_timeout=MOVE_REPLY_SECONDS)
 
     def take_stack(self, index, quantity):
         """Take a visible chest stack by zero-based index using its observed quantity."""
@@ -733,7 +786,7 @@ def checked_steps(edit, listed):
 
 
 def validate(response, state, *, decision_world=None, schemas=SCHEMAS, allowed_areas=None, steps=None,
-             locked_plan=None):
+             locked_plan=None, move_radius=MOVE_RADIUS):
     """Decode exactly one allowed model action and check its arguments against the observed world.
 
     Return (name, arguments, notebook edit, dropped edits). Ground links in decision_world,
@@ -755,6 +808,10 @@ def validate(response, state, *, decision_world=None, schemas=SCHEMAS, allowed_a
     {"text": the plan as it stands, "reason": why a replacement is refused}. A different
     plan is then dropped with that reason. The same text sent again is no replacement and
     is left out without being reported.
+
+    move_radius is the most tiles a move may cover on each axis, or MOVE_TO_VIEW. With
+    MOVE_TO_VIEW only the rules below it remain: the target must be a listed tile, in the
+    decision observation as well, and not a closed exit.
     """
     calls = [item for item in response["output"] if item.get("type") == "function_call"]
     if len(calls) != 1 or not isinstance(calls[0].get("name"), str) or calls[0]["name"] not in schemas:
@@ -800,8 +857,10 @@ def validate(response, state, *, decision_world=None, schemas=SCHEMAS, allowed_a
     if name == "move":
         x, y = state["position"]
         dx, dy = args["dx"], args["dy"]
-        if max(abs(dx), abs(dy)) > MOVE_RADIUS:
-            raise ValueError("Move offsets must each be within three tiles.")
+        if move_radius != MOVE_TO_VIEW and max(abs(dx), abs(dy)) > move_radius:
+            # "three" is spelled out because recorded episodes were sent that wording.
+            limit = "three" if move_radius == MOVE_RADIUS else move_radius
+            raise ValueError(f"Move offsets must each be within {limit} tiles.")
         if (dx, dy) == (0, 0) or not any(
                 tile["position"] == [x + dx, y + dy] for tile in state["tiles"]):
             raise ValueError("Move must target a different listed tile or exit.")
@@ -1564,13 +1623,15 @@ def paused_observation(client, turn, record, delay, *, timeout=30):
 
 def run_pilot(client, decide, record, *, limit=CALL_LIMIT, delay=time.sleep, map_archive=None, features=MemoryFeatures(),
               spend_limit=None, check_opening=None, guidance=None, check_state=None, stop_day=STOP_DAY,
-              allowed_areas=None):
+              allowed_areas=None, move_radius=MOVE_RADIUS):
     """Run one bounded free-play episode and return completed or budget_exhausted.
 
     client reads and acts on the game; decide makes one model request; record writes a trace
     event. Exceptions interrupt the episode. Keep the game unpaused on all exit paths.
     stop_day is the day whose morning completes the episode (see calendar).
     allowed_areas limits the episode to the named areas (see validate and require_area).
+    move_radius is the move limit validate enforces. The caller builds the instructions
+    and must give episode_instructions the same value.
     """
     # Spring has 28 days and the start check requires day 1, so the first possible stop is day 2.
     if type(stop_day) is not int or not 2 <= stop_day <= 28:
@@ -1579,12 +1640,13 @@ def run_pilot(client, decide, record, *, limit=CALL_LIMIT, delay=time.sleep, map
                      reached_goal=partial(calendar, stop_day=stop_day),
                      confirm_goal=partial(finish_morning, stop_day=stop_day), map_archive=map_archive, features=features,
                      spend_limit=spend_limit, check_opening=check_opening, guidance=guidance, check_state=check_state,
-                     allowed_areas=allowed_areas)
+                     allowed_areas=allowed_areas, move_radius=move_radius)
 
 
 def run_agent(client, decide, record, *, limit, delay, start_check, reached_goal, confirm_goal,
               gameplay_capture=None, map_archive=None, exploration=None, features=None, archive_gameplay=False,
-              spend_limit=None, check_opening=None, guidance=None, check_state=None, allowed_areas=None):
+              spend_limit=None, check_opening=None, guidance=None, check_state=None, allowed_areas=None,
+              move_radius=MOVE_RADIUS):
     """Run one fresh decision history using the supplied start and completion checks.
 
     Both experiments share one paused observe/decide/validate/dispatch cycle.
@@ -1593,6 +1655,7 @@ def run_agent(client, decide, record, *, limit, delay, start_check, reached_goal
     """
     if not 1 <= limit <= MAX_CALL_LIMIT:
         raise ValueError(f"Call limit must be between 1 and {MAX_CALL_LIMIT}.")
+    require_move_radius(move_radius)
     if spend_limit is None:
         spend_limit = limit
     if not 1 <= spend_limit <= limit:
@@ -1703,6 +1766,7 @@ def run_agent(client, decide, record, *, limit, delay, start_check, reached_goal
                 raise ValueError("Game state changed before dispatch.")
             name, args, edit, dropped = validate(response, state, decision_world=before, schemas=schemas,
                                                  allowed_areas=allowed_areas, steps=notebook.get("steps"),
+                                                 move_radius=move_radius,
                                                  locked_plan=None if plan_open else {
                                                      "text": notebook["current_plan"],
                                                      "reason": "The plan can be replaced on the first turn of a day "
@@ -1842,14 +1906,16 @@ def summarize(events, stop_day=STOP_DAY):
 
 def trace_episode(client, key, trace, *, features, horizon, spend_limit=None, check_opening=None,
                   reasoning_effort=REASONING_EFFORT, max_output_tokens=MAX_OUTPUT_TOKENS, metadata=None,
-                  guidance=None, budget=None, check_state=None, stop_day=STOP_DAY, allowed_areas=None):
+                  guidance=None, budget=None, check_state=None, stop_day=STOP_DAY, allowed_areas=None,
+                  move_radius=MOVE_RADIUS):
     """Play from the loaded save and return the outcome after flushing a new JSONL trace.
 
     The horizon goes into model inputs. A separate spending limit can end an experiment
     earlier. An optional opening check runs on the first paused input before inference.
     Provider settings and experiment metadata are saved alongside the actual prompt.
     stop_day is the day whose morning completes the episode, and allowed_areas limits where
-    the farmer may go. Both are recorded in the start event.
+    the farmer may go. move_radius is the move limit (see validate). All three are recorded
+    in the start event.
     """
     trace.parent.mkdir(exist_ok=True)
     with trace.open("x+", encoding="utf-8") as stream:
@@ -1866,12 +1932,12 @@ def trace_episode(client, key, trace, *, features, horizon, spend_limit=None, ch
                       f"{s['location']} {s['position']}", flush=True)
         print(f"Trace: {trace}", flush=True)
         observation_mode = getattr(client, "observation_mode", "legacy")
-        instructions = episode_instructions(features, observation_mode, guidance)
+        instructions = episode_instructions(features, observation_mode, guidance, move_radius)
         tools = model_tools(features)
         record({"event": "start", "memory_features": asdict(features), "model": MODEL, "limit": horizon, "instructions": instructions,
                 "tools": tools, "provider_transport": "openai_sdk_pooled",
                 "reasoning_effort": reasoning_effort, "max_output_tokens": max_output_tokens,
-                "observation_mode": observation_mode, "move_radius": MOVE_RADIUS, "stop_day": stop_day,
+                "observation_mode": observation_mode, "move_radius": move_radius, "stop_day": stop_day,
                 "allowed_areas": None if allowed_areas is None else list(allowed_areas),
                 **(metadata or {})})
         reason = None
@@ -1882,7 +1948,7 @@ def trace_episode(client, key, trace, *, features, horizon, spend_limit=None, ch
                 outcome = run_pilot(client, decide, record, limit=horizon, features=features,
                                     map_archive=trace.with_suffix(".map-images"), spend_limit=spend_limit,
                                     check_opening=check_opening, guidance=guidance, check_state=check_state,
-                                    stop_day=stop_day, allowed_areas=allowed_areas)
+                                    stop_day=stop_day, allowed_areas=allowed_areas, move_radius=move_radius)
         except INTERRUPTIONS as exc:
             outcome = "interrupted"
             if not failure_recorded:

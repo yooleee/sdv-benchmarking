@@ -36,11 +36,14 @@ def annotate_io_error(error, service, operation, stage, started, timeout, **evid
 class GameClient(ActionProxy):
     """Keep StarDojo's action methods, but propagate socket errors to the trial."""
 
-    def _post_message(self, message, print_message=True):
+    def _post_message(self, message, print_message=True, *, receive_timeout=30):
         """Send one upstream command and return its text reply, including large observations.
 
         StarDojo's default transport can swallow a disconnect or return a partial reply.
         Require the mod's terminator and never replay an action after a lost reply.
+        receive_timeout is how many seconds to wait for the whole reply. Thirty suits a
+        command the mod answers at once. A command that the mod answers only when the
+        game has finished something, such as a walk, passes its own.
         """
         started = time.monotonic()
         stage, timeout = "connect", 5
@@ -49,7 +52,7 @@ class GameClient(ActionProxy):
             with socket.create_connection(("127.0.0.1", self.port), timeout=timeout) as conn:
                 stage = "send"
                 conn.sendall(message.encode("ascii"))
-                stage, timeout = "receive", 30
+                stage, timeout = "receive", receive_timeout
                 deadline = time.monotonic() + timeout
                 while not reply.endswith(b"<EOF>"):
                     remaining = deadline - time.monotonic()
