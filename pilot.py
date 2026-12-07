@@ -164,6 +164,27 @@ def require_move_radius(move_radius):
         raise ValueError(f"Move radius must be a positive whole number or {MOVE_TO_VIEW!r}.")
 
 
+def move_reach_phrase(move_radius=MOVE_RADIUS):
+    """
+    Return the words the YAML guidance uses for how far one move may go.
+
+    Args:
+        move_radius: Tiles a move may cover on each axis, or MOVE_TO_VIEW.
+
+    Returns:
+        A phrase that completes "to a different listed tile ...", as a str. At three it
+        is the wording every recorded episode was sent.
+
+    Why:
+        The guidance text states the move limit as well as the coverage guide. The
+        loader (StardewGuidance.load) takes these words so both follow one setting.
+    """
+    require_move_radius(move_radius)
+    if move_radius == MOVE_TO_VIEW:
+        return "at any distance"
+    return f"at most {move_radius} tiles away in each direction"
+
+
 def observation_guide(move_radius=MOVE_RADIUS):
     """
     Return the coverage guide ending with the sentence for the move limit in force.
@@ -290,6 +311,10 @@ def episode_instructions(features, observation_mode="legacy", guidance=None, mov
     if observation_mode not in ("legacy", "radius3", "viewport"):
         raise ValueError("Unknown observation mode.")
     require_move_radius(move_radius)
+    if (guidance is not None and move_radius != MOVE_RADIUS
+            and move_reach_phrase(MOVE_RADIUS) in guidance.common):
+        # The first long-move episode ran with exactly this contradiction.
+        raise ValueError("The guidance states the three-tile move limit. Load it with the move reach in force.")
     instructions = free_play_instructions(features, guidance)
     if observation_mode != "legacy":
         # Keep the historical Legacy prompt frozen. Version-three feedback labels

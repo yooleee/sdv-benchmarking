@@ -123,9 +123,12 @@ def stamp():
     return datetime.now(timezone.utc).isoformat()
 
 
-def guidance():
+def guidance(move_radius=pilot.MOVE_RADIUS):
     """
     Load the participant guidance for the farm stage.
+
+    Args:
+        move_radius: The move limit of the episode, which the navigation text states.
 
     Returns:
         A StardewGuidance whose objective names Spring 6 and states the area limit.
@@ -134,7 +137,8 @@ def guidance():
         The preflight, the offline check and the paid run must read identical
         instructions. One loader call, used by all three, keeps them from drifting.
     """
-    return StardewGuidance.load(end_day=END_DAY, farm_only=True)
+    return StardewGuidance.load(end_day=END_DAY, farm_only=True,
+                                move_reach=pilot.move_reach_phrase(move_radius))
 
 
 def protocol(mode=MODE, features=FEATURES, move_radius=pilot.MOVE_RADIUS):
@@ -323,7 +327,7 @@ def run_episode(output, preflight, ceiling_usd, *, mode=MODE, features=FEATURES,
         open, result.json and metrics.json are written on every exit path, because an
         interrupted episode is evidence too and its spending must be carried forward.
     """
-    settings, text = protocol(mode, features, move_radius), guidance()
+    settings, text = protocol(mode, features, move_radius), guidance(move_radius)
     reference = verified_preflight(preflight, settings)
     try:
         ceiling = Decimal(ceiling_usd)
@@ -602,7 +606,7 @@ def run_preflight(output, *, mode=MODE, features=FEATURES, runtime=None, move_ra
         actions dispatch, that a declined dialogue is reported as it settles, that the
         area boundary holds on the real map and that the profile is restored afterwards.
     """
-    settings, text = protocol(mode, features, move_radius), guidance()
+    settings, text = protocol(mode, features, move_radius), guidance(move_radius)
     output.mkdir(parents=True, exist_ok=False)
     if runtime is None:
         runtime = LocalRuntime(GAME_ROOT, PROFILE, output)
@@ -656,7 +660,7 @@ def check(preflight=None, *, mode=MODE, features=FEATURES, move_radius=pilot.MOV
         answers whether the pinned build is in place and whether an existing preflight
         still matches the code.
     """
-    settings, text = protocol(mode, features, move_radius), guidance()
+    settings, text = protocol(mode, features, move_radius), guidance(move_radius)
     summary = {"check": "passed", "paid_calls": 0, "observation_mode": mode, "call_limit": CAP, "stop_day": STOP_DAY,
                "allowed_areas": list(AREAS), "move_radius": move_radius, "hours_limit": SECONDS / 3600, "objective": text.objective,
                "memory": [name for name, on in asdict(features).items() if on],

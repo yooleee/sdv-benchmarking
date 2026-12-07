@@ -283,6 +283,16 @@ class ProtocolTests(unittest.TestCase):
             with self.assertRaisesRegex(TrialError, "different protocol"):
                 farm.verified_preflight(recorded, lifted)
 
+    def test_no_participant_text_states_three_tiles_when_the_limit_is_lifted(self):
+        # The situational hints reach the model on later turns, so the opening request
+        # cannot show them. Every piece of participant text is read here instead.
+        lifted, recorded = farm.guidance(pilot.MOVE_TO_VIEW), farm.guidance()
+        texts = [lifted.objective, lifted.common, *(rule["text"] for rule in lifted.rules.values())]
+        for text in texts:
+            self.assertNotRegex(text, r"(?i)\b(3|three) tiles|-3 to 3")
+        self.assertIn("at most 3 tiles away in each direction", recorded.common)
+        self.assertIn("at most 8 tiles away in each direction", farm.guidance(8).common)
+
     def test_a_different_mod_build_is_refused(self):
         # Results are only comparable on the seated build. A rebuilt or swapped DLL must stop
         # every command, including the offline check.
@@ -651,6 +661,13 @@ class PreflightTests(unittest.TestCase):
         opening = json.loads((directory / farm.OPENING).read_text())
         self.assertTrue(opening["instructions"].endswith(
             "A move can target any listed tile, including one far from the farmer."))
+        # Nothing the model is sent may still state a three-tile move limit. The first
+        # long-move episode carried one in the guidance text and never moved further.
+        # The one sentence set aside describes how far the radius3 view reaches.
+        everything = json.dumps(opening).replace(
+            "radius3 covers at most three tiles in each direction from the farmer", "")
+        self.assertNotRegex(everything, r"(?i)\b(3|three) tiles|-3 to 3")
+        self.assertIn("to a different listed tile at any distance.", opening["instructions"])
         boundary = json.loads((directory / "boundary.json").read_text())
         self.assertEqual([(e["exit"], e["position"]) for e in boundary["refused_exits"]],
                          [("BusStop", [80, j]) for j in range(15, 19)])

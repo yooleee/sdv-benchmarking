@@ -49,6 +49,35 @@ class GuidanceObjectiveTests(unittest.TestCase):
         self.assertEqual(farm.common, base.common)
         self.assertEqual(farm.rules, base.rules)
 
+    def test_the_navigation_text_states_the_move_reach_it_is_given(self):
+        # The first long-move episode (December 7) was told "any listed tile" by the
+        # instructions and "at most 3 tiles away" by this text, and never moved further
+        # than three. The reach is therefore supplied by the runner. The default must
+        # reproduce the sentence every recorded episode was sent.
+        recorded = "to a different listed tile at most 3 tiles away in each direction. Walking onto a tile"
+        self.assertIn(recorded, StardewGuidance.load().common)
+        self.assertNotIn("{", StardewGuidance.load().common)
+        lifted = StardewGuidance.load(move_reach="at any distance")
+        self.assertIn("to a different listed tile at any distance. Walking onto a tile", lifted.common)
+        self.assertNotIn("3 tiles", lifted.common)
+        self.assertEqual(lifted.common.replace("at any distance", "at most 3 tiles away in each direction"),
+                         StardewGuidance.load().common)
+        self.assertEqual(lifted.rules, StardewGuidance.load().rules)
+
+    def test_another_move_reach_cannot_be_requested_from_a_config_that_fixes_it(self):
+        # A frozen YAML copy beside an older run states three tiles in its own words.
+        # It still loads as recorded. Asking it for another reach must fail loudly,
+        # because its text would contradict what the runner then allows.
+        text = CONFIG.read_text(encoding="utf-8")
+        # The field appears once in the participant text (a comment in the file names it too).
+        self.assertEqual(sum(value.count("{move_reach}") for value in yaml.safe_load(text)["common"].values()), 1)
+        with TemporaryDirectory() as temporary:
+            old = Path(temporary) / "stardew_valley.yaml"
+            old.write_text(text.replace("{move_reach}", "at most 3 tiles away in each direction"), encoding="utf-8")
+            self.assertEqual(StardewGuidance.load(old).common, StardewGuidance.load().common)
+            with self.assertRaisesRegex(ValueError, "move_reach"):
+                StardewGuidance.load(old, move_reach="at any distance")
+
     def test_area_limit_cannot_be_requested_from_a_config_that_lacks_the_sentence(self):
         # Frozen YAML copies kept beside older runs have no farm_only text. Asking for the
         # limit from one must fail loudly instead of running a restricted episode whose

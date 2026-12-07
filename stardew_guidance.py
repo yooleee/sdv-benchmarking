@@ -7,6 +7,10 @@ import yaml
 
 
 CONFIG = Path(__file__).resolve().parent / "config" / "stardew_valley.yaml"
+# How far one move may go, as every episode before December 7, 2026 was told. The
+# config holds a {move_reach} placeholder and the runner supplies the words.
+RECORDED_MOVE_REACH = "at most 3 tiles away in each direction"
+MOVE_REACH_FIELD = "{move_reach}"
 
 
 @dataclass(frozen=True)
@@ -18,7 +22,7 @@ class StardewGuidance:
     rules: dict
 
     @classmethod
-    def load(cls, path=CONFIG, *, end_day="Spring 3", farm_only=False):
+    def load(cls, path=CONFIG, *, end_day="Spring 3", farm_only=False, move_reach=RECORDED_MOVE_REACH):
         """
         Load the objective, common text and local predicates from path.
 
@@ -28,6 +32,9 @@ class StardewGuidance:
                 default is the three-day protocol's wording.
             farm_only: Append the config's farm_only sentence to the objective. The
                 caller must also enforce the restriction (pilot's allowed_areas).
+            move_reach: Words that complete "to a different listed tile ..." in the
+                navigation text. The caller must enforce the same limit (pilot's
+                move_radius). The default is the recorded three-tile wording.
 
         Returns:
             StardewGuidance with the rendered objective, the joined common text and
@@ -39,6 +46,9 @@ class StardewGuidance:
             always-on text and its situational hints stay organized together. The two
             protocol arguments keep one config serving both the three-day runs and the
             farm stage, with the defaults reproducing the archived three-day text.
+            The move reach is supplied for the same reason the area limit is: on
+            December 7, 2026 an episode allowed to move across the view was still
+            told three tiles by this text, and never moved further.
         """
         data = yaml.safe_load(path.read_bytes())
         rules = data["local"]
@@ -60,7 +70,14 @@ class StardewGuidance:
             if not isinstance(data.get("farm_only"), str) or not data["farm_only"].strip():
                 raise ValueError("This config has no farm_only sentence.")
             objective += " " + data["farm_only"].strip()
-        return cls(objective, "\n\n".join(data["common"].values()), rules)
+        common = "\n\n".join(data["common"].values())
+        if MOVE_REACH_FIELD in common:
+            common = common.replace(MOVE_REACH_FIELD, move_reach)
+        elif move_reach != RECORDED_MOVE_REACH:
+            # An older frozen copy states three tiles in its own words. Fail instead of
+            # sending text that contradicts the limit the runner will enforce.
+            raise ValueError("This config has no move_reach field, so its move limit cannot be changed.")
+        return cls(objective, common, rules)
 
     def match(self, world):
         """Return matching rule IDs and text in config order for one projected world.

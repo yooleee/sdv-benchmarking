@@ -17,11 +17,14 @@ farm_only: >-
 # Each key is a mechanics category, always shown in this order. A category
 # says what exists and how it is activated, so the player knows about it before
 # meeting it. Local rules below are situational reminders and must name one.
+# The runner supplies {move_reach}, how far one move may go, so this text and the
+# limit the runner enforces cannot disagree. Every episode before December 7,
+# 2026 was sent "at most 3 tiles away in each direction".
 common:
   navigation: >-
     Tile positions are absolute. Increasing x goes right and increasing y goes
     down. move(dx, dy) takes offsets from your current position to a different
-    listed tile at most 3 tiles away in each direction. Walking onto a tile
+    listed tile {move_reach}. Walking onto a tile
     marked exit takes you to the area it names. A door is entered by
     interacting toward it. After a move, position and location show where you
     arrived. When shown, static_passable describes the destination tile with
