@@ -329,7 +329,7 @@ What it does not show.
 What still went wrong.
 
 - **Steps fell out of the plan.** Episode 1 stopped planting at 10 with five seeds in hand and the plan "All ten parsnips are planted". It planted three more on Spring 3, too late to harvest, and ended with two seeds. Episode 2 planted 7 on Spring 1, 7 on Spring 2 and 1 on Spring 3, and ended with two crops in the ground. Episode 5 harvested 4 of its 15 ready crops on Spring 5, shipped them and went to bed at 6:40. It harvested the other 11 on Spring 6.
-- **One crop disappeared.** In episode 4 the crop at (63,19) was present on Spring 2 and absent on Spring 3. No action by the model that removed it was found, and the cause has not been traced.
+- **One crop disappeared.** In episode 4 the crop at (63,19) was present on Spring 2 and absent on Spring 3. No action by the model removed it. *Corrected on December 7:* weeds spread onto the tile overnight and replaced the crop ([evidence](#five-episodes-with-long-moves-december-7)).
 
 Evidence: [episode 1](runs/20261127-farm-viewport-1/metrics.json), [episode 2](runs/20261127-farm-viewport-2/metrics.json), [episode 3](runs/20261127-farm-viewport-3/metrics.json), [episode 4](runs/20261127-farm-viewport-4/metrics.json), [episode 5](runs/20261127-farm-viewport-5/metrics.json), [Viewport preflight](runs/20261127-farm-preflight-viewport/result.json), [Radius3 preflight](runs/20261127-farm-preflight/result.json). Each episode directory holds its trace as `episode.jsonl`.
 
@@ -801,9 +801,55 @@ The first move onto row 17 was a short one and is the fortieth move.
 
 **The wait for a move's reply is now 60 seconds** (owner's decision, December 7). It applies to every move at any setting, and every other command keeps 30 seconds. The purpose is that a slow walk finishes and can be read, and does not end the episode. A move that takes more than 30 seconds can be found from `action_ms` in the trace, and each such case is to be read for the plan and the target that produced it.
 
-**State.** The suite passes with 262 tests and 3 skipped. `farm_episode.py check` passes with and without the flag. No preflight and no episode has run with it, and no model has seen the new sentence. The change to the source files means that every earlier preflight no longer matches, so the next episode at any setting needs a new one.
+**State.** The suite passes with 262 tests and 3 skipped. `farm_episode.py check` passes with and without the flag. No preflight and no episode had run with it at that point. The episodes that followed are in the next section. The change to the source files means that every earlier preflight no longer matches, so the next episode at any setting needs a new one.
 
 Evidence: [runs/20261206-long-move-probe](runs/20261206-long-move-probe/result.json), with one row per move in `moves.jsonl` and a copy of its script.
+
+#### Five episodes with long moves (December 7)
+
+Five Viewport episodes ran with the December 4 condition (step list, step log, observed facts, plan interval) and `--move-radius view`. The move limit was the only change. The measures were named before the first episode: model calls, moves and cost against the December 4 series, any move over 30 seconds, and at least 12 parsnips shipped in four of five episodes as the guard.
+
+**An episode that does not count.** The first episode told the model two things. The instructions said a move can target any listed tile. The navigation text in the guidance still said a move goes "at most 3 tiles away in each direction". The model made 110 moves and none went further than three tiles. The limit had been stated in a second place that the setting did not reach, and the offline tests compared the instructions with themselves and not with the guidance. The navigation text now takes its reach from the runner, and an episode with the limit lifted is refused if any text sent to the model states three tiles. The episode cost $0.893938425 and is kept as [evidence](runs/20261207-farm-viewport-long-moves-1/metrics.json) outside the series. The five counted episodes ran under a new [preflight](runs/20261207-farm-preflight-viewport-long-moves-2/result.json).
+
+**Results.**
+
+| Episode | Calls | Moves | Moves over three tiles | Longest offset | Shipped | Cost |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2 | 248 | 84 | 29 | 9 | 14 | $0.835 |
+| 3 | 246 | 73 | 21 | 12 | 14 | $0.852 |
+| 4 | 261 | 94 | 33 | 13 | 14 | $0.880 |
+| 5 | 343 | 121 | 59 | 16 | 14 | $1.136 |
+| 6 | 301 | 114 | 45 | 12 | 15 | $1.011 |
+
+| Measure | December 4 series | Long moves |
+| --- | ---: | ---: |
+| Parsnips shipped | 74 of 75 | 70 of 75 |
+| Model calls | 1,607 (277 to 356) | 1,399 (246 to 343) |
+| Moves | 725 (45% of turns) | 486 (35%) |
+| Cost | $5.38 | $4.71 |
+| Moves that ended where they started | 55 | 28 |
+| Rejected moves | 0 | 12 |
+| Tiles between each move's start and end, summed | 1,321 | 1,433 |
+| Slowest move | 7.7 seconds | 9.0 seconds |
+
+- **The guard held.** Every episode shipped at least 14.
+- **Calls fell by 13% and moves by 33%, and the ranges overlap.** Episodes 2 to 4 used fewer calls than any December 4 episode. Episodes 5 and 6 used 343 and 301, which is inside the December 4 range. Five episodes do not establish the size of the drop.
+- **No move took more than 30 seconds.** The slowest moves in every episode were trips through the farmhouse door, at about 9 seconds against 7 to 8 seconds in the December 4 series.
+- **The four missing parsnips came from play and not from movement.** Episodes 2 and 4 each lost the crop at (63,19) overnight to weeds that spread from the next tiles (see below). Episode 3 left one ripe parsnip unharvested. Episode 5 ended with one parsnip in the inventory.
+
+**Short moves are the model's choice.** The runner refused no move for its distance and accepted offsets up to 16. Of the 486 moves, 299 went three tiles or fewer and 180 went one tile. Of those 299, 244 were single steps between tool uses, most of them inside the crop plot, and 55 were part of a longer walk taken in several moves.
+
+**The model did move as far as the view allows.** In episode 5 two moves (turns 269 and 336) went 16 tiles, which was the furthest open tile listed on those turns, and eight more went 14 to 16 tiles. All 12 rejections in the series were for a target that was not a listed tile. Every tile in view was listed on those turns, so the targets were outside the view or were the farmer's own tile. The trace does not record the offset of a rejected move, so which of the two is not known. Nine of the 12 came in episode 5 between turns 318 and 333, from about 15 tiles west of the plot with the plot out of view.
+
+**The task rarely calls for a long move.** Episodes 2 to 4 stayed inside about 15 by 15 tiles around the door, the plot and the water to the south, where the longest useful trip is about 11 tiles. The longer moves came when the model left that area. Episode 5 walked up to 20 tiles west to refill the can, and episode 6 went west on Spring 6 to clear weeds.
+
+**A long move can fail where short moves would have advanced.** In episode 6, 13 of the 24 turns from 173 to 196 were moves toward water that the mod refused with no path, each in under a second and each costing a model call. The series as a whole still had fewer moves that ended where they started than the December 4 series.
+
+**The crop lost overnight is destroyed by weeds.** The owner identified the cause on December 7: weeds on uncleared ground spread overnight and can replace a crop. The traces agree. In episodes 2 and 4, and in the November 27 episode where the loss was first recorded, the crop at (63,19) was gone the next time the tile was seen and the tile held weeds. Weeds stood on the adjacent tiles (62,20) and (63,20) beforehand. Every episode starts from the same save, so a plot that includes (63,19) carries this risk while those weeds stand. The model is not told that weeds spread.
+
+**What this does not show.** Five episodes cannot rank a 13% difference in calls when single episodes range from 246 to 343. The parsnip task keeps the farmer in a small area, so it says little about long moves on a task that needs travel. The model still read the sentence "radius3 covers at most three tiles in each direction from the farmer" in the instructions, which describes a mode it was not in.
+
+Evidence: [runs/20261207-farm-viewport-long-moves-2](runs/20261207-farm-viewport-long-moves-2/metrics.json), [3](runs/20261207-farm-viewport-long-moves-3/metrics.json), [4](runs/20261207-farm-viewport-long-moves-4/metrics.json), [5](runs/20261207-farm-viewport-long-moves-5/metrics.json) and [6](runs/20261207-farm-viewport-long-moves-6/metrics.json).
 
 ## Findings that changed the agent
 
@@ -1059,6 +1105,7 @@ The operator scripts kept beside the paid runs, such as `runs/20261120-seated-pa
 - **Step-list replay.** [runs/20261201-step-list-replay/result.json](runs/20261201-step-list-replay/result.json) records $0.009166695 for 40 calls under a $1 ceiling. [runs/20261201-step-list-chain/result.json](runs/20261201-step-list-chain/result.json) records $1.486971520 for 659 calls under a $3 ceiling. [runs/20261203-amended-notebook-chain/result.json](runs/20261203-amended-notebook-chain/result.json) records $1.690594245 for 659 calls under a $3 ceiling. [runs/20261203-close-facts-pairs/result.json](runs/20261203-close-facts-pairs/result.json) records $0.120982080 for 200 calls under a $1 ceiling. [runs/20261203-remove-closing-pairs-2/result.json](runs/20261203-remove-closing-pairs-2/result.json) records $0.180322030 for 300 calls under a $1 ceiling, after [a start](runs/20261203-remove-closing-pairs/result.json) that made no call and spent nothing. [runs/20261203-piece-by-piece-pairs/result.json](runs/20261203-piece-by-piece-pairs/result.json) records $0.169764635 for 300 calls under a $1 ceiling.
 - **Amended-notebook episodes.** [runs/20261203-farm-viewport-amended-5/result.json](runs/20261203-farm-viewport-amended-5/result.json) records $4.602244780 for the five episodes and 1,406 calls under a $15 ceiling, carried from episode to episode. The episodes cost $0.915895175, $0.923740815, $1.100645770, $1.020821515 and $0.641141505. The preflight made no model call.
 - **Plan-interval episodes.** [runs/20261204-farm-viewport-plan-interval-5/result.json](runs/20261204-farm-viewport-plan-interval-5/result.json) records $5.871143345 under a $15 ceiling, carried from episode to episode. That is $5.380066495 for the five completed episodes and 1,607 calls, and $0.491076850 for the interrupted first attempt at episode 4 and its 155 calls. The preflight made no model call.
+- **Long-move episodes.** [runs/20261207-farm-viewport-long-moves-6/result.json](runs/20261207-farm-viewport-long-moves-6/result.json) records $5.608778310 under a $15 ceiling, carried from episode to episode. That is $4.714839885 for the five counted episodes and 1,399 calls, and $0.893938425 for the first episode and its 281 calls, which does not count. The probe and the two preflights made no model call.
 - **Current mod build.** `runs/20261126-bin-build/bin.dll`, with [provenance](runs/20261126-bin-build/provenance.json). It exists only in `runs/`. The five Viewport episodes of November 27 used it. The second intervention and the interrupted Viewport episode used `runs/20261125-growth-build/growth.dll`. The five episodes of the first intervention used `runs/20261125-ready-build/ready.dll`. Baseline episodes 3 to 6 used `runs/20261124-levelup-build/levelup.dll`, and runs before that used `runs/20261120-seated-build/seated.dll`.
 - **Preserved save.** `runs/20261114-one-day-retry/pair/starting-save/` holds the Spring 1 save that the comparisons start from.
 - **Reproducibility limits.** Older pilots did not record enough source provenance. The mod build depends on installed game assemblies and a helper recovered from a released DLL.
