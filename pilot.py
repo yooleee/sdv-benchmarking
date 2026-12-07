@@ -135,9 +135,13 @@ GRID_GUIDE = ("Your notebook.exploration_grid is a record of what you have alrea
                "that actually led to a change of area, including where you stood. "
                "Opening the regional map does not add tiles to the grid. Grid symbols: "
                + json.dumps(LEGEND))
+# Each coverage mode in its own words. Every recorded episode was sent both, joined.
+COVERAGE_MODES = {
+    "viewport": "viewport follows the camera",
+    "radius3": "radius3 covers at most three tiles in each direction from the farmer",
+}
 COVERAGE_GUIDE = (
-    "world.coverage describes the supplied tile coverage: viewport follows the camera, "
-    "radius3 covers at most three tiles in each direction from the farmer. Tile bounds "
+    "world.coverage describes the supplied tile coverage: {modes}. Tile bounds "
     "are [left, top, right-exclusive, bottom-exclusive]. Partially covered ground tiles "
     "are included. These are game-state annotations, not a pixel-only reading: sprites "
     "and the HUD can obscure included ground. A boundary_entrance exit names an entrance "
@@ -185,13 +189,17 @@ def move_reach_phrase(move_radius=MOVE_RADIUS):
     return f"at most {move_radius} tiles away in each direction"
 
 
-def observation_guide(move_radius=MOVE_RADIUS):
+def observation_guide(move_radius=MOVE_RADIUS, observation_mode=None):
     """
     Return the coverage guide ending with the sentence for the move limit in force.
 
     Args:
         move_radius: Tiles a move may cover on each axis, or MOVE_TO_VIEW for no limit
             beyond the listed tiles.
+        observation_mode: "viewport" or "radius3", the mode the episode observes in.
+            It is used only when the move limit is not the recorded three tiles. The
+            guide then describes that mode alone. At three tiles it describes both,
+            as every recorded episode was sent.
 
     Returns:
         The guide text appended to version-three instructions, as a str.
@@ -201,9 +209,17 @@ def observation_guide(move_radius=MOVE_RADIUS):
         of three the text is the one every recorded Radius3 and Viewport episode was sent.
     """
     require_move_radius(move_radius)
+    if move_radius == MOVE_RADIUS or observation_mode is None:
+        modes = ", ".join(COVERAGE_MODES.values())
+    else:
+        # The December 7 series read the radius3 sentence in Viewport mode, a
+        # three-tile statement beside a lifted limit. A new limit is a new condition,
+        # so its prompt can drop the mode that is not in use.
+        modes = COVERAGE_MODES[observation_mode]
+    coverage = COVERAGE_GUIDE.format(modes=modes)
     if move_radius == MOVE_TO_VIEW:
-        return COVERAGE_GUIDE + " A move can target any listed tile, including one far from the farmer."
-    return (COVERAGE_GUIDE + f" A move's dx and dy must each be within -{move_radius} to {move_radius} "
+        return coverage + " A move can target any listed tile, including one far from the farmer."
+    return (coverage + f" A move's dx and dy must each be within -{move_radius} to {move_radius} "
             "even when more distant tiles are visible.")
 
 
@@ -321,8 +337,41 @@ def episode_instructions(features, observation_mode="legacy", guidance=None, mov
         # the intended tile, which is not an independently observed engine hit.
         instructions = instructions.replace("effects.target names the tile acted on",
                                             "effects.target names the intended adjacent tile")
-        instructions += "\n\n" + observation_guide(move_radius)
+        instructions += "\n\n" + observation_guide(move_radius, observation_mode)
     return instructions
+
+
+def proposed_call(response):
+    """
+    Read the action a model reply asked for, without judging it.
+
+    Args:
+        response: The provider's reply, a dict whose "output" lists the reply's items.
+
+    Returns:
+        None when the reply does not hold exactly one function call with a name.
+        Otherwise {"action": name, "args": arguments}, where arguments is the decoded
+        dict without the notebook fields, or None when it cannot be decoded as a dict.
+
+    Why:
+        A rejected event used to hold only the reason. The 12 rejected moves of the
+        December 7 series could not be read for where the model had aimed. This
+        runs after validate has refused the reply, so it must accept anything and
+        never raise.
+    """
+    output = response.get("output") if isinstance(response, dict) else None
+    calls = [item for item in output or [] if isinstance(item, dict) and item.get("type") == "function_call"]
+    if len(calls) != 1 or not isinstance(calls[0].get("name"), str):
+        return None
+    try:
+        args = json.loads(calls[0].get("arguments"))
+    except (TypeError, ValueError):
+        args = None
+    if not isinstance(args, dict):
+        return {"action": calls[0]["name"], "args": None}
+    # The notebook fields are the model's notes, not the action, and can be long.
+    notes = ("current_plan", "finding_update", "step_updates")
+    return {"action": calls[0]["name"], "args": {k: v for k, v in args.items() if k not in notes}}
 
 
 def apply_guidance(inputs, guidance):
@@ -1803,7 +1852,8 @@ def run_agent(client, decide, record, *, limit, delay, start_check, reached_goal
                 exploration.observe(state, turn)
             history.append({"turn": turn, "day": state["day"], "time": state["time"], "rejected": str(exc)}
                            if features.step_log else rejected)
-            record({"event": "rejected", **rejected, "state": state})
+            # The proposal goes to the trace only. The model's own log line is unchanged.
+            record({"event": "rejected", **rejected, "proposed": proposed_call(response), "state": state})
             continue
         # Sending the plan again word for word does not start the interval again.
         if features.plan_interval and edit is not None and edit[0] not in (None, notebook["current_plan"]):

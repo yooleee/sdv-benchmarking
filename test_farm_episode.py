@@ -663,10 +663,14 @@ class PreflightTests(unittest.TestCase):
             "A move can target any listed tile, including one far from the farmer."))
         # Nothing the model is sent may still state a three-tile move limit. The first
         # long-move episode carried one in the guidance text and never moved further.
-        # The one sentence set aside describes how far the radius3 view reaches.
+        # This preflight observes in radius3 mode, whose view does reach three tiles, so
+        # the one sentence that says so is set aside. A Viewport episode is not sent it.
         everything = json.dumps(opening).replace(
             "radius3 covers at most three tiles in each direction from the farmer", "")
         self.assertNotRegex(everything, r"(?i)\b(3|three) tiles|-3 to 3")
+        viewport = pilot.episode_instructions(pilot.MemoryFeatures(), "viewport",
+                                              farm.guidance(pilot.MOVE_TO_VIEW), pilot.MOVE_TO_VIEW)
+        self.assertNotRegex(viewport, r"(?i)\b(3|three) tiles|-3 to 3")
         self.assertIn("to a different listed tile at any distance.", opening["instructions"])
         boundary = json.loads((directory / "boundary.json").read_text())
         self.assertEqual([(e["exit"], e["position"]) for e in boundary["refused_exits"]],

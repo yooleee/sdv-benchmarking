@@ -1218,6 +1218,22 @@ class PilotTests(unittest.TestCase):
         self.assertEqual(seen[1], [{"turn": 1, "rejected": "The exit to BusStop is closed. "
                                     "This episode is limited to Farm and FarmHouse."}])
         self.assertEqual([e["event"] for e in events].count("rejected"), 2)
+        # The trace keeps what was refused. The December 7 series had 12 rejected moves
+        # whose offsets could not be read afterwards. The model's notebook edits are left
+        # out, and the model's own log line above stays as it was.
+        self.assertEqual([e["proposed"] for e in events if e["event"] == "rejected"],
+                         [{"action": "move", "args": {"dx": 1, "dy": 0}}] * 2)
+
+    def test_a_rejected_reply_with_no_readable_action_records_none(self):
+        # A reply can be refused before any action is decoded. The trace then says so
+        # with None, and recording it must never raise in place of the rejection.
+        events = []
+        shell = {"model": "gpt-6-luna", "status": "completed", "usage": {"output_tokens": 12}}
+        replies = iter([{**shell, "output": []},
+                        {**shell, "output": [{"type": "function_call", "name": "move", "arguments": "{not json"}]}])
+        run_pilot(Game(), lambda inputs: next(replies), events.append, limit=2, delay=lambda _: None)
+        self.assertEqual([e["proposed"] for e in events if e["event"] == "rejected"],
+                         [None, {"action": "move", "args": None}])
 
     def test_leaving_the_allowed_areas_stops_the_episode_with_the_evidence_recorded(self):
         # The pre-dispatch refusal reads tile labels. If the farmer leaves anyway (an unlabelled

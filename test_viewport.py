@@ -196,6 +196,24 @@ class MovementTests(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 pilot.episode_instructions(MemoryFeatures(), "viewport", move_radius=bad)
 
+    def test_a_new_move_limit_describes_only_the_coverage_mode_in_use(self):
+        # The long-move series of December 7 read "radius3 covers at most three tiles"
+        # while in Viewport mode, one more three-tile statement beside a lifted limit.
+        # Every recorded condition used three tiles and keeps the sentence naming both
+        # modes. Any other limit is a new condition and names only its own mode.
+        features = MemoryFeatures()
+        both = "viewport follows the camera, radius3 covers at most three tiles in each direction from the farmer."
+        for mode in ("viewport", "radius3"):
+            self.assertIn(both, pilot.episode_instructions(features, mode))
+        for radius in (pilot.MOVE_TO_VIEW, 8):
+            view = pilot.episode_instructions(features, "viewport", move_radius=radius)
+            self.assertIn("supplied tile coverage: viewport follows the camera. Tile bounds", view)
+            self.assertNotIn("radius3", view)
+            near = pilot.episode_instructions(features, "radius3", move_radius=radius)
+            self.assertIn("supplied tile coverage: radius3 covers at most three tiles in each "
+                          "direction from the farmer. Tile bounds", near)
+            self.assertNotIn("viewport follows", near)
+
     def test_instructions_state_the_move_limit_in_force(self):
         # Every recorded condition used three tiles, so that prompt must stay byte
         # for byte. A lifted limit must replace the three-tile sentence, not sit beside it.
@@ -208,7 +226,10 @@ class MovementTests(unittest.TestCase):
         lifted = pilot.episode_instructions(features, "viewport", move_radius=pilot.MOVE_TO_VIEW)
         self.assertTrue(lifted.endswith("A move can target any listed tile, including one far from the farmer."))
         self.assertNotIn("-3 to 3", lifted)
-        self.assertEqual(lifted.rsplit(" A move", 1)[0], default.rsplit(" A move's", 1)[0])
+        # Apart from the move sentence, only the coverage sentence differs (next test).
+        both = "viewport follows the camera, radius3 covers at most three tiles in each direction from the farmer."
+        self.assertEqual(lifted.rsplit(" A move", 1)[0],
+                         default.rsplit(" A move's", 1)[0].replace(both, "viewport follows the camera."))
         self.assertTrue(pilot.episode_instructions(features, "viewport", move_radius=8).endswith(
             "A move's dx and dy must each be within -8 to 8 even when more distant tiles are visible."))
 
