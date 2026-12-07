@@ -20,7 +20,7 @@ Stardew Valley runs locally with [SMAPI](https://smapi.io/) and a patched build 
 4. **Validate and execute.** The runner observes again and rejects the action if the state changed or the arguments are invalid. Otherwise it sends the command and waits for the game and camera to settle.
 5. **Record.** Every request, response, action and observed effect is appended to a JSONL trace under `runs/`.
 
-The model's control is direct but assisted. One `move` can cover up to three tiles per axis, and the mod finds the path. The runner turns the farmer before `use` and `interact`, pauses the clock while the model decides, and confirms the sleep question once chosen. There are no multi-step macros. Results from this interface describe the model together with those assists.
+The model's control is direct but assisted. One `move` can cover up to three tiles per axis by default, or reach any listed tile with `--move-radius view`, and the mod finds the path. The runner turns the farmer before `use` and `interact`, pauses the clock while the model decides, and confirms the sleep question once chosen. There are no multi-step macros. Results from this interface describe the model together with those assists.
 
 ### Files
 
@@ -75,6 +75,8 @@ No model call or game session should start without an approved budget. Only one 
 3. `python farm_episode.py run runs/NEW_EPISODE --preflight runs/NEW_PREFLIGHT --ceiling-usd X` plays one paid episode using `OPENAI_API_KEY`. The ceiling has no default. For a later episode under the same approved ceiling, add `--carry-in runs/PREVIOUS_EPISODE/result.json` so that earlier spending counts against it.
 
 All three subcommands take `--mode` and the memory flags listed under [Memory switches](#memory-switches) below. With no memory flag the episode uses the recorded setting, which has the exploration grid on. The memory settings are part of the protocol a preflight saves, so a run needs a preflight made with the same flags, and `check` lists the memory that is on.
+
+All three also take `--move-radius`, which is a whole number of tiles per axis or the word `view`. The default is 3, the limit of every episode before December 7, 2026. With `view` a move can target any listed tile, so under Viewport the reach is what is on screen. The limit is stated in the instructions and recorded in the protocol and in the trace's start event, so a run needs a preflight made with the same value. No episode has run with a value other than 3.
 
 A paid run refuses to start unless the preflight passed under exactly the current code, guidance, save and mod build. Any change to a source file therefore needs a new preflight. The run also refuses an output directory that already exists. It writes `episode.jsonl`, `metrics.json` and `result.json`, including when it is interrupted. The game must stay in the foreground on the built-in display for the whole episode, which can last up to 9.5 hours.
 

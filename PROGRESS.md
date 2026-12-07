@@ -760,9 +760,50 @@ Episode 4 in this table is a second attempt. The first was interrupted on Spring
 - **A plan in force did not always hold the model to it.** In episode 1 the can ran dry on Spring 4 with the plan reading "water all 15 parsnips, then sleep". The model looked at the map twice and went to bed with six crops dry. It watered them the next day and shipped all 15.
 - **The model kept sending plans it could not write.** 288 plan edits were dropped, on 18% of turns, with `next_edit_turn` in view.
 
-**Limits.** Five episodes a side cannot establish the difference. Episodes that went to bed on Spring 1 with seeds number six of ten without the interval and one of five with it, or one of six with the interrupted episode, and a difference of that size arises by chance about one time in eight. The task also has little room to show a gain, since 15 parsnips is the most an episode can ship and the baseline already shipped 66 of 75. Episode 3 had 30 of 174 moves end without displacement, against 2 to 9 in the others, and the cause has not been read.
+**Limits.** Five episodes a side cannot establish the difference. Episodes that went to bed on Spring 1 with seeds number six of ten without the interval and one of five with it, or one of six with the interrupted episode. By a one-sided Fisher exact test, a difference of that size arises by chance about one time in five or six for one of five, and about one time in eight for one of six. The task also has little room to show a gain, since 15 parsnips is the most an episode can ship and the baseline already shipped 66 of 75. Episode 3 had 30 of 174 moves end without displacement, against 2 to 9 in the others, and the cause has not been read.
 
 Evidence: [runs/20261204-farm-viewport-plan-interval-1](runs/20261204-farm-viewport-plan-interval-1/metrics.json), [2](runs/20261204-farm-viewport-plan-interval-2/metrics.json), [3](runs/20261204-farm-viewport-plan-interval-3/metrics.json), [4-rerun](runs/20261204-farm-viewport-plan-interval-4-rerun/metrics.json) and [5](runs/20261204-farm-viewport-plan-interval-5/metrics.json), with the [preflight](runs/20261204-farm-preflight-viewport-plan-interval/protocol.json) they share.
+
+#### Longer moves: a scripted probe and a move-radius setting (December 6 and 7)
+
+This starts step 4 of the [roadmap](roadmap.md#next-steps-agreed-november-29-2026). The owner chose it on December 5, after a review of the three series above. One game session ran with no model call, and no episode has used the setting.
+
+**Why.** In the plan-interval series 725 of 1,607 turns were moves and 338 of them went the full three tiles. Under Viewport the model sees about 32 by 21 tiles and could move three per axis. The limit dated from the three-tile views.
+
+**What a read of the code showed (December 5).** The limit was in the runner alone. The mod's `move_relative` has no range check and passes the target to the game's own pathfinder. Three places beside the check stated or used the limit: the instructions ("dx and dy must each be within -3 to 3"), the refusal message, and the preflight's boundary check. The client waits 30 seconds for any reply, and the mod replies to a move only when the walk ends.
+
+**The scripted session (December 6).** A one-off script sent 40 moves through the runner's own dispatch on the fixed Spring 1 save, with Viewport observations and the pinned build. It skipped the runner's validation, which is what refused a long move, and kept the rule that a target must be a listed tile. It finished with no error, and the profile was restored.
+
+| Case | Moves | Result |
+| --- | ---: | --- |
+| Across the farmhouse, 8 by 3 tiles | 1 | Arrived in 2.4 seconds |
+| Onto the bed from across the room | 1 | Arrived, and the sleep question opened. No dismissed it |
+| Onto the farmhouse exit from across the room | 1 | Arrived at Farm [64, 15], as a short move does |
+| Row 17 from x=64 to x=79 and back, six times each way | 12 | Arrived every time, in 3.27 to 3.29 seconds |
+| Open tiles drawn at random from the view, seed 20261206 | 20 | Arrived every time |
+| A tile holding weeds | 1 | Refused by the mod in 0.009 seconds, and the farmer did not move |
+| Toward the farm cave, then onto the tile beside its exit | 3 | Arrived, and the farmer stayed on the farm |
+
+The first move onto row 17 was a short one and is the fortieth move.
+
+**What it answered.**
+
+- **Failures.** All 36 long moves to open tiles reached their target.
+- **Walk time.** A straight walk covers about 4.6 tiles a second. The time follows the game's path and not the offset. Three of the 20 random moves took 12.0, 17.6 and 18.6 seconds for offsets of [7, -5], [1, -10] and [-6, 6], because the path went around debris. The longest used 62% of the 30-second wait.
+- **Game time.** Most moves used 0 to 10 game minutes. The two longest used 20.
+- **The bed.** The two open bed tiles are a pocket against the east wall, so a path between two other tiles has no reason to enter them. A move that ends on the bed opens the sleep question.
+- **A path that ends early.** After the exit and after the sleep question the runner read a normal settled observation.
+- **Closed exits.** None was crossed. The exits to BusStop and Backwoods and the farmhouse exit are one tile outside the map. The farm cave's exit at [34, 5] is inside the map and has one open tile beside it.
+
+**What it does not show.** It is one session on the Spring 1 farm. No failure in 36 moves still allows a true failure rate of several percent. No path was forced past the cave exit, and the exits to Forest were not in view. A planned walk along the east edge was skipped, because that column has no open tile more than three tiles away. No walk came near the limit of the wait, so a timed-out long move was not observed.
+
+**What was built (December 7, `--move-radius`).** The move limit is a setting: a whole number of tiles per axis, or `view` for any listed tile. The default is three. The instructions state the limit in force. At three they are the text every recorded episode was sent, which a comparison before and after the change confirmed byte for byte. With `view` the last sentence reads "A move can target any listed tile, including one far from the farmer." The refusal message, the preflight's boundary check, the protocol fingerprint and the trace's start event follow the setting. The rules that a target must be listed, must have been in the decision observation, and must not be a closed exit are unchanged, so with `view` the reach is what is on screen. A value that is neither a positive whole number nor `view` is refused before anything runs.
+
+**The wait for a move's reply is now 60 seconds** (owner's decision, December 7). It applies to every move at any setting, and every other command keeps 30 seconds. The purpose is that a slow walk finishes and can be read, and does not end the episode. A move that takes more than 30 seconds can be found from `action_ms` in the trace, and each such case is to be read for the plan and the target that produced it.
+
+**State.** The suite passes with 262 tests and 3 skipped. `farm_episode.py check` passes with and without the flag. No preflight and no episode has run with it, and no model has seen the new sentence. The change to the source files means that every earlier preflight no longer matches, so the next episode at any setting needs a new one.
+
+Evidence: [runs/20261206-long-move-probe](runs/20261206-long-move-probe/result.json), with one row per move in `moves.jsonl` and a copy of its script.
 
 ## Findings that changed the agent
 
