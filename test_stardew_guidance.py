@@ -64,6 +64,27 @@ class GuidanceObjectiveTests(unittest.TestCase):
                          StardewGuidance.load().common)
         self.assertEqual(lifted.rules, StardewGuidance.load().rules)
 
+    def test_the_clearing_text_states_what_was_measured_and_hedges_what_is_random(self):
+        # Scenario: the clearing guidance of December 7. It matters because each figure
+        # is from a scripted session or the owner (ten swings to fell, five for the
+        # stump, a free scythe), and weed spread is random, so the text must not
+        # promise it. It also must inform without telling the model what to do.
+        common = StardewGuidance.load().common
+        for fact in ("A scythe cuts weeds and grass in one swing and costs no energy",
+                     "An axe or a pickaxe also clears a weed, at that cost",
+                     "An axe cannot break a stone and a pickaxe cannot cut a twig, and such a swing still costs energy",
+                     "about ten swings to fell", "about five more",
+                     "Weeds can spread overnight", "more often when it rains",
+                     "These materials can be sold through the shipping bin"):
+            self.assertIn(fact, common)
+        self.assertNotIn("Weeds spread overnight", common)
+        # An axe did clear a weed in the scripted session, so the text must not say
+        # that the wrong tool always clears nothing.
+        self.assertNotIn("clears nothing", common)
+        clearing = yaml.safe_load(CONFIG.read_text())["common"]["clearing_and_materials"]
+        for word in ("should", "must be cleared", "need to", "remember"):
+            self.assertNotIn(word, clearing)
+
     def test_another_move_reach_cannot_be_requested_from_a_config_that_fixes_it(self):
         # A frozen YAML copy beside an older run states three tiles in its own words.
         # It still loads as recorded. Asking it for another reach must fail loudly,

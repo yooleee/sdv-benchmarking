@@ -53,6 +53,30 @@ common:
     harvest enters the inventory as produce, such as Parsnip, which is a
     different item from the seeds, such as Parsnip Seeds. Produce can be sold
     and cannot be planted.
+  clearing_and_materials: >-
+    The farm starts covered in weeds, stones, twigs, grass and trees. Ground
+    must be clear before it can be tilled. A scythe cuts weeds and grass in one
+    swing and costs no energy, and one swing can cut more than one weed. A
+    pickaxe breaks a stone and an axe cuts a twig, each in one swing. Each
+    swing of the axe, pickaxe or hoe costs energy. An axe or a pickaxe also
+    clears a weed, at that cost. An axe cannot break a stone and a pickaxe
+    cannot cut a twig, and such a swing still costs energy. Sleep restores
+    energy.
+
+    A tile's tree label shows how far a tree has grown. An axe clears a sapling
+    in one swing. A grown tree takes about ten swings to fell and then reads
+    stump, which takes about five more. A seed is dug up with the hoe, and a
+    bush needs a better axe than the starting one. A clump label marks large
+    debris that covers four tiles, such as Large Stump or Large Log, and the
+    starting tools cannot break it. blocked_by: map marks cliffs and walls,
+    which cannot be cleared, and blocked_by: bush marks a large bush.
+
+    Weeds can spread overnight to tiles beside them, more often when it rains,
+    and a weed that spreads onto a crop destroys it. Clearing leaves Fiber,
+    Stone, Wood or Sap. Small drops are picked up when the farmer is near. A
+    felled tree throws most of its wood several tiles away, where it is listed
+    as debris until the farmer walks to it. These materials can be sold through
+    the shipping bin.
   furniture: >-
     Furniture is labeled on every tile it covers. Some pieces activate when you
     interact toward them, and others when you step onto a marked target tile.
@@ -203,6 +227,14 @@ research:
     tools_trace: "runs/20261112-run2-b-five/fifth-rerun/5B.jsonl, turns 51, 106, 123 and 263."
     history: "PROGRESS.md: map check, tool effects, original free-play run and November 14 checkpoint."
     overnight: "overnight.py: sleep_choice and run_overnight, scripted next-morning and movement checks."
+    clearing: >-
+      Four scripted sessions of 2026-12-07 on the Run2 Spring 1 save, no model
+      calls: runs/20261207-clearing-check and runs/20261207-tree-check (build of
+      November 26), runs/20261207-labels-check and runs/20261207-blocked-check
+      (tile-label builds). actions.jsonl and result.json in each. Reviewed in
+      PROGRESS.md.
+    owner: "Statements by the project owner about the game, dated where they are used."
+    long_moves: "runs/20261207-farm-viewport-long-moves-2 to -6, episode.jsonl indexed by turn. Results in PROGRESS.md."
     precedent: >-
       related_work.md and Orak Appendix J, Figure 19
       (https://arxiv.org/pdf/2506.03610v3#page=42). The precedent is explaining
@@ -371,6 +403,38 @@ research:
         the farmhouse door is at (64,14), the mailbox at (68,16) and the bin at
         (71,14). Baseline episode 1 turns 1325 and 1327 shipped two parsnip
         stacks by interacting right from (70,14).
+
+    clearing_and_materials:
+      covers: [clearing_and_materials]
+      sources: [clearing, owner, long_moves]
+      controls: >-
+        use applies the selected tool toward the adjacent tile. view shows a
+        tree's stage as tree, large debris as clump, the cause of an otherwise
+        unexplained blocked tile as blocked_by and a drop as debris, from the
+        mod fields tree_stage, clump_at_tile, blocked_by and debris_at_tile.
+      observed: >-
+        Scythe: three weeds and one grass tile, one swing each, energy
+        unchanged, and two swings each cleared a second weed. Pickaxe on two
+        stones and axe on two twigs: one swing and 2 energy each. Axe on a
+        stone and pickaxe on a twig: 2 energy, not cleared. Axe on a weed: 2
+        energy, cleared, no Fiber seen. A pickaxe on a weed was not tried, and
+        the owner stated on 2026-12-07 that it clears one too. A tile reading
+        sapling fell to one axe swing. Three grown trees took 15 swings and 30
+        energy each, and the one cut on the label build read grown for nine
+        swings and stump from the tenth to the fourteenth. Standing still
+        collected 5 or 6 of 17 to 19 Wood, and walks to the listed drops
+        collected the rest. Across 2,184 farm tiles every blocked tile carried
+        a label: 398 map, 6 bush, 46 Large Stump, 8 Large Log, none unknown.
+        Not measured: the hoe's energy cost, a seed, a bush, breaking large
+        debris, and weed spread. The owner stated on 2026-12-07 that a seed is
+        dug up with the hoe, that a bush needs a copper axe or better, that the
+        starting tools cannot break large debris, and that weeds spread at
+        random, not every night, and more often in rain. Weeds replaced the
+        crop at (63,19) overnight in runs/20261127-farm-viewport-4 and in
+        episodes 2 and 4 of the long-move series. That sleep restores energy
+        and that materials can be sold rest on the earlier entries. The owner
+        accepted the selling sentence for now, to be revisited once crafting
+        exists.
 
   # Broader native mechanics. Retain here until a current observable trigger
   # and usable control are known. The gap is the next verification question.

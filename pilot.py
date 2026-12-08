@@ -651,7 +651,11 @@ def view(raw):
 
     labels = {"terrain_at_tile": "terrain", "object_at_tile": "object", "building_info": "building",
               "furniture_at_tile": "furniture", "npc_info": "person", "exit_info": "exit",
-              "debris_at_tile": "debris", "crop_at_tile": "crop"}
+              "debris_at_tile": "debris", "crop_at_tile": "crop",
+              # Sent by builds from December 7, 2026. A tree's class name is the same for
+              # a sapling, a grown tree and a stump, large debris had no label at all, and
+              # a cliff looked like any other blocked tile. Older builds omit all three.
+              "tree_stage": "tree", "clump_at_tile": "clump", "blocked_by": "blocked_by"}
     visible = {}
     for tile in raw["SurroundingsData"]:
         if coverage is not None:

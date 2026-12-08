@@ -890,5 +890,51 @@ class ConsumerTests(unittest.TestCase):
             "A move can target any listed tile, including one far from the farmer."))
 
 
+class TileLabelProjectionTests(unittest.TestCase):
+    """The mod's labels for trees, large debris and blocked ground reach the model's tiles."""
+
+    def test_tree_stage_large_debris_and_blocked_cause_are_shown_by_name(self):
+        # Scenario: the December 7 build sends tree_stage, clump_at_tile and blocked_by.
+        # It matters because a sapling, a grown tree and a stump were one label, a large
+        # stump had none, and a cliff looked like any other blocked tile.
+        raw = viewport_raw()
+        tiles = {tuple(t["position"]): t for t in raw["SurroundingsData"]}
+        tree = "StardewValley.TerrainFeatures.Tree"
+        tiles[(8, 4)].update(terrain_at_tile=tree, tree_stage="sapling", static_passable=False)
+        tiles[(9, 4)].update(terrain_at_tile=tree, tree_stage="stump", static_passable=False)
+        tiles[(8, 5)].update(clump_at_tile="Large Stump", static_passable=False)
+        tiles[(9, 5)].update(blocked_by="map")
+        tiles[(8, 6)].update(debris_at_tile="Wood")
+        seen = {tuple(t["position"]): t for t in pilot.view(raw)["tiles"]}
+        self.assertEqual(seen[(8, 4)]["tree"], "sapling")
+        self.assertEqual(seen[(8, 4)]["terrain"], tree)
+        self.assertEqual(seen[(9, 4)]["tree"], "stump")
+        self.assertEqual(seen[(8, 5)]["clump"], "Large Stump")
+        self.assertEqual(seen[(9, 5)]["blocked_by"], "map")
+        self.assertEqual(seen[(8, 6)]["debris"], "Wood")
+
+    def test_every_label_the_clearing_guidance_names_is_one_the_runner_shows(self):
+        # Scenario: the guidance explains the tree, clump and blocked_by labels. It
+        # matters because the owner asked for the labels and their explanation to
+        # arrive together. Guidance about a label the model never sees, or a label
+        # with no explanation, would each be half of the change.
+        common = StardewGuidance.load().common
+        raw = viewport_raw()
+        raw["SurroundingsData"][0].update(tree_stage="grown", clump_at_tile="Large Log", blocked_by="bush")
+        shown = pilot.view(raw)["tiles"][0]
+        for label, phrase in (("tree", "tree label"), ("clump", "clump label"), ("blocked_by", "blocked_by: map")):
+            self.assertIn(label, shown)
+            self.assertIn(phrase, common)
+
+    def test_a_build_without_the_labels_shows_none_of_them(self):
+        # Scenario: an older build sends no such fields, or sends them empty. It matters
+        # because recorded episodes must project exactly as they did, and an empty value
+        # must not appear as a label that says nothing.
+        raw = viewport_raw()
+        raw["SurroundingsData"][0].update(tree_stage=None, clump_at_tile="", blocked_by=None)
+        for tile in pilot.view(raw)["tiles"]:
+            self.assertFalse({"tree", "clump", "blocked_by"} & set(tile))
+
+
 if __name__ == "__main__":
     unittest.main()
