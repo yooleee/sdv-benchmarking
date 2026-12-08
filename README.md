@@ -35,6 +35,7 @@ The model's control is direct but assisted. One `move` can cover up to three til
 | [stardew_guidance.py](stardew_guidance.py), [config/stardew_valley.yaml](config/stardew_valley.yaml) | Mechanics guidance: always-on text and hints tied to visible tiles or menus. |
 | [comparison_runtime.py](comparison_runtime.py) | Game launch, save and settings backup and restore, display and focus checks. |
 | [comparison_budget.py](comparison_budget.py), [comparison_metrics.py](comparison_metrics.py) | Spending ledger and trace metrics. The metrics are for the evaluator and never reach the model. |
+| [self_chosen_play.py](self_chosen_play.py) | The self-chosen-play measure over finished traces: what follows the farming task each day, how much episodes differ, and whether actions outside the loop did anything. Evaluator only. |
 | [observation_comparison.py](observation_comparison.py), [viewport_check.py](viewport_check.py) | Offline request previews and viewport capture checks. |
 | [mechanics_check.py](mechanics_check.py) | Live checks of shop, shipping and water mechanics that use no model. |
 | [common.py](common.py) | Shared helpers: the error type, file hashing, evidence files and save fingerprints. |
@@ -86,7 +87,7 @@ A paid run refuses to start unless the preflight passed under exactly the curren
 
 **Preview requests offline.** `python observation_comparison.py preview runs/NEW_PREVIEW` writes the requests that Radius3 and Viewport would send for archived scenes, without contacting the game or the provider. `python comparison_runtime.py prepare runs/NEW_PREFLIGHT --reviewed-preview runs/NEW_PREVIEW` then launches the game and checks startup, the opening request, a move and an interaction in each mode, with no model call.
 
-**Inspect a run.** `python exploration_map.py runs/TRACE.jsonl out.html` builds a viewer that replays what the model observed. `python viewport_check.py capture runs/NEW_CAPTURE` saves a paused frame with a tile overlay, and `render` rebuilds the overlay offline.
+**Inspect a run.** `python exploration_map.py runs/TRACE.jsonl out.html` builds a viewer that replays what the model observed. `python self_chosen_play.py --condition NAME runs/EPISODE_1 runs/EPISODE_2` prints the self-chosen-play measure for a series, and `--series` adds clearing, shipped items, crops lost to weeds and bedtimes for each episode. `python viewport_check.py capture runs/NEW_CAPTURE` saves a paused frame with a tile overlay, and `render` rebuilds the overlay offline.
 
 ### Observation modes
 

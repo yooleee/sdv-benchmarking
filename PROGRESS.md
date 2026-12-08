@@ -467,7 +467,7 @@ What the measure cannot tell.
 
 A harvest correction. In the baseline build a tool swung at a ripe crop harvested it. Counting those as harvests gives 76 in the six baseline episodes, which matches the record of 62 in the five counted episodes and 14 in the interrupted one. One figure differs from the audit above: 84 of the 85 clearing uses had an observed effect by this count, against 83. The audit's rule was not recorded. The [mod audit](#the-mod-audit-december-1) found that this is the game's own rule and that it holds in the selected build.
 
-Evidence: the 25 traces named above, each as `episode.jsonl` in its run directory. The analysis script was a scratch file and is not in the repository, so these figures cannot be regenerated from tracked source.
+Evidence: the 25 traces named above, each as `episode.jsonl` in its run directory. The analysis script was a scratch file and was not kept. The measure was rebuilt on December 8 as [self_chosen_play.py](self_chosen_play.py), which reproduces nine of the eleven rows and comes close on the other two ([comparison](#the-clearing-guidance-and-the-self-chosen-play-measure-rebuilt-december-7-and-8)).
 
 #### The mod audit (December 1)
 
@@ -884,12 +884,86 @@ The owner chose to explain clearing the farm and gathering materials next, as th
 - A `seed` and a `bush` were seen and not swung at. By the owner's account a bush needs a copper axe or better and a seed is dug up with the hoe. Neither was tested.
 - The hoe's energy cost was not measured, and weed spread cannot be shown in a short session.
 - `map` is whatever the game's map blocks. It does not tell a cliff from a fence.
-- The runner does not show the new labels to the model yet. By the owner's decision they arrive together with the guidance that explains them, so no episode has seen them.
+- No episode has seen the new labels. By the owner's decision the runner began to show them in the same change as the guidance that explains them ([next section](#the-clearing-guidance-and-the-self-chosen-play-measure-rebuilt-december-7-and-8)).
 - Every earlier preflight stops matching the new build.
 
 One walk in the tree session went from (46,7) to (45,9) in 20.9 seconds and 30 game minutes, the longest move recorded. A script chose the target, so there is no model plan to read.
 
 Evidence: [clearing](runs/20261207-clearing-check/result.json), [trees](runs/20261207-tree-check/result.json), [labels](runs/20261207-labels-check/result.json) and [blocked tiles](runs/20261207-blocked-check/result.json), each with one record per action in `actions.jsonl` and a copy of its script.
+
+#### The clearing guidance, and the self-chosen-play measure rebuilt (December 7 and 8)
+
+**The guidance and the labels reached the model in one change.** The always-on guidance gained a passage on clearing and materials, written from the four scripted sessions above: which tool clears what and at what energy cost, how a tree's stages read and how many swings a grown tree and its stump take, what large debris and the two `blocked_by` values mean, that weeds can spread overnight onto a crop, what clearing leaves, and that a felled tree throws its wood several tiles away. It informs and does not instruct. In the same change the runner began to show the mod's `tree`, `clump` and `blocked_by` labels on tiles. The owner asked for the two to arrive together, so that no episode sees a label it has not been told about.
+
+Three sentences rest on the owner's account and not on a measurement: a bush needs a better axe than the starting one, a seed is dug up with the hoe, and the starting tools cannot break large debris. Two were corrected by the owner before the text was fixed. Weeds do not spread every night, so the text says they can, more often in rain. An axe or a pickaxe does clear a weed at its usual energy cost, so the text no longer says a wrong tool clears nothing. The passage ends by saying materials can be sold through the shipping bin. The owner accepted that sentence for now and wants to read, once crafting exists, whether the model sells materials or uses them.
+
+No episode has run with this text or these labels. The text is part of the shared config, so it applies to every condition from now on and every earlier preflight stops matching.
+
+**The measure was rebuilt as tracked source.** The script behind the [November 30 table](#a-measure-for-self-chosen-play-tried-on-the-farm-stage-traces-november-30) was a scratch file and was lost. [self_chosen_play.py](self_chosen_play.py) rebuilds the measure from that section's prose, with tests cut from real trace records, and reads traces only. It was then run over the same 22 counted traces and compared with the published table.
+
+| Row | Rebuilt against published |
+| --- | --- |
+| Awake hours per episode | Same in all five conditions |
+| Hours from the last farming action to bed, typical day | Same |
+| Actions in those windows | Same |
+| Days with another mechanic in the window | Same |
+| Distinct other mechanics in the windows | Same |
+| Distinct other mechanics at any time of day | Same |
+| Actions outside the loop, per episode | Same |
+| Repeats where the same action had done nothing that day | Same |
+| Repeat looks at the map, television, mailbox or gift box | Same |
+| Share with an observed effect, pooled | Same for the first attempt, the first intervention and Viewport. Baseline 122 of 202 against 118 of 202. Second intervention 78 of 84 against 77 of 83. |
+| Variety between episodes | 0.62, 0.59, 0.41, 0.30 and 0.24 against 0.61, 0.63, 0.37, 0.35 and 0.25. Between conditions 0.44 against 0.41. |
+
+The old table rounded a median of two episodes to a whole number, so its 0 and 12 for the first attempt are 0.5 and 12.5 here.
+
+The prose left several rules open, and the comparison settled them. Each is now a test.
+
+- **A day with no farming action has no window.** Nothing was done for anything to come after. Such a day still counts for mechanics at any time of day.
+- **The window opens when the last farming action ends and closes at the action that ends the day.** That last action is not counted.
+- **Each clearing tool is its own mechanic.** The published table reaches six kinds in one episode, which the five names in its prose cannot give.
+- **Outside the loop means every action that is a mechanic or a try at one and is not one of the six loop actions.** That includes the gift box, a wait, an item that is not a tool used on a tile, and an interaction with a bare tile. None of these four is counted as a mechanic.
+- **An interaction that gains produce is a harvest whatever tile was recorded.** Five interactions were aimed at bare ground beside a ripe crop and the game picked the crop.
+- **A turn or a tick of the clock is not an effect.** Traces before November 25 do not always write the runner's flag for no change, so the measure decides this from the recorded fields.
+
+What did not reproduce.
+
+- **Four baseline effects.** These are in the oldest trace format. Twelve furniture interactions there moved the farmer, which counts as an effect here. Leaving those out overshoots the other way, so the old rule was something else.
+- **One action of the second intervention.** At turn 239 of episode 4 an interaction with bare ground picked up a Decorative Bowl. It is counted here as an action outside the loop with an effect. The published figures leave it out.
+- **Variety.** 216 ways of building the sequence were tried. The one in use (the loop as one token, a token for each night, runs of the same activity counted once, distance divided by the longer length) is in the best group, and none matches every figure. The largest difference is 0.05 and the order of the conditions is unchanged.
+
+Both computations read the same saved traces and make no model call, so these differences are rules of the lost script that the prose did not record. They are not variation between runs.
+
+**The December series, as the baseline for the clearing series.** The same command over the five counted episodes of each series.
+
+| | Plan interval, December 4 (5) | Long moves, December 7 (5) |
+| --- | --- | --- |
+| Awake hours per episode | 9.8 (7.3 to 10.5) | 7.7 (6.8 to 11.8) |
+| Hours from the last farming action to bed, typical day | 0.33 (0.17 to 0.5) | 0.17 (0.17 to 0.17) |
+| Actions in those windows, per episode | 42 (34 to 71) | 26 (14 to 44) |
+| Days with another mechanic in the window | 0 (0 to 1) | 0 (0 to 1) |
+| Distinct other mechanics in the windows | 0 (0 to 1) | 0 (0 to 1) |
+| Distinct other mechanics at any time of day | 1 (0 to 2) | 0 (0 to 2) |
+| Variety between episodes, 0 to 1 | 0.27 (0.08 to 0.41) | 0.27 (0 to 0.47) |
+| Actions outside the loop, per episode | 4 (1 to 8) | 1 (1 to 17) |
+| Share of those with an observed effect, pooled | 18 of 20 | 30 of 32 |
+| Repeats where the same action had done nothing that day | 0 (0 to 1) | 0 |
+| Repeat looks at the map, television, mailbox or gift box | 0 (0 to 4) | 0 (0 to 7) |
+
+- **The farmer is in bed in the morning.** In the long-move series the day ended between 6:00 and 10:10 with 198 to 270 of 270 energy left. That unused day is the room the clearing guidance has to fill.
+- **Almost nothing follows the task.** In four of the five long-move episodes no day had another mechanic after the last farming action. Episode 6 is the exception: 12 scythe uses on weeds, and 17 Fiber held at the end.
+- **Two long-move episodes reduce to the same sequence,** which is the variety of 0.
+
+Five further measures were named with the owner for the clearing series. The command prints them for each episode with `--series`, beside the eleven rows and never inside them: clearing uses by tool and target, items shipped, items held at the end, crops lost to weeds, and the clock and energy at each bedtime. On the archived traces they agree with what is recorded elsewhere. Parsnips shipped total 71 for the long-move series and 74 for the plan interval. Crops lost to weeds are found at Farm (63,19) in long-move episodes 2 and 4 and in the fourth Viewport episode of November 27, and nowhere else.
+
+**What this does not show.**
+
+- The measure still cannot see purpose. A high score needs a read of the plans, as the November 30 section says.
+- A crop lost to weeds is found only when its tile is seen again with weeds on it.
+- The split of clearing by target uses the labels each trace recorded. Tree stages and large debris appear only in traces from the build of December 7 on, and no such episode exists yet.
+- The next series changes the guidance, the labels and the mod build together against the long-move series, so a difference cannot be assigned to one of the three.
+
+Evidence: the traces named in the two tables. Regenerate either with `python self_chosen_play.py --condition NAME RUN_DIR ...`, repeating `--condition` for each condition and leaving interrupted episodes out.
 
 ## Findings that changed the agent
 
