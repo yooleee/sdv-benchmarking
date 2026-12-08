@@ -77,7 +77,7 @@ index c4cafc2..cf92b57 100644
 \ No newline at end of file
 +}
 diff --git a/StardojoMod/actions/Actions.cs b/StardojoMod/actions/Actions.cs
-index f1d6de6..b83506f 100644
+index f1d6de6..6c09e4f 100644
 --- a/StardojoMod/actions/Actions.cs
 +++ b/StardojoMod/actions/Actions.cs
 @@ -81,6 +81,7 @@ namespace ActionSpace.actions
@@ -390,7 +390,20 @@ index f1d6de6..b83506f 100644
                  }).ToList(),
                  CurrentInventory = new CurrentInventoryData
                  {
-@@ -2690,6 +2784,24 @@ namespace ActionSpace.actions
+@@ -2682,6 +2776,12 @@ namespace ActionSpace.actions
+             public List<int>? position { get; set; }
+             public string? object_at_tile { get; set; }
+             public string? terrain_at_tile { get; set; }
++            // What a player sees of a tree: seed, sprout, sapling, bush, grown or stump.
++            public string? tree_stage { get; set; }
++            // Large debris covering the tile, such as Large Stump or Boulder.
++            public string? clump_at_tile { get; set; }
++            // Why a blocked tile with nothing else on it is blocked: map, bush or unknown.
++            public string? blocked_by { get; set; }
+             public string? building_info { get; set; }
+             public string? tile_properties { get; set; }
+             public CropInfoInSurroundings? crop_at_tile { get; set; }
+@@ -2690,6 +2790,24 @@ namespace ActionSpace.actions
              public string? exit_info { get; set; }
              public string? npc_info { get; set; }
              public bool? placeable { get; set; }
@@ -415,15 +428,83 @@ index f1d6de6..b83506f 100644
          }
  
          public static TileInfo GetTileInfo(string x, string y)
-@@ -2815,6 +2927,7 @@ namespace ActionSpace.actions
+@@ -2699,6 +2817,8 @@ namespace ActionSpace.actions
+             var key = new Vector2(xI, yI);
+             string? object_info = "";
+             string? terrain_info = "";
++            string? tree_stage_info = null;
++            string? clump_info = null;
+             string? builing_info = "";
+             CropInfoInSurroundings? crop_info = null;
+             string? debris_info = "";
+@@ -2732,6 +2852,21 @@ namespace ActionSpace.actions
+             if (Game1.currentLocation.terrainFeatures.ContainsKey(key))
+             {
+                 terrain_info = Game1.currentLocation.terrainFeatures[key].GetType().ToString();
++                // The class name is the same for a sapling, a grown tree and a stump.
++                if (Game1.currentLocation.terrainFeatures[key] is Tree treeAtTile)
++                {
++                    tree_stage_info = TileLabels.TreeStage(treeAtTile.growthStage.Value, treeAtTile.stump.Value);
++                }
++            }
++            // Large stumps, logs and boulders are neither objects nor terrain features,
++            // so without this their tiles are blocked with nothing to say why.
++            foreach (ResourceClump clump in Game1.currentLocation.resourceClumps.ToList())
++            {
++                if (clump.occupiesTile(xI, yI))
++                {
++                    clump_info = TileLabels.ClumpName(clump.parentSheetIndex.Value);
++                    break;
++                }
+             }
+             if (Game1.currentLocation.buildings is not null)
+             {
+@@ -2759,7 +2894,10 @@ namespace ActionSpace.actions
+                         debris_info = debris?.item?.BaseName;
+                         if (debris_info is null)
+                         {
+-                            debris_info = debris?.itemId?.Value;
++                            // Wood, Sap and Stone fly out as bare item IDs such as (O)388.
++                            // Look the name up, and keep the ID only if the game has none.
++                            string? debrisId = debris?.itemId?.Value;
++                            debris_info = debrisId is null ? null : (ItemRegistry.GetData(debrisId)?.InternalName ?? debrisId);
+                         }
+                     }
+                 }
+@@ -2812,11 +2950,32 @@ namespace ActionSpace.actions
+                 }
+             }
+ 
++            bool staticPassable = StaticPassable(Game1.currentLocation, xI, yI);
++            // A blocked tile that nothing above explains gets its cause from the map or
++            // from a large bush. Water is left out because the tile properties name it.
++            string? blocked_by_info = null;
++            bool waterTile = tile_properties_info != null && tile_properties_info.Contains("Water: True");
++            if (!staticPassable && !waterTile && string.IsNullOrEmpty(object_info) && string.IsNullOrEmpty(terrain_info)
++                && string.IsNullOrEmpty(builing_info) && string.IsNullOrEmpty(furniture_info) && clump_info == null)
++            {
++                var tileBox = new Microsoft.Xna.Framework.Rectangle(xI * Game1.tileSize, yI * Game1.tileSize, Game1.tileSize, Game1.tileSize);
++                bool largeBush = Game1.currentLocation.largeTerrainFeatures.ToList().Any(feature => feature.getBoundingBox().Intersects(tileBox));
++                var buildingsLayer = Game1.currentLocation.Map?.GetLayer("Buildings");
++                bool mapTile = buildingsLayer != null && xI >= 0 && yI >= 0 && xI < buildingsLayer.LayerWidth
++                    && yI < buildingsLayer.LayerHeight && buildingsLayer.Tiles[xI, yI] != null;
++                bool impassableGround = Game1.currentLocation.doesTileHaveProperty(xI, yI, "Passable", "Back") != null;
++                blocked_by_info = TileLabels.BlockedBy(largeBush, mapTile, back_layer_tile == null, impassableGround);
++            }
++
              var tile_info = new TileInfo
              {
                  position = position,
-+                static_passable = StaticPassable(Game1.currentLocation, xI, yI),
++                static_passable = staticPassable,
                  object_at_tile = object_info,
                  terrain_at_tile = terrain_info,
++                tree_stage = tree_stage_info,
++                clump_at_tile = clump_info,
++                blocked_by = blocked_by_info,
                  building_info = builing_info,
-@@ -2830,7 +2943,12 @@ namespace ActionSpace.actions
+                 crop_at_tile = crop_info,
+                 debris_at_tile = debris_info,
+@@ -2830,7 +2989,12 @@ namespace ActionSpace.actions
              return tile_info;
          }
  
@@ -437,7 +518,7 @@ index f1d6de6..b83506f 100644
          {
              var playPoint = Game1.player.TilePoint;
              int xI = playPoint.X;
-@@ -2844,6 +2962,11 @@ namespace ActionSpace.actions
+@@ -2844,6 +3008,11 @@ namespace ActionSpace.actions
              int maxX = Math.Min(mapWidth - 1, xI + size);
              int minY = Math.Max(0, yI - size);
              int maxY = Math.Min(mapHeight - 1, yI + size);
@@ -449,7 +530,7 @@ index f1d6de6..b83506f 100644
  
              var tileInfoList = new List<TileInfo>();
  
-@@ -2920,6 +3043,8 @@ namespace ActionSpace.actions
+@@ -2920,6 +3089,8 @@ namespace ActionSpace.actions
          private static CurrentMenuData? GetCurrentMenuData()
          {
              var menu = Game1.activeClickableMenu;
@@ -458,15 +539,14 @@ index f1d6de6..b83506f 100644
              List<SaleItemInfo> shopMenuData = new List<SaleItemInfo>();
              if (menu is ShopMenu shopMenu)
              {
-@@ -3035,9 +3160,50 @@ namespace ActionSpace.actions
+@@ -3035,9 +3206,50 @@ namespace ActionSpace.actions
              }
          }
  
 -        public static void initPixelData()
 +        // This buffer belongs only to routine observations. CaptureMapPng draws independently.
 +        internal static void SetRoutineScreenshots(bool enabled)
-         {
--            pixelData = new byte[Game1.viewport.Width * Game1.viewport.Height * 4];
++        {
 +            RoutineScreenshots = enabled;
 +            if (!enabled)
 +                pixelData = null;
@@ -478,7 +558,8 @@ index f1d6de6..b83506f 100644
 +        // Draw the open page with the game's own map layers and current player marker.
 +        // Reading a swapped back buffer can return the last gameplay frame on macOS.
 +        internal static string CaptureMapPng()
-+        {
+         {
+-            pixelData = new byte[Game1.viewport.Width * Game1.viewport.Height * 4];
 +            var map = CurrentMap;
 +            if (map == null) return "map_closed";
 +            var device = Game1.graphics.GraphicsDevice;
@@ -511,7 +592,7 @@ index f1d6de6..b83506f 100644
          }
  
          public static void initSampleRate(int rate)
-@@ -3047,6 +3213,7 @@ namespace ActionSpace.actions
+@@ -3047,6 +3259,7 @@ namespace ActionSpace.actions
  
          public static void updatePixelData(Mod mod)
          {
@@ -1244,6 +1325,93 @@ index 0000000..75c4526
 +                return ShipStep.NothingSelected;
 +            // A tool or other unshippable item leaves the ordinary interaction in charge.
 +            return shippable ? ShipStep.Ship : ShipStep.Proceed;
++        }
++    }
++}
+diff --git a/StardojoMod/actions/TileLabels.cs b/StardojoMod/actions/TileLabels.cs
+new file mode 100644
+index 0000000..0eebbb3
+--- /dev/null
++++ b/StardojoMod/actions/TileLabels.cs
+@@ -0,0 +1,81 @@
++namespace ActionSpace.actions
++{
++    /// <summary>
++    /// Pure names for what a player can see on a tile but the tile's class name does not
++    /// say: how far a tree has grown, whether it is a stump, and which kind of large
++    /// debris covers the tile. No game runtime is required, so the names can be checked
++    /// offline. The numbers are the game's own constants (Tree.seedStage to
++    /// Tree.treeStage, and the ResourceClump indexes), printed from the installed game
++    /// on December 7, 2026.
++    /// </summary>
++    public static class TileLabels
++    {
++        /// <summary>Name a tree's visible state from its growth stage and stump flag.</summary>
++        /// <param name="growthStage">Tree.growthStage: 0 seed, 1 sprout, 2 sapling, 3 bush, 5 tree.</param>
++        /// <param name="stump">Tree.stump: true once the tree has been felled and its stump remains.</param>
++        /// <returns>seed, sprout, sapling, bush, grown, stump or unknown.</returns>
++        /// <remarks>
++        /// Before this, a sapling that falls to one swing, a grown tree that takes ten and
++        /// a stump that takes five more all reported the same class name. The stump comes
++        /// first because a felled tree keeps its growth stage. Stage 4 has no constant and
++        /// is still short of a tree, so it stays a bush.
++        /// </remarks>
++        public static string TreeStage(int growthStage, bool stump)
++        {
++            if (stump)
++                return "stump";
++            if (growthStage < 0)
++                return "unknown";
++            if (growthStage == 0)
++                return "seed";
++            if (growthStage == 1)
++                return "sprout";
++            if (growthStage == 2)
++                return "sapling";
++            if (growthStage < 5)
++                return "bush";
++            return "grown";
++        }
++
++        /// <summary>Name a large piece of debris from its ResourceClump sheet index.</summary>
++        /// <param name="parentSheetIndex">ResourceClump.parentSheetIndex.</param>
++        /// <returns>Large Stump, Large Log, Meteorite, Boulder, or "Clump" with the index.</returns>
++        /// <remarks>
++        /// These cover two by two tiles, block movement and were not reported at all, so
++        /// the model saw blocked ground with no cause. An unnamed kind keeps its number
++        /// so that it is not mistaken for one of the four named here.
++        /// </remarks>
++        public static string ClumpName(int parentSheetIndex)
++        {
++            switch (parentSheetIndex)
++            {
++                case 600: return "Large Stump";
++                case 602: return "Large Log";
++                case 622: return "Meteorite";
++                case 672: return "Boulder";
++                default: return "Clump " + parentSheetIndex;
++            }
++        }
++
++        /// <summary>Name why a tile is blocked when nothing else on the tile says so.</summary>
++        /// <param name="largeBush">A large bush covers the tile.</param>
++        /// <param name="mapTile">The map's Buildings layer has a tile here, such as a cliff or wall.</param>
++        /// <param name="noGround">The map has no ground tile here.</param>
++        /// <param name="impassableGround">The ground tile is marked impassable by the map.</param>
++        /// <returns>bush, map or unknown.</returns>
++        /// <remarks>
++        /// A blocked tile with no label could be read as anything. "map" means the map
++        /// itself and cannot be cleared. A bush comes first because it stands on ground
++        /// that the map leaves open. "unknown" is kept apart so that an obstacle of a
++        /// kind not handled here shows up in a run instead of passing as the map.
++        /// </remarks>
++        public static string BlockedBy(bool largeBush, bool mapTile, bool noGround, bool impassableGround)
++        {
++            if (largeBush)
++                return "bush";
++            if (mapTile || noGround || impassableGround)
++                return "map";
++            return "unknown";
 +        }
 +    }
 +}

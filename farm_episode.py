@@ -57,8 +57,9 @@ CAP = pilot.MAX_CALL_LIMIT
 SECONDS = 34_200
 # check_focus stops the run once the audit exits, so the audit outlives the deadline.
 AUDIT_SECONDS = SECONDS + 300
-# The crop-readiness build accepted on November 25. A different DLL is a different protocol.
-DLL_SHA256 = "9776ce8064cacde1698f008add1a7a744ba16ca70a345c3cebae62c07d01588f"
+# The tile-label build of December 7, 2026 (tree stage, large debris, the cause of a
+# blocked tile and named drops). A different DLL is a different protocol.
+DLL_SHA256 = "82f88852ebac746649fab201a9f816a7739817362976cc05267b909eb59f8be3"
 # Guard against a mistyped ceiling. Five episodes that each use the whole cap are
 # estimated at about $20, so no single approved ceiling should need more than this.
 MAX_CEILING_USD = "25"

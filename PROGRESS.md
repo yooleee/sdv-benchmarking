@@ -851,6 +851,46 @@ Five Viewport episodes ran with the December 4 condition (step list, step log, o
 
 Evidence: [runs/20261207-farm-viewport-long-moves-2](runs/20261207-farm-viewport-long-moves-2/metrics.json), [3](runs/20261207-farm-viewport-long-moves-3/metrics.json), [4](runs/20261207-farm-viewport-long-moves-4/metrics.json), [5](runs/20261207-farm-viewport-long-moves-5/metrics.json) and [6](runs/20261207-farm-viewport-long-moves-6/metrics.json).
 
+#### Clearing mechanics measured, and labels for trees, large debris and blocked ground (December 7)
+
+The owner chose to explain clearing the farm and gathering materials next, as the first half of [roadmap](roadmap.md#next-steps-agreed-november-29-2026) step 5. Before any guidance was written, four scripted sessions measured the mechanics and what the observation shows of them. None made a model call, and each restored the profile with all six files matching.
+
+**What clearing costs and leaves (two sessions on the November 26 build).**
+
+| Target | Tool | Swings | Energy | Items |
+| --- | --- | --- | --- | --- |
+| Weeds (3) | Scythe | 1 each | 0 | 1, 1 and 2 Fiber |
+| Grass (1) | Scythe | 1 | 0 | none |
+| Stone (2) | Pickaxe | 1 each | 2 each | 1 Stone each |
+| Twig (2) | Axe | 1 each | 2 each | 1 Wood each |
+| Sapling (1, twice) | Axe | 1 | 2 | none |
+| Grown tree and its stump (2) | Axe | 15 each | 30 each | 19 Wood and 6 Sap, 17 Wood and 6 Sap |
+| Stone with the axe, twig with the pickaxe | | 1 each | 2 each | not cleared |
+| Weeds with the axe | | 1 | 2 | cleared, no Fiber seen |
+
+- A scythe swing can clear a second weed beside the farmer.
+- Small drops reached the inventory within a second with the farmer standing still. A felled tree threw most of its wood three to six tiles away. Standing still collected 5 or 6 Wood, and two walks collected the rest.
+- The owner's figures for a tree, 20 energy to fell and 10 for the stump, matched both trees exactly.
+- Clearing takes little game time. Three weeds, a patch of grass, two stones, two twigs and a sapling fit between 6:10 and 7:50.
+
+**What the observation hid.** A sapling, a grown tree, a tree being cut and a stump all read `terrain: ...Tree`, and the tile did not change once in 15 swings. Flying Wood, Sap and Stone were listed as `(O)388`, `(O)92` and `(O)390`. Large stumps and logs, cliffs and large bushes were blocked tiles with no label. A player sees every one of these differences, so naming them gives the model no more than a player has.
+
+**What was built.** The mod now sends a tree's stage, the kind of large debris on a tile, the cause of a blocked tile that nothing else explains, and a name for every drop ([mod changes](STARDOJO_MOD_CHANGES.md#observation-changes)). The build is pinned as `runs/20261207-blocked-build/blocked.dll`. Two further sessions checked it live. A tile read `sapling` and fell to one swing. Another read `grown` for nine swings and `stump` for the next five. Across seven stops and 2,184 tiles, 398 blocked tiles read `map`, 6 read `bush`, 46 carried `Large Stump` and 8 `Large Log`, and no blocked tile was left without an explanation.
+
+**What this does not show.**
+
+- The counts are from one to three targets of each kind in one session each. Drops vary by tree.
+- `sprout`, `Boulder`, `Meteorite` and the name of dropped Stone were not seen. The owner chose on December 7 to note any problem with these when a run shows it.
+- A `seed` and a `bush` were seen and not swung at. By the owner's account a bush needs a copper axe or better and a seed is dug up with the hoe. Neither was tested.
+- The hoe's energy cost was not measured, and weed spread cannot be shown in a short session.
+- `map` is whatever the game's map blocks. It does not tell a cliff from a fence.
+- The runner does not show the new labels to the model yet. By the owner's decision they arrive together with the guidance that explains them, so no episode has seen them.
+- Every earlier preflight stops matching the new build.
+
+One walk in the tree session went from (46,7) to (45,9) in 20.9 seconds and 30 game minutes, the longest move recorded. A script chose the target, so there is no model plan to read.
+
+Evidence: [clearing](runs/20261207-clearing-check/result.json), [trees](runs/20261207-tree-check/result.json), [labels](runs/20261207-labels-check/result.json) and [blocked tiles](runs/20261207-blocked-check/result.json), each with one record per action in `actions.jsonl` and a copy of its script.
+
 ## Findings that changed the agent
 
 **Exits must come from warp records.** The first pilot could not leave the farmhouse because the mod listed the exit outside its terrain grid. The runner now reads nearby exits from warp records.
@@ -1106,6 +1146,6 @@ The operator scripts kept beside the paid runs, such as `runs/20261120-seated-pa
 - **Amended-notebook episodes.** [runs/20261203-farm-viewport-amended-5/result.json](runs/20261203-farm-viewport-amended-5/result.json) records $4.602244780 for the five episodes and 1,406 calls under a $15 ceiling, carried from episode to episode. The episodes cost $0.915895175, $0.923740815, $1.100645770, $1.020821515 and $0.641141505. The preflight made no model call.
 - **Plan-interval episodes.** [runs/20261204-farm-viewport-plan-interval-5/result.json](runs/20261204-farm-viewport-plan-interval-5/result.json) records $5.871143345 under a $15 ceiling, carried from episode to episode. That is $5.380066495 for the five completed episodes and 1,607 calls, and $0.491076850 for the interrupted first attempt at episode 4 and its 155 calls. The preflight made no model call.
 - **Long-move episodes.** [runs/20261207-farm-viewport-long-moves-6/result.json](runs/20261207-farm-viewport-long-moves-6/result.json) records $5.608778310 under a $15 ceiling, carried from episode to episode. That is $4.714839885 for the five counted episodes and 1,399 calls, and $0.893938425 for the first episode and its 281 calls, which does not count. The probe and the two preflights made no model call.
-- **Current mod build.** `runs/20261126-bin-build/bin.dll`, with [provenance](runs/20261126-bin-build/provenance.json). It exists only in `runs/`. The five Viewport episodes of November 27 used it. The second intervention and the interrupted Viewport episode used `runs/20261125-growth-build/growth.dll`. The five episodes of the first intervention used `runs/20261125-ready-build/ready.dll`. Baseline episodes 3 to 6 used `runs/20261124-levelup-build/levelup.dll`, and runs before that used `runs/20261120-seated-build/seated.dll`.
+- **Current mod build.** `runs/20261207-blocked-build/blocked.dll`, with [provenance](runs/20261207-blocked-build/provenance.json). It exists only in `runs/`, and no model-played episode has used it yet. Every episode from November 27 to December 7 used `runs/20261126-bin-build/bin.dll`. The second intervention and the interrupted Viewport episode used `runs/20261125-growth-build/growth.dll`. The five episodes of the first intervention used `runs/20261125-ready-build/ready.dll`. Baseline episodes 3 to 6 used `runs/20261124-levelup-build/levelup.dll`, and runs before that used `runs/20261120-seated-build/seated.dll`.
 - **Preserved save.** `runs/20261114-one-day-retry/pair/starting-save/` holds the Spring 1 save that the comparisons start from.
 - **Reproducibility limits.** Older pilots did not record enough source provenance. The mod build depends on installed game assemblies and a helper recovered from a released DLL.
