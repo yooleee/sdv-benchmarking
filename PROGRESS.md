@@ -965,6 +965,63 @@ Five further measures were named with the owner for the clearing series. The com
 
 Evidence: the traces named in the two tables. Regenerate either with `python self_chosen_play.py --condition NAME RUN_DIR ...`, repeating `--condition` for each condition and leaving interrupted episodes out.
 
+#### Clearing episodes, reasoning summaries and a high-effort episode (December 8 and 9)
+
+**What was asked.** Whether the clearing guidance and the new labels change what the model does with its spare time, and, when they did not, why.
+
+**The clearing series was stopped at two episodes.** Both ran the December 7 long-move condition with the clearing guidance, the labels and the new build. The owner stopped the series there, judging that three more would show the same thing.
+
+| | Episode 1 | Episode 2 | Long-move baseline (five) |
+| --- | --- | --- | --- |
+| Parsnips shipped | 15 | 15 | 71 of 75 |
+| Clearing | 1 scythe use, to make room for planting | 2 scythe uses, to make room for planting | 12 scythe uses in one episode |
+| Other mechanics at any time | 0 | 1 (television on Spring 6) | 0 (0 to 2) |
+| Bedtimes | 6:00 to 9:50 | 6:10 on Spring 6 | 6:00 to 10:10 |
+| Model requests | 276 | 270 | 246 to 343 |
+
+Neither episode wrote about clearing, materials or trees in its plan, findings or steps, apart from one step in episode 2 about preparing clear tiles for planting. On Spring 6 of episode 2 the plan read "check the TV, explore the farm if useful, then finish the day". The farmer watched the television and was in bed at 6:10 with full energy.
+
+**The model has reasoned at medium effort in every farm-stage episode.** All 43 farm-stage traces on disk record medium effort, with a median of 100 to 190 reasoning tokens per call. The provider does not return that reasoning. It returns a summary when the request asks for one, and the runner had never asked.
+
+**Reasoning summaries are now recorded.** `--reasoning-summary` asks the provider for a summary with each reply. The summary is written to the response event of the trace and is never shown to the model. The setting is off by default, so recorded conditions keep their request. `--reasoning-effort` sets the effort, with medium as the default. Both are part of the protocol and need their own preflight.
+
+**Four episodes ran with summaries**, all on the clearing condition.
+
+| | Medium 1 | Medium 2 | High 1 | High 2 |
+| --- | --- | --- | --- | --- |
+| Outcome | Completed | Completed | Interrupted on call 96 (provider HTTP 504) | Completed |
+| Parsnips shipped | 15 | 15 | not counted | 15 |
+| Model requests | 297 | 292 | 96 | 305 |
+| Calls with a summary | 215 | 218 | not counted | 244 |
+| Reasoning tokens per call, median | 164 | about 165 | 235 | 290 |
+| Steps written | 3 | 3 | not counted | 14 |
+| Clearing outside planting | None | None | not counted | 4 scythe uses on Spring 6 |
+| Other items shipped | None | None | not counted | 4 Fiber |
+| Spring 6 bedtime | 6:00 | 6:20 | not counted | 7:10 |
+| Cost | $1.039132400 | $1.013317360 | $0.833060690 | $1.092439290 |
+
+Play in the two medium episodes matched the two clearing episodes, so asking for summaries did not visibly change behaviour or cost.
+
+**What the summaries show.** The model reads and understands the clearing guidance, considers clearing, and decides against it. Three patterns recur.
+
+- **Sleep is treated as progress.** The model goes to bed to bring the harvest closer. "I could clear some weeds, but maybe I should just wait for faster harvest." "I want to let the day pass." "I need to advance sleep to Spring 6." An hour awake has no value to it.
+- **Nothing outside the parsnips has a payoff it can name.** "Selling resources could be an option, but I'm unsure about that. For now, I'll just sleep." In the high-effort episode it cut weeds on the free day and then judged the return: "it's minimal at around $1 each", and "all profitable crops are already sold ... my goal feels a bit unclear."
+- **Intentions are dropped between calls.** On a rainy Spring 3 one medium episode decided to clear the weeds beside its crops, walked toward them for several turns, and then decided afresh to rest. The intention was never written to the notebook. The summaries also show the model believing it cannot write: "none are available for revisions until turn 26, so I'll stick to the current plan." That is the plan interval of December 4. Steps can be added on any turn, and whether the instructions make that clear has not been checked.
+
+**High effort.** At high effort the model reasoned about 75% more per call for about 7% more cost, because input tokens dominate the bill. No reply came near the 4,096-token cap (largest 1,730). The one completed episode wrote more steps and used its free day for a little clearing. Springs 1 to 5 read the same as medium: it considered weeding on Spring 2 and Spring 3 and slept. The owner's reading, which this supports, is that the effort level matters little for this model on this task.
+
+**The interrupted episode and the ledger.** The provider returned HTTP 504 on call 96 of the first high-effort episode. The runner does not resend a model call that may have been sent, so the episode ended. The ledger charged the lost call at the worst case, which is most of that episode's recorded cost, and marked itself blocked, and a blocked result cannot be carried into the next episode. The owner chose a new ledger with a ceiling of $10.22, which is the $15 ceiling less the $4.774498500 recorded so far.
+
+**Limits.**
+- Two clearing episodes, two medium episodes with summaries and one completed high-effort episode. A long-move episode of December 7 also cleared weeds on Spring 6 at medium effort, so the high-effort difference is within what chance has already produced.
+- A summary is written by the provider about the reasoning. It is not the reasoning, and about a quarter of calls returned none, some with 400 to 700 reasoning tokens.
+- The summaries were read at day ends and where they mention clearing, exploring or spare time. They were not all read.
+- The self-chosen-play measure gives a day with no farming action no window, so its after-the-task rows do not see what is done on Spring 6. Those actions count under mechanics at any time.
+
+**Not yet decided.** Two changes of wording were proposed and left for a later session: how the objective describes time and the end of the stay, and how the notebook's rules describe adding a step while the plan is locked. A use for materials (prices, crafting or the shop) is the larger change.
+
+Evidence: `runs/20261208-farm-viewport-clearing-1` and `-2`, `runs/20261208-farm-viewport-summaries-1`, `runs/20261209-farm-viewport-summaries-2`, `runs/20261209-farm-viewport-high-1` and `-2`, with the preflights `runs/20261208-farm-preflight-viewport-clearing-2`, `runs/20261208-farm-preflight-viewport-summaries` and `runs/20261209-farm-preflight-viewport-high`. `runs/20261208-farm-preflight-viewport-clearing` is a preflight that failed when the game window lost the foreground.
+
 ## Findings that changed the agent
 
 **Exits must come from warp records.** The first pilot could not leave the farmhouse because the mod listed the exit outside its terrain grid. The runner now reads nearby exits from warp records.
@@ -1220,6 +1277,7 @@ The operator scripts kept beside the paid runs, such as `runs/20261120-seated-pa
 - **Amended-notebook episodes.** [runs/20261203-farm-viewport-amended-5/result.json](runs/20261203-farm-viewport-amended-5/result.json) records $4.602244780 for the five episodes and 1,406 calls under a $15 ceiling, carried from episode to episode. The episodes cost $0.915895175, $0.923740815, $1.100645770, $1.020821515 and $0.641141505. The preflight made no model call.
 - **Plan-interval episodes.** [runs/20261204-farm-viewport-plan-interval-5/result.json](runs/20261204-farm-viewport-plan-interval-5/result.json) records $5.871143345 under a $15 ceiling, carried from episode to episode. That is $5.380066495 for the five completed episodes and 1,607 calls, and $0.491076850 for the interrupted first attempt at episode 4 and its 155 calls. The preflight made no model call.
 - **Long-move episodes.** [runs/20261207-farm-viewport-long-moves-6/result.json](runs/20261207-farm-viewport-long-moves-6/result.json) records $5.608778310 under a $15 ceiling, carried from episode to episode. That is $4.714839885 for the five counted episodes and 1,399 calls, and $0.893938425 for the first episode and its 281 calls, which does not count. The probe and the two preflights made no model call.
-- **Current mod build.** `runs/20261207-blocked-build/blocked.dll`, with [provenance](runs/20261207-blocked-build/provenance.json). It exists only in `runs/`, and no model-played episode has used it yet. Every episode from November 27 to December 7 used `runs/20261126-bin-build/bin.dll`. The second intervention and the interrupted Viewport episode used `runs/20261125-growth-build/growth.dll`. The five episodes of the first intervention used `runs/20261125-ready-build/ready.dll`. Baseline episodes 3 to 6 used `runs/20261124-levelup-build/levelup.dll`, and runs before that used `runs/20261120-seated-build/seated.dll`.
+- **Clearing, summary and high-effort episodes.** [runs/20261209-farm-viewport-high-1/result.json](runs/20261209-farm-viewport-high-1/result.json) records $4.774498500 under a $15 ceiling, carried from episode to episode: two clearing episodes ($0.989519975 and $0.899468075), two medium-effort episodes with summaries ($1.039132400 and $1.013317360) and the interrupted high-effort episode ($0.833060690, which includes one lost call charged at the worst case). Its ledger is blocked, so [runs/20261209-farm-viewport-high-2/result.json](runs/20261209-farm-viewport-high-2/result.json) records $1.092439290 under a new ceiling of $10.22. The total is $5.866937790.
+- **Current mod build.** `runs/20261207-blocked-build/blocked.dll`, with [provenance](runs/20261207-blocked-build/provenance.json). It exists only in `runs/`. Every model-played episode from December 8, 2026 has used it. Every episode from November 27 to December 7 used `runs/20261126-bin-build/bin.dll`. The second intervention and the interrupted Viewport episode used `runs/20261125-growth-build/growth.dll`. The five episodes of the first intervention used `runs/20261125-ready-build/ready.dll`. Baseline episodes 3 to 6 used `runs/20261124-levelup-build/levelup.dll`, and runs before that used `runs/20261120-seated-build/seated.dll`.
 - **Preserved save.** `runs/20261114-one-day-retry/pair/starting-save/` holds the Spring 1 save that the comparisons start from.
 - **Reproducibility limits.** Older pilots did not record enough source provenance. The mod build depends on installed game assemblies and a helper recovered from a released DLL.
