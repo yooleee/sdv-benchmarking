@@ -298,6 +298,21 @@ class ProtocolTests(unittest.TestCase):
             with self.assertRaisesRegex(TrialError, "different protocol"):
                 farm.verified_preflight(recorded, asked)
 
+    def test_the_reasoning_effort_is_a_recorded_setting_and_needs_its_own_preflight(self):
+        # Scenario: a series that compares medium with high reasoning effort. The effort
+        # is part of the request, so the default must stay medium, and a preflight made
+        # at medium must not start a high-effort episode.
+        default, high = farm.protocol(), farm.protocol(reasoning_effort="high")
+        self.assertEqual((default["reasoning"], high["reasoning"]), ("medium", "high"))
+        self.assertEqual({k: v for k, v in high.items() if k != "reasoning"},
+                         {k: v for k, v in default.items() if k != "reasoning"})
+        with self.assertRaisesRegex(TrialError, "Reasoning effort"):
+            farm.protocol(reasoning_effort="extreme")
+        with TemporaryDirectory() as tmp:
+            recorded = make_preflight(Path(tmp) / "recorded")
+            with self.assertRaisesRegex(TrialError, "different protocol"):
+                farm.verified_preflight(recorded, high)
+
     def test_no_participant_text_states_three_tiles_when_the_limit_is_lifted(self):
         # The situational hints reach the model on later turns, so the opening request
         # cannot show them. Every piece of participant text is read here instead.
@@ -734,6 +749,31 @@ class PreflightTests(unittest.TestCase):
         start = json.loads((self.root / "episode/episode.jsonl").read_text().splitlines()[0])
         self.assertEqual(start["reasoning_summary"], "auto")
 
+    def test_a_preflight_at_high_effort_saves_the_opening_its_episode_sends(self):
+        # Scenario: the preflight and the live runner each build the opening request.
+        # Both must carry the chosen effort, and the trace must record it, so a reader
+        # can tell a high-effort episode from a medium one.
+        self.assertTrue(self.preflight(MapGame(), reasoning_effort="high")[0])
+        directory = self.root / "preflight"
+        opening = json.loads((directory / farm.OPENING).read_text())
+        self.assertEqual(opening["reasoning"], {"effort": "high"})
+        self.assertEqual(farm.check(directory, reasoning_effort="high")["preflight"],
+                         "matches the current protocol")
+        with self.assertRaisesRegex(TrialError, "different protocol"):
+            farm.check(directory)
+        sent = []
+        def reply(request):
+            sent.append(json.loads(request.content))
+            return httpx2.Response(401, json={"error": {"message": "offline", "type": "invalid_request_error"}})
+        with patch.object(httpx2.HTTPTransport, "handle_request", side_effect=reply), \
+                redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            farm.run_episode(self.root / "episode", directory, "5", reasoning_effort="high",
+                             runtime=FakeRuntime(self.profile, game=MapGame()), key="offline-not-a-key")
+        self.assertEqual(len(sent), 1)
+        self.assertEqual(sent[0]["reasoning"], {"effort": "high"})
+        start = json.loads((self.root / "episode/episode.jsonl").read_text().splitlines()[0])
+        self.assertEqual(start["reasoning_effort"], "high")
+
     def test_an_exit_that_validation_accepts_fails_the_preflight_without_being_taken(self):
         # If the boundary rule were broken, the preflight must report it and must not walk the
         # farmer off the farm to find out.
@@ -808,6 +848,18 @@ class CommandTests(unittest.TestCase):
                 self.assertEqual(json.loads(output.getvalue())["reasoning_summary"], expected)
         with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as stop:
             farm.main(["check", "--reasoning-summary", "verbose"])
+        self.assertEqual(stop.exception.code, 2)
+
+    def test_the_reasoning_effort_flag_defaults_to_medium_and_the_check_names_it(self):
+        # Scenario: the owner reads the check before approving a paid run, so it must
+        # name the effort. No flag must mean the medium of every recorded episode.
+        for flags, expected in (([], "medium"), (["--reasoning-effort", "high"], "high")):
+            output = io.StringIO()
+            with self.subTest(flags=flags), redirect_stdout(output):
+                self.assertEqual(farm.main(["check", *flags]), 0)
+                self.assertEqual(json.loads(output.getvalue())["reasoning_effort"], expected)
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as stop:
+            farm.main(["check", "--reasoning-effort", "extreme"])
         self.assertEqual(stop.exception.code, 2)
 
     def test_a_paid_run_cannot_start_without_a_ceiling_a_preflight_and_an_output(self):

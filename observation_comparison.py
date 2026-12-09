@@ -146,7 +146,7 @@ def scene_worlds(raw, *, menu=False, modes=MODES):
 
 
 def request_preview(world, mode, guidance=None, *, call_limit=pilot.CALL_LIMIT, features=FEATURES,
-                    move_radius=pilot.MOVE_RADIUS, reasoning_summary=None):
+                    move_radius=pilot.MOVE_RADIUS, reasoning_summary=None, reasoning_effort="medium"):
     """Build an unsent API payload with fresh, coverage-specific episode memory.
 
     Args:
@@ -162,6 +162,8 @@ def request_preview(world, mode, guidance=None, *, call_limit=pilot.CALL_LIMIT, 
             default is the three tiles of the recorded comparisons.
         reasoning_summary: The reasoning summary the episode asks the provider for, or
             None for the recorded request, which asks for none.
+        reasoning_effort: The reasoning effort the episode asks for. The default is the
+            medium of the recorded comparisons.
     Returns:
         The actual text-only Responses request shape. No preview labels enter it.
     Why:
@@ -191,7 +193,7 @@ def request_preview(world, mode, guidance=None, *, call_limit=pilot.CALL_LIMIT, 
     if guidance is not None:
         pilot.apply_guidance(inputs, guidance)
     return {**action_payload(inputs, instructions=pilot.episode_instructions(features, mode, guidance, move_radius),
-                            tools=pilot.model_tools(features), reasoning_effort="medium",
+                            tools=pilot.model_tools(features), reasoning_effort=reasoning_effort,
                             max_output_tokens=OUTPUT_LIMIT, reasoning_summary=reasoning_summary),
             "service_tier": "default"}
 
