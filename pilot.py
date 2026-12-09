@@ -1826,10 +1826,13 @@ def run_agent(client, decide, record, *, limit, delay, start_check, reached_goal
                 decision_ms = (time.monotonic() - decision_started) * 1000
                 map_requested = False
                 proposals = [v.get("name") for v in response.get("output", []) if v.get("type") == "function_call"]
+                # The summary is kept for the reader of the trace only. Nothing below
+                # reads it, so it never reaches the notebook or a later request.
                 record({"event": "response", "turn": turn, "model": response.get("model"),
                         "connection_ms": response.get("connection_ms"),
                         "decision_ms": decision_ms, "proposed_action": proposals[0] if len(proposals) == 1 else None,
-                        "status": response.get("status"), "usage": response.get("usage")})
+                        "status": response.get("status"), "usage": response.get("usage"),
+                        "reasoning_summary": reasoning_summaries(response)})
         if finished:
             return confirm_goal(client, before, record)
         if response.get("status") != "completed":
@@ -1983,10 +1986,31 @@ def summarize(events, stop_day=STOP_DAY):
     return {"calls_attempted": calls, "last_observed": last, "days": days}
 
 
+def reasoning_summaries(response):
+    """
+    Collect the reasoning summary texts the provider returned with one reply.
+
+    Args:
+        response: The provider's reply as a dict, whose "output" list may hold items of
+            type "reasoning", each with a "summary" list of text parts.
+
+    Returns:
+        A list of summary strings in the order received. It is empty when the request
+        did not ask for a summary or the provider sent none.
+
+    Why:
+        The provider never returns the model's raw reasoning. A summary is the only
+        view of it, and the runner used to drop it. The start event records whether a
+        summary was asked for, so an empty list here can be read correctly.
+    """
+    return [part["text"] for item in response.get("output", []) if item.get("type") == "reasoning"
+            for part in item.get("summary") or [] if part.get("type") == "summary_text" and part.get("text")]
+
+
 def trace_episode(client, key, trace, *, features, horizon, spend_limit=None, check_opening=None,
                   reasoning_effort=REASONING_EFFORT, max_output_tokens=MAX_OUTPUT_TOKENS, metadata=None,
                   guidance=None, budget=None, check_state=None, stop_day=STOP_DAY, allowed_areas=None,
-                  move_radius=MOVE_RADIUS):
+                  move_radius=MOVE_RADIUS, reasoning_summary=None):
     """Play from the loaded save and return the outcome after flushing a new JSONL trace.
 
     The horizon goes into model inputs. A separate spending limit can end an experiment
@@ -1994,7 +2018,9 @@ def trace_episode(client, key, trace, *, features, horizon, spend_limit=None, ch
     Provider settings and experiment metadata are saved alongside the actual prompt.
     stop_day is the day whose morning completes the episode, and allowed_areas limits where
     the farmer may go. move_radius is the move limit (see validate). All three are recorded
-    in the start event.
+    in the start event. reasoning_summary, when given, asks the provider for a summary of
+    the model's reasoning (see baseline.action_payload). The setting is recorded in the
+    start event and each summary in its response event.
     """
     trace.parent.mkdir(exist_ok=True)
     with trace.open("x+", encoding="utf-8") as stream:
@@ -2015,7 +2041,8 @@ def trace_episode(client, key, trace, *, features, horizon, spend_limit=None, ch
         tools = model_tools(features)
         record({"event": "start", "memory_features": asdict(features), "model": MODEL, "limit": horizon, "instructions": instructions,
                 "tools": tools, "provider_transport": "openai_sdk_pooled",
-                "reasoning_effort": reasoning_effort, "max_output_tokens": max_output_tokens,
+                "reasoning_effort": reasoning_effort, "reasoning_summary": reasoning_summary,
+                "max_output_tokens": max_output_tokens,
                 "observation_mode": observation_mode, "move_radius": move_radius, "stop_day": stop_day,
                 "allowed_areas": None if allowed_areas is None else list(allowed_areas),
                 **(metadata or {})})
@@ -2023,7 +2050,8 @@ def trace_episode(client, key, trace, *, features, horizon, spend_limit=None, ch
         try:
             with PilotProvider(key, record, budget=budget) as provider:
                 decide = partial(provider.request_action, instructions=instructions, tools=tools,
-                                 reasoning_effort=reasoning_effort, max_output_tokens=max_output_tokens)
+                                 reasoning_effort=reasoning_effort, max_output_tokens=max_output_tokens,
+                                 reasoning_summary=reasoning_summary)
                 outcome = run_pilot(client, decide, record, limit=horizon, features=features,
                                     map_archive=trace.with_suffix(".map-images"), spend_limit=spend_limit,
                                     check_opening=check_opening, guidance=guidance, check_state=check_state,

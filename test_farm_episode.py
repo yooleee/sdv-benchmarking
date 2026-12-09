@@ -283,6 +283,21 @@ class ProtocolTests(unittest.TestCase):
             with self.assertRaisesRegex(TrialError, "different protocol"):
                 farm.verified_preflight(recorded, lifted)
 
+    def test_the_reasoning_summary_is_a_recorded_setting_and_needs_its_own_preflight(self):
+        # Scenario: an episode that asks the provider for reasoning summaries sends a
+        # different request body. The protocol must say so, and a preflight made
+        # without the setting must not start such an episode.
+        default, asked = farm.protocol(), farm.protocol(reasoning_summary="auto")
+        self.assertEqual((default["reasoning_summary"], asked["reasoning_summary"]), (None, "auto"))
+        self.assertEqual({k: v for k, v in asked.items() if k != "reasoning_summary"},
+                         {k: v for k, v in default.items() if k != "reasoning_summary"})
+        with self.assertRaisesRegex(TrialError, "Reasoning summary"):
+            farm.protocol(reasoning_summary="verbose")
+        with TemporaryDirectory() as tmp:
+            recorded = make_preflight(Path(tmp) / "recorded")
+            with self.assertRaisesRegex(TrialError, "different protocol"):
+                farm.verified_preflight(recorded, asked)
+
     def test_no_participant_text_states_three_tiles_when_the_limit_is_lifted(self):
         # The situational hints reach the model on later turns, so the opening request
         # cannot show them. Every piece of participant text is read here instead.
@@ -694,6 +709,31 @@ class PreflightTests(unittest.TestCase):
         start = json.loads((self.root / "episode/episode.jsonl").read_text().splitlines()[0])
         self.assertEqual(start["move_radius"], "view")
 
+    def test_a_preflight_with_reasoning_summaries_saves_the_opening_its_episode_sends(self):
+        # Scenario: the preflight builds its opening request apart from the live runner.
+        # Both must ask for the summary, or every paid run would stop at the opening check.
+        self.assertTrue(self.preflight(MapGame(), reasoning_summary="auto")[0])
+        directory = self.root / "preflight"
+        opening = json.loads((directory / farm.OPENING).read_text())
+        self.assertEqual(opening["reasoning"], {"effort": "medium", "summary": "auto"})
+        self.assertEqual(farm.check(directory, reasoning_summary="auto")["preflight"],
+                         "matches the current protocol")
+        with self.assertRaisesRegex(TrialError, "different protocol"):
+            farm.check(directory)
+        sent = []
+        def reply(request):
+            sent.append(json.loads(request.content))
+            return httpx2.Response(401, json={"error": {"message": "offline", "type": "invalid_request_error"}})
+        with patch.object(httpx2.HTTPTransport, "handle_request", side_effect=reply), \
+                redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            farm.run_episode(self.root / "episode", directory, "5", reasoning_summary="auto",
+                             runtime=FakeRuntime(self.profile, game=MapGame()), key="offline-not-a-key")
+        # The request went out, so the opening check passed. The fake provider then refused it.
+        self.assertEqual(len(sent), 1)
+        self.assertEqual(sent[0]["reasoning"], {"effort": "medium", "summary": "auto"})
+        start = json.loads((self.root / "episode/episode.jsonl").read_text().splitlines()[0])
+        self.assertEqual(start["reasoning_summary"], "auto")
+
     def test_an_exit_that_validation_accepts_fails_the_preflight_without_being_taken(self):
         # If the boundary rule were broken, the preflight must report it and must not walk the
         # farmer off the farm to find out.
@@ -756,6 +796,19 @@ class CommandTests(unittest.TestCase):
             with self.subTest(bad=bad), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as stop:
                 farm.main(["check", "--move-radius", bad])
             self.assertEqual(stop.exception.code, 2)
+
+    def test_the_reasoning_summary_flag_is_off_by_default_and_the_check_names_it(self):
+        # Scenario: the owner reads the check before approving a paid run, so it must say
+        # whether summaries are asked for. No flag must mean the recorded request.
+        for flags, expected in (([], None), (["--reasoning-summary", "auto"], "auto"),
+                                (["--reasoning-summary", "detailed"], "detailed")):
+            output = io.StringIO()
+            with self.subTest(flags=flags), redirect_stdout(output):
+                self.assertEqual(farm.main(["check", *flags]), 0)
+                self.assertEqual(json.loads(output.getvalue())["reasoning_summary"], expected)
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as stop:
+            farm.main(["check", "--reasoning-summary", "verbose"])
+        self.assertEqual(stop.exception.code, 2)
 
     def test_a_paid_run_cannot_start_without_a_ceiling_a_preflight_and_an_output(self):
         # argparse exits with status 2 when a required argument is missing. No default may

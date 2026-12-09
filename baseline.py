@@ -23,6 +23,9 @@ DEFAULT_ENV = PROJECT.parent / "minimal_agent" / ".env"
 MODEL = "gpt-6-luna"
 REASONING_EFFORT = "low"
 MAX_OUTPUT_TOKENS = 512
+# Values the provider accepts for a reasoning summary. None means the request does not
+# ask for one, which is the request every recorded condition sent.
+REASONING_SUMMARIES = ("auto", "concise", "detailed")
 DIRECTIONS = ("up", "right", "down", "left")
 GOAL = "Plant one parsnip on the bare tile immediately to your right and water it."
 INSTRUCTIONS = (
@@ -86,15 +89,22 @@ def transient_setup_error(exc):
 
 
 def action_payload(input_state, *, instructions=INSTRUCTIONS, tools=TOOLS, map_png=None,
-                   gameplay_png=None, reasoning_effort=REASONING_EFFORT, max_output_tokens=MAX_OUTPUT_TOKENS):
+                   gameplay_png=None, reasoning_effort=REASONING_EFFORT, max_output_tokens=MAX_OUTPUT_TOKENS,
+                   reasoning_summary=None):
     """Build the Responses body for a decision, shared by previews and actual requests.
 
     The state and optional images form the observation. Effort and token cap are explicit
     so paired experiments can verify their exact treatment before contacting a provider.
+    reasoning_summary is None or one of REASONING_SUMMARIES. When given, the request asks
+    the provider to return a summary of the model's reasoning with the reply. When None
+    the field is left out, so the body is the one the recorded conditions sent.
     """
+    reasoning = {"effort": reasoning_effort}
+    if reasoning_summary is not None:
+        reasoning["summary"] = reasoning_summary
     return {"model": MODEL, "instructions": instructions, "input": model_input(input_state, map_png, gameplay_png),
             "tools": tools, "tool_choice": "required", "parallel_tool_calls": False,
-            "reasoning": {"effort": reasoning_effort}, "max_output_tokens": max_output_tokens,
+            "reasoning": reasoning, "max_output_tokens": max_output_tokens,
             "store": False}
 
 

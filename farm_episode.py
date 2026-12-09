@@ -30,7 +30,7 @@ import traceback
 
 import yaml
 
-from baseline import DEFAULT_ENV, MODEL, action_payload, read_key
+from baseline import DEFAULT_ENV, MODEL, REASONING_SUMMARIES, action_payload, read_key
 from common import PROJECT, START, TrialError, file_hash, save_fingerprint, write_json
 from comparison_budget import CONTEXT_LIMIT, OUTPUT_LIMIT, RATES, ComparisonBudget, usage_cost
 from comparison_metrics import measure
@@ -142,7 +142,7 @@ def guidance(move_radius=pilot.MOVE_RADIUS):
                                 move_reach=pilot.move_reach_phrase(move_radius))
 
 
-def protocol(mode=MODE, features=FEATURES, move_radius=pilot.MOVE_RADIUS):
+def protocol(mode=MODE, features=FEATURES, move_radius=pilot.MOVE_RADIUS, reasoning_summary=None):
     """
     Return the farm-stage settings together with fingerprints of every input file.
 
@@ -153,6 +153,9 @@ def protocol(mode=MODE, features=FEATURES, move_radius=pilot.MOVE_RADIUS):
         move_radius: Tiles a move may cover on each axis, or pilot.MOVE_TO_VIEW for any
             listed tile. The default is the three tiles of every episode before
             December 7, 2026.
+        reasoning_summary: None, or one of baseline.REASONING_SUMMARIES when the episode
+            asks the provider for a summary of the model's reasoning. It changes the
+            request body, so it is part of the protocol.
 
     Returns:
         A JSON-safe dict. Raises TrialError if the mode is unknown, or if the mod build
@@ -167,10 +170,14 @@ def protocol(mode=MODE, features=FEATURES, move_radius=pilot.MOVE_RADIUS):
     if mode not in MODES:
         raise TrialError(f"Unknown observation mode {mode!r}. Use one of {', '.join(MODES)}.")
     pilot.require_move_radius(move_radius)
+    if reasoning_summary is not None and reasoning_summary not in REASONING_SUMMARIES:
+        raise TrialError(f"Reasoning summary must be one of {', '.join(REASONING_SUMMARIES)}, "
+                         f"not {reasoning_summary!r}.")
     installed = PROJECT / comparison.MODS / "StardojoMod/StardojoMod.dll"
     if file_hash(PROJECT / comparison.BUILD) != DLL_SHA256 or file_hash(installed) != DLL_SHA256:
         raise TrialError("The mod build or the installed mod DLL differs from the pinned seated build.")
     return {"stage": "farm", "model": MODEL, "observation_mode": mode, "reasoning": REASONING,
+            "reasoning_summary": reasoning_summary,
             "max_output_tokens": OUTPUT_LIMIT, "stop_day": STOP_DAY, "end_day": END_DAY,
             "allowed_areas": list(AREAS), "move_radius": move_radius, "call_limit": CAP, "seconds": SECONDS,
             "audit_seconds": AUDIT_SECONDS, "memory": asdict(features), "display": comparison.DISPLAY,
@@ -182,7 +189,7 @@ def protocol(mode=MODE, features=FEATURES, move_radius=pilot.MOVE_RADIUS):
             "source_sha256": {name: file_hash(PROJECT / name) for name in SOURCES}}
 
 
-def opening_request(inputs, instructions, features=FEATURES):
+def opening_request(inputs, instructions, features=FEATURES, reasoning_summary=None):
     """
     Build the request body the episode sends for a given model input.
 
@@ -190,6 +197,7 @@ def opening_request(inputs, instructions, features=FEATURES):
         inputs: The model input dict (turn, call_limit, world, notebook, guidance).
         instructions: The episode instructions string.
         features: Memory settings of the episode, which decide the tools' memory fields.
+        reasoning_summary: The reasoning summary the episode asks for, or None.
 
     Returns:
         The Responses API body as a dict, including the service tier.
@@ -200,7 +208,8 @@ def opening_request(inputs, instructions, features=FEATURES):
         compare like with like.
     """
     return {**action_payload(inputs, instructions=instructions, tools=pilot.model_tools(features),
-                             reasoning_effort=REASONING, max_output_tokens=OUTPUT_LIMIT),
+                             reasoning_effort=REASONING, max_output_tokens=OUTPUT_LIMIT,
+                             reasoning_summary=reasoning_summary),
             "service_tier": "default"}
 
 
@@ -237,7 +246,7 @@ def verified_preflight(directory, settings):
     return opening
 
 
-def opening_check(reference, directory, instructions, features=FEATURES):
+def opening_check(reference, directory, instructions, features=FEATURES, reasoning_summary=None):
     """
     Return a check that the episode's first request equals the preflight's.
 
@@ -246,6 +255,7 @@ def opening_check(reference, directory, instructions, features=FEATURES):
         directory: Episode evidence directory, where the actual request is saved.
         instructions: The episode instructions string.
         features: Memory settings of the episode.
+        reasoning_summary: The reasoning summary the episode asks for, or None.
 
     Returns:
         A function taking the first model input. It raises TrialError on a difference.
@@ -256,7 +266,7 @@ def opening_check(reference, directory, instructions, features=FEATURES):
         costs nothing.
     """
     def check(inputs):
-        actual = opening_request(inputs, instructions, features)
+        actual = opening_request(inputs, instructions, features, reasoning_summary)
         write_json(directory / "opening.request.json", actual)
         compared = []
         for body in (reference, actual):
@@ -301,7 +311,7 @@ def carried_spending(path, ceiling):
 
 
 def run_episode(output, preflight, ceiling_usd, *, mode=MODE, features=FEATURES, carry_in=None, runtime=None,
-                key=None, move_radius=pilot.MOVE_RADIUS):
+                key=None, move_radius=pilot.MOVE_RADIUS, reasoning_summary=None):
     """
     Launch the game, play one paid farm-stage episode and write its evidence.
 
@@ -318,6 +328,10 @@ def run_episode(output, preflight, ceiling_usd, *, mode=MODE, features=FEATURES,
         key: Provider API key. Read from the gitignored .env by default.
         move_radius: The move limit of the episode (see protocol). The preflight must
             have been made with the same one.
+        reasoning_summary: None, or one of baseline.REASONING_SUMMARIES to ask the
+            provider for a summary of the model's reasoning with each reply. The
+            summaries are written to the trace and never shown to the model. The
+            preflight must have been made with the same value.
 
     Returns:
         The outcome: "completed", "budget_exhausted" or "interrupted".
@@ -328,7 +342,7 @@ def run_episode(output, preflight, ceiling_usd, *, mode=MODE, features=FEATURES,
         open, result.json and metrics.json are written on every exit path, because an
         interrupted episode is evidence too and its spending must be carried forward.
     """
-    settings, text = protocol(mode, features, move_radius), guidance(move_radius)
+    settings, text = protocol(mode, features, move_radius, reasoning_summary), guidance(move_radius)
     reference = verified_preflight(preflight, settings)
     try:
         ceiling = Decimal(ceiling_usd)
@@ -365,8 +379,10 @@ def run_episode(output, preflight, ceiling_usd, *, mode=MODE, features=FEATURES,
                 outcome = pilot.trace_episode(
                     client, key, trace, features=features, horizon=CAP, guidance=text,
                     reasoning_effort=REASONING, max_output_tokens=OUTPUT_LIMIT, budget=budget,
-                    check_state=guard, check_opening=opening_check(reference, output, instructions, features),
+                    check_state=guard,
+                    check_opening=opening_check(reference, output, instructions, features, reasoning_summary),
                     stop_day=STOP_DAY, allowed_areas=AREAS, move_radius=move_radius,
+                    reasoning_summary=reasoning_summary,
                     metadata={"protocol": settings})
             finally:
                 runtime.stop()
@@ -586,7 +602,8 @@ def boundary_fixture(client, guard, move_radius=pilot.MOVE_RADIUS):
     return {"steps": steps, "refused_exits": refused}
 
 
-def run_preflight(output, *, mode=MODE, features=FEATURES, runtime=None, move_radius=pilot.MOVE_RADIUS):
+def run_preflight(output, *, mode=MODE, features=FEATURES, runtime=None, move_radius=pilot.MOVE_RADIUS,
+                  reasoning_summary=None):
     """
     Launch the game without any model call and record whether the protocol's setup works.
 
@@ -597,6 +614,8 @@ def run_preflight(output, *, mode=MODE, features=FEATURES, runtime=None, move_ra
         runtime: Object with LocalRuntime's interface. Tests pass a fake. By default the
             real game is launched.
         move_radius: The move limit of the episodes this preflight is for (see protocol).
+        reasoning_summary: The reasoning summary those episodes ask for, or None. It is
+            part of the opening request this preflight saves. No model call is made.
 
     Returns:
         True if every check passed, otherwise False. The reason is in result.json.
@@ -607,7 +626,7 @@ def run_preflight(output, *, mode=MODE, features=FEATURES, runtime=None, move_ra
         actions dispatch, that a declined dialogue is reported as it settles, that the
         area boundary holds on the real map and that the profile is restored afterwards.
     """
-    settings, text = protocol(mode, features, move_radius), guidance(move_radius)
+    settings, text = protocol(mode, features, move_radius, reasoning_summary), guidance(move_radius)
     output.mkdir(parents=True, exist_ok=False)
     if runtime is None:
         runtime = LocalRuntime(GAME_ROOT, PROFILE, output)
@@ -620,7 +639,7 @@ def run_preflight(output, *, mode=MODE, features=FEATURES, runtime=None, move_ra
                 client = runtime.start(mode)
                 guard = TrialGuard(client, runtime.check_focus, seconds=PREFLIGHT_SECONDS)
                 prepare_arm(client, guard, output / "opening", text, call_limit=CAP, features=features,
-                            move_radius=move_radius)
+                            move_radius=move_radius, reasoning_summary=reasoning_summary)
                 write_json(output / "dialogue.json", dialogue_fixture(client, guard))
                 write_json(output / "boundary.json", boundary_fixture(client, guard, move_radius))
                 passed = True
@@ -641,7 +660,7 @@ def run_preflight(output, *, mode=MODE, features=FEATURES, runtime=None, move_ra
     return passed
 
 
-def check(preflight=None, *, mode=MODE, features=FEATURES, move_radius=pilot.MOVE_RADIUS):
+def check(preflight=None, *, mode=MODE, features=FEATURES, move_radius=pilot.MOVE_RADIUS, reasoning_summary=None):
     """
     Verify the protocol's inputs offline and return a summary, with no game or model.
 
@@ -650,6 +669,7 @@ def check(preflight=None, *, mode=MODE, features=FEATURES, move_radius=pilot.MOV
         mode: Observation mode, one of MODES.
         features: Memory settings to check under.
         move_radius: The move limit to check under (see protocol).
+        reasoning_summary: The reasoning summary setting to check under, or None.
 
     Returns:
         A JSON-safe dict with the main settings, the memory features that are on, a cost
@@ -661,8 +681,9 @@ def check(preflight=None, *, mode=MODE, features=FEATURES, move_radius=pilot.MOV
         answers whether the pinned build is in place and whether an existing preflight
         still matches the code.
     """
-    settings, text = protocol(mode, features, move_radius), guidance(move_radius)
+    settings, text = protocol(mode, features, move_radius, reasoning_summary), guidance(move_radius)
     summary = {"check": "passed", "paid_calls": 0, "observation_mode": mode, "call_limit": CAP, "stop_day": STOP_DAY,
+               "reasoning_summary": reasoning_summary,
                "allowed_areas": list(AREAS), "move_radius": move_radius, "hours_limit": SECONDS / 3600, "objective": text.objective,
                "memory": [name for name, on in asdict(features).items() if on],
                "estimate_at_cap_usd": str((ESTIMATE_USD_PER_CALL[mode] * CAP).quantize(Decimal("0.01"))),
@@ -671,7 +692,8 @@ def check(preflight=None, *, mode=MODE, features=FEATURES, move_radius=pilot.MOV
     if preflight is not None:
         reference = verified_preflight(preflight, settings)
         rebuilt = opening_request(json.loads(reference["input"]),
-                                  pilot.episode_instructions(features, mode, text, move_radius), features)
+                                  pilot.episode_instructions(features, mode, text, move_radius), features,
+                                  reasoning_summary)
         if rebuilt != reference:
             raise TrialError("The preflight's opening request cannot be rebuilt from the current code.")
         summary["preflight"] = "matches the current protocol"
@@ -739,22 +761,28 @@ def main(argv=None):
         command.add_argument("--move-radius", type=move_radius_argument, default=pilot.MOVE_RADIUS,
                              help=f"tiles a move may cover on each axis, or {pilot.MOVE_TO_VIEW!r} for any listed "
                                   f"tile (default {pilot.MOVE_RADIUS}). A run needs a preflight with the same value")
+        command.add_argument("--reasoning-summary", choices=REASONING_SUMMARIES, default=None,
+                             help="ask the provider for a summary of the model's reasoning with each reply and "
+                                  "save it in the trace (default: not asked). The model is never shown it. "
+                                  "A run needs a preflight with the same value")
     args = parser.parse_args(argv)
     features = resolve_memory(args, parser, grid_default=True)
     try:
         if args.command == "check":
             print(json.dumps(check(None if args.preflight is None else args.preflight.resolve(),
-                                   mode=args.mode, features=features, move_radius=args.move_radius), indent=2))
+                                   mode=args.mode, features=features, move_radius=args.move_radius,
+                                   reasoning_summary=args.reasoning_summary), indent=2))
             return 0
         if sys.platform != "darwin":
             parser.error("The game launch supports macOS only.")
         if args.command == "preflight":
             passed = run_preflight(args.output.resolve(), mode=args.mode, features=features,
-                                   move_radius=args.move_radius)
+                                   move_radius=args.move_radius, reasoning_summary=args.reasoning_summary)
             print(f"Preflight {'passed' if passed else 'FAILED'}. Evidence: {args.output.resolve()}")
             return 0 if passed else 1
         outcome = run_episode(args.output.resolve(), args.preflight.resolve(), args.ceiling_usd, mode=args.mode,
                               features=features, move_radius=args.move_radius,
+                              reasoning_summary=args.reasoning_summary,
                               carry_in=None if args.carry_in is None else args.carry_in.resolve())
     except (TrialError, FileExistsError) as exc:
         print(f"Refused: {exc}", file=sys.stderr)

@@ -889,6 +889,61 @@ class ConsumerTests(unittest.TestCase):
         self.assertTrue(start["instructions"].endswith(
             "A move can target any listed tile, including one far from the farmer."))
 
+    def test_the_request_asks_for_a_reasoning_summary_only_when_the_setting_is_given(self):
+        # Scenario: the provider returns a summary of the model's reasoning only when the
+        # request asks for one. Every recorded condition sent the effort alone, so the
+        # default body must not change, and the setting must add one field and no other.
+        inputs = {"turn": 1}
+        default = action_payload(inputs)
+        asked = action_payload(inputs, reasoning_summary="auto")
+        self.assertEqual(default["reasoning"], {"effort": "low"})
+        self.assertEqual(asked["reasoning"], {"effort": "low", "summary": "auto"})
+        self.assertEqual({k: v for k, v in asked.items() if k != "reasoning"},
+                         {k: v for k, v in default.items() if k != "reasoning"})
+
+    def test_trace_keeps_reasoning_summaries_and_never_shows_them_to_the_model(self):
+        # Scenario: two turns with summaries on. The summary is evidence for the reader
+        # of the trace. If it reached a later request it would become memory, and the
+        # condition would no longer be the recorded one plus an observation.
+        marker, payloads = "PRIVATE-SUMMARY-MARKER", []
+        def request(inputs, **options):
+            payloads.append(action_payload(inputs, **options))
+            reply = response("wait", seconds=1, current_plan=None)
+            reply["output"].insert(0, {"type": "reasoning", "summary": [
+                {"type": "summary_text", "text": marker + " one"}, {"type": "summary_text", "text": "two"}]})
+            return reply
+        with TemporaryDirectory() as directory, patch("pilot.PilotProvider") as provider:
+            provider.return_value.__enter__.return_value.request_action.side_effect = request
+            trace = Path(directory) / "viewport.jsonl"
+            pilot.trace_episode(TransitionGame(), "fake-key", trace, features=MemoryFeatures(exploration_grid=True),
+                                horizon=2, reasoning_summary="auto")
+            events = [json.loads(line) for line in trace.read_text().splitlines()]
+        self.assertEqual(events[0]["reasoning_summary"], "auto")
+        replies = [e for e in events if e["event"] == "response"]
+        self.assertEqual(len(replies), 2)
+        self.assertEqual(replies[0]["reasoning_summary"], [marker + " one", "two"])
+        self.assertEqual(len(payloads), 2)
+        for payload in payloads:
+            self.assertEqual(payload["reasoning"]["summary"], "auto")
+            self.assertNotIn(marker, json.dumps(payload))
+        self.assertNotIn(marker, json.dumps([e for e in events if e["event"] == "request"]))
+
+    def test_trace_without_the_setting_records_that_no_summary_was_asked_for(self):
+        # Scenario: a default episode. "Not asked" and "asked, and the provider sent
+        # nothing" are different facts, so the start event holds the setting and each
+        # response holds what arrived.
+        def request(inputs, **options):
+            self.assertNotIn("summary", action_payload(inputs, **options)["reasoning"])
+            return response("wait", seconds=1, current_plan=None)
+        with TemporaryDirectory() as directory, patch("pilot.PilotProvider") as provider:
+            provider.return_value.__enter__.return_value.request_action.side_effect = request
+            trace = Path(directory) / "viewport.jsonl"
+            pilot.trace_episode(TransitionGame(), "fake-key", trace, features=MemoryFeatures(exploration_grid=True),
+                                horizon=1)
+            events = [json.loads(line) for line in trace.read_text().splitlines()]
+        self.assertIsNone(events[0]["reasoning_summary"])
+        self.assertEqual(next(e for e in events if e["event"] == "response")["reasoning_summary"], [])
+
 
 class TileLabelProjectionTests(unittest.TestCase):
     """The mod's labels for trees, large debris and blocked ground reach the model's tiles."""
