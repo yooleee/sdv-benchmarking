@@ -5,14 +5,30 @@ objective: >-
   time as you choose through the end of {end_day}. Choose one game action per
   turn. The game clock pauses while you think.
 
+# What the farm is for, placed in the objective before the farm_only sentences.
+# The runner names one of these, and "recorded" is the default.
+#   recorded: sent in every farm-stage episode from November 25 to December 9,
+#     2026. It was written to inform and not to require. The reasoning summaries
+#     of December 8 and 9 showed the model reading it as a goal to earn money.
+#   money_and_order: states two aims. The owner chose the wording on December 9,
+#     after a replay in which it put a clearing step into all 20 opening plans.
+#   none: no sentence, which leaves the purpose unstated.
+farm_aims:
+  recorded: >-
+    The farm earns money by selling what it grows.
+  money_and_order: >-
+    You have two aims for the farm. One is to earn money by selling what it
+    grows. The other is to make the farm neat and organized, by clearing the
+    overgrown ground and gathering the materials that clearing leaves.
+  none: ""
+
 # Appended to the objective only when the runner restricts the episode to the
 # farm and farmhouse (the farm stage in roadmap.md). The runner enforces the
-# restriction itself. The last two sentences only tell the player about it.
-# The first sentence, added on November 25, states what the farm is for. It
-# informs and does not require: the player still chooses how to spend the time.
+# restriction itself. These sentences only tell the player about it. Until
+# December 9, 2026 this key also began with the "recorded" sentence above.
 farm_only: >-
-  The farm earns money by selling what it grows. You can move freely between
-  the farm and the farmhouse. The other exits from the farm are closed.
+  You can move freely between the farm and the farmhouse. The other exits from
+  the farm are closed.
 
 # Each key is a mechanics category, always shown in this order. A category
 # says what exists and how it is activated, so the player knows about it before

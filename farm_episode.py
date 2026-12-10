@@ -38,7 +38,7 @@ from comparison_runtime import PROFILE_FILES, LocalRuntime, TrialGuard, prepare_
 from memory_features import FEATURES, add_memory_flags, resolve_memory
 import observation_comparison as comparison
 import pilot
-from stardew_guidance import CONFIG, StardewGuidance
+from stardew_guidance import CONFIG, RECORDED_FARM_AIM, StardewGuidance
 
 # ---- The protocol. roadmap.md describes it. These constants are what runs. ----
 # Radius3 is the default and is what every episode before November 26 used. Viewport
@@ -49,6 +49,9 @@ MODES = ("radius3", "viewport")
 REASONING = "medium"
 # Efforts an episode may ask for. Every recorded episode before December 9, 2026 used REASONING.
 EFFORTS = ("low", "medium", "high")
+# The names of the objective's sentences on what the farm is for, read from the config
+# so the flag's choices and the sentences cannot drift apart.
+FARM_AIMS = tuple(yaml.safe_load(CONFIG.read_bytes())["farm_aims"])
 # The episode ends on the first morning of STOP_DAY, so the model plays Spring 1 to 6.
 STOP_DAY = 7
 END_DAY = "Spring 6"
@@ -126,12 +129,13 @@ def stamp():
     return datetime.now(timezone.utc).isoformat()
 
 
-def guidance(move_radius=pilot.MOVE_RADIUS):
+def guidance(move_radius=pilot.MOVE_RADIUS, farm_aim=RECORDED_FARM_AIM):
     """
     Load the participant guidance for the farm stage.
 
     Args:
         move_radius: The move limit of the episode, which the navigation text states.
+        farm_aim: One of FARM_AIMS. Names the objective's sentence on what the farm is for.
 
     Returns:
         A StardewGuidance whose objective names Spring 6 and states the area limit.
@@ -141,11 +145,11 @@ def guidance(move_radius=pilot.MOVE_RADIUS):
         instructions. One loader call, used by all three, keeps them from drifting.
     """
     return StardewGuidance.load(end_day=END_DAY, farm_only=True,
-                                move_reach=pilot.move_reach_phrase(move_radius))
+                                move_reach=pilot.move_reach_phrase(move_radius), farm_aim=farm_aim)
 
 
 def protocol(mode=MODE, features=FEATURES, move_radius=pilot.MOVE_RADIUS, reasoning_summary=None,
-             reasoning_effort=REASONING):
+             reasoning_effort=REASONING, farm_aim=RECORDED_FARM_AIM):
     """
     Return the farm-stage settings together with fingerprints of every input file.
 
@@ -161,6 +165,9 @@ def protocol(mode=MODE, features=FEATURES, move_radius=pilot.MOVE_RADIUS, reason
             request body, so it is part of the protocol.
         reasoning_effort: One of EFFORTS. How much reasoning the request asks the model
             for. The default is the medium of every episode before December 9, 2026.
+        farm_aim: One of FARM_AIMS. Names the objective's sentence on what the farm is
+            for. It changes the instructions, so it is part of the protocol. The default
+            is the sentence of every farm-stage episode through December 9, 2026.
 
     Returns:
         A JSON-safe dict. Raises TrialError if the mode is unknown, or if the mod build
@@ -180,6 +187,8 @@ def protocol(mode=MODE, features=FEATURES, move_radius=pilot.MOVE_RADIUS, reason
                          f"not {reasoning_summary!r}.")
     if reasoning_effort not in EFFORTS:
         raise TrialError(f"Reasoning effort must be one of {', '.join(EFFORTS)}, not {reasoning_effort!r}.")
+    if farm_aim not in FARM_AIMS:
+        raise TrialError(f"Objective must be one of {', '.join(FARM_AIMS)}, not {farm_aim!r}.")
     installed = PROJECT / comparison.MODS / "StardojoMod/StardojoMod.dll"
     if file_hash(PROJECT / comparison.BUILD) != DLL_SHA256 or file_hash(installed) != DLL_SHA256:
         raise TrialError("The mod build or the installed mod DLL differs from the pinned seated build.")
@@ -188,7 +197,7 @@ def protocol(mode=MODE, features=FEATURES, move_radius=pilot.MOVE_RADIUS, reason
             "max_output_tokens": OUTPUT_LIMIT, "stop_day": STOP_DAY, "end_day": END_DAY,
             "allowed_areas": list(AREAS), "move_radius": move_radius, "call_limit": CAP, "seconds": SECONDS,
             "audit_seconds": AUDIT_SECONDS, "memory": asdict(features), "display": comparison.DISPLAY,
-            "guidance": "yaml_farm_only", "config_sha256": file_hash(CONFIG), "pyyaml": yaml.__version__,
+            "guidance": "yaml_farm_only", "farm_aim": farm_aim, "config_sha256": file_hash(CONFIG), "pyyaml": yaml.__version__,
             "pricing": {"checked_date": "2026-11-17", "usd_per_million": RATES, "context_limit": CONTEXT_LIMIT},
             "save": save_fingerprint(START), "mod_build": comparison.BUILD, "mods": comparison.MODS,
             "mod_dll_sha256": DLL_SHA256,
@@ -321,7 +330,8 @@ def carried_spending(path, ceiling):
 
 
 def run_episode(output, preflight, ceiling_usd, *, mode=MODE, features=FEATURES, carry_in=None, runtime=None,
-                key=None, move_radius=pilot.MOVE_RADIUS, reasoning_summary=None, reasoning_effort=REASONING):
+                key=None, move_radius=pilot.MOVE_RADIUS, reasoning_summary=None, reasoning_effort=REASONING,
+                farm_aim=RECORDED_FARM_AIM):
     """
     Launch the game, play one paid farm-stage episode and write its evidence.
 
@@ -344,6 +354,8 @@ def run_episode(output, preflight, ceiling_usd, *, mode=MODE, features=FEATURES,
             preflight must have been made with the same value.
         reasoning_effort: One of EFFORTS (see protocol). The preflight must have been
             made with the same one.
+        farm_aim: One of FARM_AIMS (see protocol). The preflight must have been made
+            with the same one.
 
     Returns:
         The outcome: "completed", "budget_exhausted" or "interrupted".
@@ -354,7 +366,8 @@ def run_episode(output, preflight, ceiling_usd, *, mode=MODE, features=FEATURES,
         open, result.json and metrics.json are written on every exit path, because an
         interrupted episode is evidence too and its spending must be carried forward.
     """
-    settings, text = protocol(mode, features, move_radius, reasoning_summary, reasoning_effort), guidance(move_radius)
+    settings = protocol(mode, features, move_radius, reasoning_summary, reasoning_effort, farm_aim)
+    text = guidance(move_radius, farm_aim)
     reference = verified_preflight(preflight, settings)
     try:
         ceiling = Decimal(ceiling_usd)
@@ -616,7 +629,7 @@ def boundary_fixture(client, guard, move_radius=pilot.MOVE_RADIUS):
 
 
 def run_preflight(output, *, mode=MODE, features=FEATURES, runtime=None, move_radius=pilot.MOVE_RADIUS,
-                  reasoning_summary=None, reasoning_effort=REASONING):
+                  reasoning_summary=None, reasoning_effort=REASONING, farm_aim=RECORDED_FARM_AIM):
     """
     Launch the game without any model call and record whether the protocol's setup works.
 
@@ -630,6 +643,7 @@ def run_preflight(output, *, mode=MODE, features=FEATURES, runtime=None, move_ra
         reasoning_summary: The reasoning summary those episodes ask for, or None. It is
             part of the opening request this preflight saves. No model call is made.
         reasoning_effort: The reasoning effort those episodes ask for (see protocol).
+        farm_aim: The objective sentence those episodes are sent (see protocol).
 
     Returns:
         True if every check passed, otherwise False. The reason is in result.json.
@@ -640,7 +654,8 @@ def run_preflight(output, *, mode=MODE, features=FEATURES, runtime=None, move_ra
         actions dispatch, that a declined dialogue is reported as it settles, that the
         area boundary holds on the real map and that the profile is restored afterwards.
     """
-    settings, text = protocol(mode, features, move_radius, reasoning_summary, reasoning_effort), guidance(move_radius)
+    settings = protocol(mode, features, move_radius, reasoning_summary, reasoning_effort, farm_aim)
+    text = guidance(move_radius, farm_aim)
     output.mkdir(parents=True, exist_ok=False)
     if runtime is None:
         runtime = LocalRuntime(GAME_ROOT, PROFILE, output)
@@ -676,7 +691,7 @@ def run_preflight(output, *, mode=MODE, features=FEATURES, runtime=None, move_ra
 
 
 def check(preflight=None, *, mode=MODE, features=FEATURES, move_radius=pilot.MOVE_RADIUS, reasoning_summary=None,
-          reasoning_effort=REASONING):
+          reasoning_effort=REASONING, farm_aim=RECORDED_FARM_AIM):
     """
     Verify the protocol's inputs offline and return a summary, with no game or model.
 
@@ -687,6 +702,7 @@ def check(preflight=None, *, mode=MODE, features=FEATURES, move_radius=pilot.MOV
         move_radius: The move limit to check under (see protocol).
         reasoning_summary: The reasoning summary setting to check under, or None.
         reasoning_effort: The reasoning effort to check under (see protocol).
+        farm_aim: The objective sentence to check under (see protocol).
 
     Returns:
         A JSON-safe dict with the main settings, the memory features that are on, a cost
@@ -698,10 +714,12 @@ def check(preflight=None, *, mode=MODE, features=FEATURES, move_radius=pilot.MOV
         answers whether the pinned build is in place and whether an existing preflight
         still matches the code.
     """
-    settings, text = protocol(mode, features, move_radius, reasoning_summary, reasoning_effort), guidance(move_radius)
+    settings = protocol(mode, features, move_radius, reasoning_summary, reasoning_effort, farm_aim)
+    text = guidance(move_radius, farm_aim)
     summary = {"check": "passed", "paid_calls": 0, "observation_mode": mode, "call_limit": CAP, "stop_day": STOP_DAY,
                "reasoning_effort": reasoning_effort, "reasoning_summary": reasoning_summary,
-               "allowed_areas": list(AREAS), "move_radius": move_radius, "hours_limit": SECONDS / 3600, "objective": text.objective,
+               "allowed_areas": list(AREAS), "move_radius": move_radius, "hours_limit": SECONDS / 3600,
+               "farm_aim": farm_aim, "objective": text.objective,
                "memory": [name for name, on in asdict(features).items() if on],
                "estimate_at_cap_usd": str((ESTIMATE_USD_PER_CALL[mode] * CAP).quantize(Decimal("0.01"))),
                "estimate_basis": f"November 20 {mode} rate, not a bound",
@@ -785,6 +803,10 @@ def main(argv=None):
         command.add_argument("--reasoning-effort", choices=EFFORTS, default=REASONING,
                              help=f"reasoning effort the request asks for (default {REASONING}). "
                                   "A run needs a preflight with the same value")
+        command.add_argument("--objective", choices=FARM_AIMS, default=RECORDED_FARM_AIM, dest="farm_aim",
+                             help="which sentence on what the farm is for the objective carries "
+                                  f"(default {RECORDED_FARM_AIM}, the wording through December 9, 2026). "
+                                  "A run needs a preflight with the same value")
     args = parser.parse_args(argv)
     features = resolve_memory(args, parser, grid_default=True)
     try:
@@ -792,20 +814,20 @@ def main(argv=None):
             print(json.dumps(check(None if args.preflight is None else args.preflight.resolve(),
                                    mode=args.mode, features=features, move_radius=args.move_radius,
                                    reasoning_summary=args.reasoning_summary,
-                                   reasoning_effort=args.reasoning_effort), indent=2))
+                                   reasoning_effort=args.reasoning_effort, farm_aim=args.farm_aim), indent=2))
             return 0
         if sys.platform != "darwin":
             parser.error("The game launch supports macOS only.")
         if args.command == "preflight":
             passed = run_preflight(args.output.resolve(), mode=args.mode, features=features,
                                    move_radius=args.move_radius, reasoning_summary=args.reasoning_summary,
-                                   reasoning_effort=args.reasoning_effort)
+                                   reasoning_effort=args.reasoning_effort, farm_aim=args.farm_aim)
             print(f"Preflight {'passed' if passed else 'FAILED'}. Evidence: {args.output.resolve()}")
             return 0 if passed else 1
         outcome = run_episode(args.output.resolve(), args.preflight.resolve(), args.ceiling_usd, mode=args.mode,
                               features=features, move_radius=args.move_radius,
                               reasoning_summary=args.reasoning_summary,
-                              reasoning_effort=args.reasoning_effort,
+                              reasoning_effort=args.reasoning_effort, farm_aim=args.farm_aim,
                               carry_in=None if args.carry_in is None else args.carry_in.resolve())
     except (TrialError, FileExistsError) as exc:
         print(f"Refused: {exc}", file=sys.stderr)

@@ -42,6 +42,44 @@ class GuidanceObjectiveTests(unittest.TestCase):
         guidance = StardewGuidance.load(end_day="Spring 6", farm_only=True)
         self.assertEqual(guidance.objective, FARM_STAGE)
 
+    def test_each_farm_aim_changes_that_sentence_of_the_objective_alone(self):
+        # The episodes of December 9 onward compare objectives. The comparison is clean
+        # only if a named aim swaps the one sentence about what the farm is for and
+        # leaves the opening, the area sentences, the mechanics and the hints untouched.
+        recorded = StardewGuidance.load(end_day="Spring 6", farm_only=True)
+        money = "The farm earns money by selling what it grows."
+        order = ("You have two aims for the farm. One is to earn money by selling what it grows. "
+                 "The other is to make the farm neat and organized, by clearing the overgrown "
+                 "ground and gathering the materials that clearing leaves.")
+        for aim, sentence in (("recorded", money + " "), ("money_and_order", order + " "), ("none", "")):
+            with self.subTest(aim=aim):
+                guidance = StardewGuidance.load(end_day="Spring 6", farm_only=True, farm_aim=aim)
+                self.assertEqual(guidance.objective, FARM_STAGE.replace(money + " ", sentence))
+                self.assertEqual(guidance.common, recorded.common)
+                self.assertEqual(guidance.rules, recorded.rules)
+        # "none" must leave single spaces, since a doubled space would be a second difference.
+        self.assertNotIn("  ", StardewGuidance.load(end_day="Spring 6", farm_only=True, farm_aim="none").objective)
+
+    def test_a_farm_aim_that_cannot_be_honoured_is_refused(self):
+        # A run records the aim it asked for. Each of these cases would otherwise send
+        # a different objective from the one the protocol names.
+        with self.assertRaisesRegex(ValueError, "Unknown farm aim"):
+            StardewGuidance.load(end_day="Spring 6", farm_only=True, farm_aim="money_and_ordr")
+        with self.assertRaisesRegex(ValueError, "only with farm_only"):
+            StardewGuidance.load(farm_aim="money_and_order")
+        # A frozen copy from before December 9 holds the money sentence inside farm_only
+        # and has no farm_aims. It must still render the recorded objective, and must
+        # refuse any other aim, because it has no sentence to swap.
+        data = yaml.safe_load(CONFIG.read_bytes())
+        data["farm_only"] = data["farm_aims"]["recorded"] + " " + data["farm_only"]
+        del data["farm_aims"]
+        with TemporaryDirectory() as temporary:
+            old = Path(temporary) / "stardew_valley.yaml"
+            old.write_text(yaml.safe_dump(data), encoding="utf-8")
+            self.assertEqual(StardewGuidance.load(old, end_day="Spring 6", farm_only=True).objective, FARM_STAGE)
+            with self.assertRaisesRegex(ValueError, "no farm_aims"):
+                StardewGuidance.load(old, end_day="Spring 6", farm_only=True, farm_aim="none")
+
     def test_only_the_objective_differs_between_the_two_protocols(self):
         # The farm stage changes one thing in the guidance. The mechanics text and the
         # situational hints must be the same objects of study as before.

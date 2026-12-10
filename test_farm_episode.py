@@ -313,6 +313,24 @@ class ProtocolTests(unittest.TestCase):
             with self.assertRaisesRegex(TrialError, "different protocol"):
                 farm.verified_preflight(recorded, high)
 
+    def test_the_objective_wording_is_a_recorded_setting_and_needs_its_own_preflight(self):
+        # Scenario: a series that compares objectives (December 9, 2026). The wording is
+        # the first thing the model reads, so the default must stay the recorded one, the
+        # protocol must name the wording in use, and a preflight made with one wording
+        # must not start an episode with another.
+        default, order = farm.protocol(), farm.protocol(farm_aim="money_and_order")
+        self.assertEqual((default["farm_aim"], order["farm_aim"]), ("recorded", "money_and_order"))
+        self.assertEqual({k: v for k, v in order.items() if k != "farm_aim"},
+                         {k: v for k, v in default.items() if k != "farm_aim"})
+        self.assertIn("The farm earns money by selling what it grows.", farm.guidance().objective)
+        self.assertIn("You have two aims for the farm.", farm.guidance(farm_aim="money_and_order").objective)
+        with self.assertRaisesRegex(TrialError, "Objective must be one of"):
+            farm.protocol(farm_aim="fun")
+        with TemporaryDirectory() as tmp:
+            recorded = make_preflight(Path(tmp) / "recorded")
+            with self.assertRaisesRegex(TrialError, "different protocol"):
+                farm.verified_preflight(recorded, order)
+
     def test_no_participant_text_states_three_tiles_when_the_limit_is_lifted(self):
         # The situational hints reach the model on later turns, so the opening request
         # cannot show them. Every piece of participant text is read here instead.
@@ -774,6 +792,33 @@ class PreflightTests(unittest.TestCase):
         start = json.loads((self.root / "episode/episode.jsonl").read_text().splitlines()[0])
         self.assertEqual(start["reasoning_effort"], "high")
 
+    def test_a_preflight_with_another_objective_saves_the_opening_its_episode_sends(self):
+        # Scenario: the preflight and the live runner each build the opening request.
+        # Both must carry the chosen objective sentence and not the recorded one, or an
+        # episode would be reviewed under one wording and played under another.
+        self.assertTrue(self.preflight(MapGame(), farm_aim="money_and_order")[0])
+        directory = self.root / "preflight"
+        opening = json.loads((directory / farm.OPENING).read_text())
+        self.assertIn("You have two aims for the farm.", opening["instructions"])
+        self.assertNotIn("The farm earns money by selling what it grows.", opening["instructions"])
+        self.assertEqual(farm.check(directory, farm_aim="money_and_order")["preflight"],
+                         "matches the current protocol")
+        with self.assertRaisesRegex(TrialError, "different protocol"):
+            farm.check(directory)
+        sent = []
+        def reply(request):
+            sent.append(json.loads(request.content))
+            return httpx2.Response(401, json={"error": {"message": "offline", "type": "invalid_request_error"}})
+        with patch.object(httpx2.HTTPTransport, "handle_request", side_effect=reply), \
+                redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            farm.run_episode(self.root / "episode", directory, "5", farm_aim="money_and_order",
+                             runtime=FakeRuntime(self.profile, game=MapGame()), key="offline-not-a-key")
+        self.assertEqual(len(sent), 1)
+        self.assertEqual(sent[0]["instructions"], opening["instructions"])
+        start = json.loads((self.root / "episode/episode.jsonl").read_text().splitlines()[0])
+        self.assertEqual(start["protocol"]["farm_aim"], "money_and_order")
+        self.assertIn("You have two aims for the farm.", start["instructions"])
+
     def test_an_exit_that_validation_accepts_fails_the_preflight_without_being_taken(self):
         # If the boundary rule were broken, the preflight must report it and must not walk the
         # farmer off the farm to find out.
@@ -860,6 +905,23 @@ class CommandTests(unittest.TestCase):
                 self.assertEqual(json.loads(output.getvalue())["reasoning_effort"], expected)
         with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as stop:
             farm.main(["check", "--reasoning-effort", "extreme"])
+        self.assertEqual(stop.exception.code, 2)
+
+    def test_the_objective_flag_defaults_to_the_recorded_wording_and_the_check_names_it(self):
+        # Scenario: the owner reads the check before approving a paid run, so it must
+        # name the wording and show the objective in full. No flag must mean the
+        # sentence every farm-stage episode through December 9, 2026 was sent.
+        for flags, aim, sentence in (([], "recorded", "The farm earns money by selling what it grows."),
+                                     (["--objective", "money_and_order"], "money_and_order", "You have two aims"),
+                                     (["--objective", "none"], "none", "think. You can move freely")):
+            output = io.StringIO()
+            with self.subTest(flags=flags), redirect_stdout(output):
+                self.assertEqual(farm.main(["check", *flags]), 0)
+                summary = json.loads(output.getvalue())
+                self.assertEqual(summary["farm_aim"], aim)
+                self.assertIn(sentence, summary["objective"])
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as stop:
+            farm.main(["check", "--objective", "fun"])
         self.assertEqual(stop.exception.code, 2)
 
     def test_a_paid_run_cannot_start_without_a_ceiling_a_preflight_and_an_output(self):

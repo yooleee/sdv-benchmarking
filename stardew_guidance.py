@@ -11,6 +11,10 @@ CONFIG = Path(__file__).resolve().parent / "config" / "stardew_valley.yaml"
 # config holds a {move_reach} placeholder and the runner supplies the words.
 RECORDED_MOVE_REACH = "at most 3 tiles away in each direction"
 MOVE_REACH_FIELD = "{move_reach}"
+# The name of the farm-stage sentence that says what the farm is for, as every
+# farm-stage episode through December 9, 2026 was sent. The config's farm_aims
+# key maps each name to its sentence.
+RECORDED_FARM_AIM = "recorded"
 
 
 @dataclass(frozen=True)
@@ -22,7 +26,8 @@ class StardewGuidance:
     rules: dict
 
     @classmethod
-    def load(cls, path=CONFIG, *, end_day="Spring 3", farm_only=False, move_reach=RECORDED_MOVE_REACH):
+    def load(cls, path=CONFIG, *, end_day="Spring 3", farm_only=False, move_reach=RECORDED_MOVE_REACH,
+             farm_aim=RECORDED_FARM_AIM):
         """
         Load the objective, common text and local predicates from path.
 
@@ -35,6 +40,9 @@ class StardewGuidance:
             move_reach: Words that complete "to a different listed tile ..." in the
                 navigation text. The caller must enforce the same limit (pilot's
                 move_radius). The default is the recorded three-tile wording.
+            farm_aim: Name of the config's farm_aims sentence that says what the farm
+                is for. It is used only with farm_only, and placed before the area
+                sentences. The default is the sentence recorded episodes were sent.
 
         Returns:
             StardewGuidance with the rendered objective, the joined common text and
@@ -49,6 +57,10 @@ class StardewGuidance:
             The move reach is supplied for the same reason the area limit is: on
             December 7, 2026 an episode allowed to move across the view was still
             told three tiles by this text, and never moved further.
+            The farm aim is named and not passed as free text, so a run's protocol
+            can state which wording it used and a typo cannot invent a new one. On
+            December 9, 2026 a replay showed that this one sentence decides whether
+            the model's opening plan holds anything beside the parsnips.
         """
         data = yaml.safe_load(path.read_bytes())
         rules = data["local"]
@@ -69,7 +81,24 @@ class StardewGuidance:
             # running a restricted episode whose instructions never mention the restriction.
             if not isinstance(data.get("farm_only"), str) or not data["farm_only"].strip():
                 raise ValueError("This config has no farm_only sentence.")
+            aims = data.get("farm_aims")
+            if aims is None:
+                # A frozen copy from before December 9, 2026 keeps the recorded aim
+                # inside farm_only itself, so only that aim can be asked of it.
+                if farm_aim != RECORDED_FARM_AIM:
+                    raise ValueError("This config has no farm_aims, so its farm aim cannot be changed.")
+            else:
+                if farm_aim not in aims or not isinstance(aims[farm_aim], str):
+                    raise ValueError(f"Unknown farm aim {farm_aim!r}. The config offers {sorted(aims)}.")
+                # An empty sentence is a deliberate choice (the aim left unstated), so it
+                # adds nothing, and not a stray space.
+                if aims[farm_aim].strip():
+                    objective += " " + aims[farm_aim].strip()
             objective += " " + data["farm_only"].strip()
+        elif farm_aim != RECORDED_FARM_AIM:
+            # The aim sentences are written for the farm stage. Refuse instead of
+            # silently dropping a wording the caller asked for.
+            raise ValueError("A farm aim applies only with farm_only.")
         common = "\n\n".join(data["common"].values())
         if MOVE_REACH_FIELD in common:
             common = common.replace(MOVE_REACH_FIELD, move_reach)
