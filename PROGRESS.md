@@ -1110,6 +1110,77 @@ Evidence: the response events of `runs/20261208-farm-viewport-summaries-1`, `run
 
 Evidence: [runs/20261209-objective-replay](runs/20261209-objective-replay/design.json), with one row per reply in `responses.jsonl`, the budget in `result.json` and a copy of its script.
 
+#### The first episode with two aims (December 9 and 10)
+
+**What was asked.** The [replay](#the-opening-decision-under-four-objectives-december-9) showed that an objective with two aims puts a clearing step into every opening plan. It could not show whether the step is carried out. Three farm episodes were approved under a new ceiling of $15, with the objective as the one change from the two medium episodes with summaries. The objective became a named setting first (`--objective`, with the sentences in the config's `farm_aims`), and a new [preflight](runs/20261209-farm-preflight-viewport-order/result.json) passed.
+
+**One episode ran.** It completed with no interruption. It cost $9.462267025 and took 3 hours 48 minutes, against an estimate of about $1.05 that assumed the model would keep going to bed in the morning. The owner stopped the second episode at launch to read the first. That start spent nothing and restored the profile, and it is kept as `runs/20261209-farm-viewport-order-2`.
+
+| | Two aims, one episode | The four medium episodes of December 8 and 9 |
+| --- | --- | --- |
+| Parsnips shipped | 15 | 15 in each |
+| Money gained | 1,315g | 525g to 541g |
+| Model calls | 2,288 | 270 to 297 |
+| Awake hours | 77 | 7.3 to 9.7 |
+| Bedtimes, Spring 1 to 6 | 22:00, 19:10, 20:10, 19:50, 18:20, 13:40 | 6:00 to 10:10 |
+| Energy at bedtime | 108 to 226 of 270 | 186 to 270 |
+| Days with another mechanic after the task | 3 | 0 |
+| Clearing uses | 686 | 0 to 2 |
+| Actions outside the loop with an effect | 673 of 690 | 6 of 6 and 3 of 3, pooled by pair |
+| Other items shipped | 202 Fiber, 140 Wood, 123 Stone, 23 Sap | None |
+| Held at the end | 16 Coal, 3 Geode, 7 Mixed Seeds, 1 Acorn, 1 Maple Seed | A seed, a Fiber or a Clay |
+| Rejected actions | 53 | 0 to 1 |
+
+- **The model cleared with every tool on every day.** It made 251 scythe swings on weeds and 104 on grass, 129 pickaxe swings on stones, 78 axe swings on twigs, and 57 on four grown trees and their stumps. No earlier farm-stage episode had felled a tree.
+- **The parsnip loop was untouched.** All 15 seeds were planted and watered on Spring 1 and all 15 parsnips were shipped. The six seeds the bedtime measure reports as held on Spring 1 are Mixed Seeds dropped by weeds.
+- **It kept everything until Spring 5.** Money stayed at 500g for five days. The parsnips and the stored Fiber, Wood and Stone went into the bin on Spring 5 and paid 1,235g overnight.
+- **The cost is the number of calls.** A call cost about $0.0041 against $0.0036, and there were eight times as many.
+
+**What the summaries show.** Six readers each read one game day in full, 1,597 summaries over 2,288 calls, with a brief that named no expected pattern. Sixteen quotations were checked against the trace by turn number.
+
+- **The clearing step was written once and stayed in view.** The first turn added "Clear accessible weeds, stones, twigs, and trees; collect useful drops." It was never closed or reworded. Only five steps were written in the episode and none after turn 128. The plan was replaced at nearly every turn it could be, about 93 times, each a restatement of the current activity and "nearby". No plan names an area, an amount or a point at which to stop.
+- **Both aims are restated all day, with no settled order.** "My goal is to make money by growing crops and keeping everything neat" (turn 562). Clearing is sometimes its own aim: "I have enough money already, but tidying up the farm is still a priority" (turn 2162). It is sometimes a means: "I want to clear and gather materials to sell for profit" (turn 2028). The model often speaks of "the user" who set these goals.
+- **It clears the nearest thing and has no picture of a finished farm.** "My immediate goal is to target the nearest debris" (turn 905). Layout words appear only for the crop patch, which came out scattered. No area was defined in the summaries, stones and twigs were left in bands already scythed, and by the afternoon of Spring 3 the farmer was about 40 tiles from the house. Neat is used as a label for removing the object beside it. *The owner's observation, December 10:* the model did well at making space. By the end of the stay a good part of the farm had only trees left, and that counts as cleared ground. The readers worked from the summaries and could not see the ground, so their judgement that no area was finished does not stand against it. The owner adds that trees still matter: felling them is needed to enlarge the farm, and they are a main source of Wood, the other being the carpenter's shop.
+- **Tool choice follows cost.** The scythe is free and came first, for five hours on Spring 2. Stones and twigs cost one swing each. Trees were refused on Springs 2 and 3 on grounds of return ("it might not offer a great return on investment", turn 1012) and felled on Springs 1, 4, 5 and 6, one a day, after a stated count of swings and energy.
+- **Energy never ended a day.** The lowest bedtime energy was 108. The reasons given for bed are the hour, "chores are done", and collecting the sale overnight. On Spring 1 the model first decided to sleep at 9:20 ("returning to the house to sleep is the best choice", turn 133), reversed two turns later and worked until 22:00.
+- **Selling was deferred, then done in one day, and what to keep was never decided.** Every plan says to ship "surplus" and none says what surplus is. The model wavered between keeping wood and stone and selling them, shipped all of both on Spring 5, and ended holding the coal and geodes it called valuable.
+- **Spring 6 ended at 13:40 with 226 energy.** The last summary reads "I do have a deadline coming up. I've already shipped the materials I needed to" (turn 2288). It never asked whether what it shipped that day would be paid.
+- **The Mixed Seeds were never planted.** The model considered it on four days and judged each time that they would not ripen before the end.
+- **Intentions are still reversed between calls.** Each reader counted 10 to 28 cases in a day: a tool selected and not used, a walk toward bed turned back, and the stretches below.
+
+**Three faults that cost about a quarter of the episode.**
+
+- **A full inventory gives no sign.** The inventory holds 12 slots. With all 12 filled, an interaction with a ripe crop did nothing and the observation said only that nothing changed. On Spring 5 this took about 60 turns before the first parsnip was picked, which happened the turn after the Fiber was shipped, and about 85 more on the last three crops. On Spring 6 about 130 of 217 turns went on stepping on and off Stone and Fiber drops that could not be picked up. The model named the cause eight times that day and lost it each time, since it wrote no finding. The game shows a player a message when the inventory is full, so the model has less than a player here. The instructions do not state the number of slots.
+- **A move to a tile outside the view is refused, and the model did not learn it.** Forty-five of the 53 rejections were long moves to the bin, the crops or the farmhouse. The model stated the rule correctly ("I can only move to listed tiles within my current viewport", turn 1688) and broke it again the next day, 13 times within 17 turns. Each rejected walk home was followed by a return to clearing.
+- **The runner's count of items lost reads as a loss.** The observed facts count each item that left the inventory. The model read planted seeds and shipped parsnips as losses ("I've lost 14 parsnips due to shipping issues", turn 1978), and its plan held 14 parsnips for an hour on Spring 1 while the fifteenth seed sat unplanted.
+
+**Reading.** The objective is the lever the four changes of December were not. With a second aim stated, the same model on the same farm with the same notebook used its days. What it did is a routine and not yet play in the owner's sense: one further mechanic, pursued by nearest target, under a goal it was given. The measure's third part asks that episodes differ from one another, and one episode cannot show that.
+
+**What this does not show.**
+
+- Variance. This is one episode.
+- Which part of the sentence did the work. It adds a second aim, names clearing and gathering, and says "two aims".
+- How much of the farm was cleared, as a number. The measure counts swings and not the state of the ground. The owner watched the game and reports a good part of the farm cleared down to its trees.
+- What the model would do with the faults above removed. They shaped Springs 5 and 6.
+- The reasoning itself. About 30% of calls returned no summary, including several turns where the activity changed.
+
+**Spending.** The ledger for this series stands at $9.462267025 of $15. With $5.870000 recorded before December 9 and $0.018499595 for the replay, the total recorded is about $15.35. A second episode of this length does not fit under the present ceiling.
+
+**Fixes made on December 10.** The owner judged the three faults to be faults of the interface and not choices of the model, and asked for a fourth change.
+
+| Fault | Change |
+| --- | --- |
+| A full inventory gives no sign | The guidance states that the inventory has the slots the observation lists, 12 at the start, and that a new kind of item cannot be harvested or picked up while every slot is filled. The observation carries `free_slots`, the number of empty slots. The game's own message still does not reach the model |
+| A move outside the view is refused without saying why | The refusal now has two messages, one for the farmer's own tile and one that says the tile is not in the current observation and that a far place takes several moves. The long-move instructions say the same |
+| Items lost reads as a loss | The labels are `entered_inventory` and `left_inventory`, and the instructions say that an item leaves when it is planted, shipped, eaten or dropped, so the count is not a loss |
+| Grass was cut for a drop it does not give (the owner's addition) | The guidance states that cut grass leaves nothing and is worth cutting only where the ground is wanted clear, and that trees give most of the Wood on the farm and felling them opens more ground. Grass can give hay once a silo is built, which the model cannot do, so the text leaves that out |
+
+The changes apply to every condition from now on, so a later episode differs from this one in them. None has been tried in play. Every earlier preflight stops matching.
+
+**A picture of a finished farm is deferred.** The owner considered describing what a finished farm looks like, such as ground cleared for crops, and chose to wait until the town and crafting exist. Fences, paths and buildings give the idea something to refer to.
+
+Evidence: [runs/20261209-farm-viewport-order-1](runs/20261209-farm-viewport-order-1/metrics.json) with its trace in `episode.jsonl`. The measure rows come from `self_chosen_play.py --series`. The readers worked from scratch transcripts of the response events, one for each game day, which were not kept and can be rebuilt from the trace.
+
 ## Findings that changed the agent
 
 **Exits must come from warp records.** The first pilot could not leave the farmhouse because the mod listed the exit outside its terrain grid. The runner now reads nearby exits from warp records.
