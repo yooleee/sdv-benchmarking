@@ -823,7 +823,7 @@ Five Viewport episodes ran with the December 4 condition (step list, step log, o
 
 | Measure | December 4 series | Long moves |
 | --- | ---: | ---: |
-| Parsnips shipped | 74 of 75 | 70 of 75 |
+| Parsnips shipped | 74 of 75 | 71 of 75 (corrected on December 9 from 70) |
 | Model calls | 1,607 (277 to 356) | 1,399 (246 to 343) |
 | Moves | 725 (45% of turns) | 486 (35%) |
 | Cost | $5.38 | $4.71 |
@@ -1021,6 +1021,94 @@ Play in the two medium episodes matched the two clearing episodes, so asking for
 **Not yet decided.** Two changes of wording were proposed and left for a later session: how the objective describes time and the end of the stay, and how the notebook's rules describe adding a step while the plan is locked. A use for materials (prices, crafting or the shop) is the larger change.
 
 Evidence: `runs/20261208-farm-viewport-clearing-1` and `-2`, `runs/20261208-farm-viewport-summaries-1`, `runs/20261209-farm-viewport-summaries-2`, `runs/20261209-farm-viewport-high-1` and `-2`, with the preflights `runs/20261208-farm-preflight-viewport-clearing-2`, `runs/20261208-farm-preflight-viewport-summaries` and `runs/20261209-farm-preflight-viewport-high`. `runs/20261208-farm-preflight-viewport-clearing` is a preflight that failed when the game window lost the foreground.
+
+#### Audit of November 27 to December 9, with the summaries read in full (December 9)
+
+**What was asked.** Each earlier audit produced a new direction, the direction was built, and play stayed much the same. This audit took the work from the Viewport series to the high-effort episode as one body of evidence and asked what each change moved, and which assumptions of the [roadmap](roadmap.md#next-steps-agreed-november-29-2026) the evidence supports. It made no model call and launched no game.
+
+**How the summaries were read.** The section above read them at day ends and by keyword. Here every summary of the four episodes was read in order: 743 summaries over 989 calls. Four readers each read one episode with a brief that did not name the three patterns of the earlier read, and one episode (the second at medium effort) was also read in full by the session that wrote this section. The two accounts of that episode agree on every main point. Seventeen quotations were checked against the traces by turn number, and the seven phrases quoted in the section above were found where it places them.
+
+**What each change moved.**
+
+| Change | Meant to move | What moved | What stayed the same |
+| --- | --- | --- | --- |
+| Step list, step log and observed facts (December 1 to 3) | Steps dropped within a day | Seeds held at the Spring 1 bedtime fell from 15 to 8 of 75, which five episodes cannot separate from chance. In replay the model's account of what it had done was more accurate | 66 of 75 shipped in both series. The list was written on the first turn and not consulted |
+| Plan interval (December 4) | A plan that declares the work over too early | 74 of 75 shipped and 1 seed held. Chance gives a gap that large about one time in five or six | Bed in the morning. At most one day in an episode had another mechanic after the task |
+| Long moves (December 7) | Model calls per episode | Calls fell by 13% and moves by 33%, with ranges that overlap | Play. One episode of five cut weeds on Spring 6 |
+| Labels and clearing guidance (December 7 and 8) | The use of spare time | Nothing | One or two scythe swings an episode, each to make room for planting |
+| High effort (December 9) | Whether more reasoning changes the choice | 14 steps written against 3, four scythe swings and 4 Fiber shipped on Spring 6 | Springs 1 to 5 |
+
+In the five completed episodes of December 8 and 9 no day had another mechanic between the last farming action and bed. Bedtimes ran from 6:00 to 10:20 with 186 to 270 of 270 energy, and the 10:20 followed a search for water.
+
+**What the full read adds.**
+
+- **The model turns the objective into a money target with a deadline.** This appears in all four episodes and was not among the three patterns. The model notes that no task was given and then supplies one: "Although there's no explicit goal mentioned, I aim to maximize revenue from selling my crops" (high effort, turn 25), and "The user hasn't given a specific task but indicated a general goal of maximizing money through farming" (second medium episode, turn 116). The one sentence of the objective that points at an action is "The farm earns money by selling what it grows."
+- **Under that target most of its choices are correct.** Sleeping does bring the harvest sooner. Fiber is worth little: "minimal at around $1 each". Anything shipped on Spring 6 is paid after the stated end: "sales won't post until day 7". New seeds cannot mature in time: "it's too late to plant parsnips for the Spring 6 harvest". Sleep treated as progress, and the lack of a payoff it can name, follow from the goal the model adopted and are not separate faults.
+- **The end of the stay is ambiguous to the model.** On Spring 6 one summary holds both "moving to day 7 is not allowed" and "sleeping to the next morning might be okay". The high-effort episode twice planned to wait until midnight and slept at 9:00 and at 7:10.
+- **Intentions are reversed on the next call, and not only forgotten.** On the rainy Spring 3 of the first medium episode the model called weed clearing "my priority", walked to the crops and walked back, three times. Each of the three completed episodes has a stretch of five to ten trips in and out of the farmhouse door. The plan interval contributes: a locked plan that says to check the crops or return to the farm stays in view after the model has decided to sleep, and each call undoes the last. The turn that reverses a decision often has no summary.
+- **The plan lock takes much of the model's attention.** About 35 summaries of the high-effort episode and 16 of the second medium episode remark on when the plan can next be replaced. Some extend the lock to the whole notebook: "none are available for revisions until turn 26".
+- **The model can add a step while the plan is locked, and does.** It did so at turn 279 of the second medium episode and turn 284 of the high-effort episode. What it rarely does is write down an intention that is not farming. The one such step, "Inspect the farm for worthwhile forage or remaining crops today", came with the only clearing outside planting.
+- **The first high-effort episode, cut off on Spring 1, shows nothing outside the loop.** Its seven mentions of the scythe all served planting, and none became a swing.
+
+**Roadmap assumptions against this evidence.**
+
+| Assumption | Verdict |
+| --- | --- |
+| Dropped steps are what limit play (step 3) | Not supported. Reducing them raised the parsnip count a little and left play unchanged |
+| The cost of a decision limits a full day (step 4) | Untested. The model does not try to use the day, so cost never binds |
+| Missing knowledge of the mechanics is why nothing is cleared (first half of step 5) | Not supported. The model understands clearing and declines it |
+| More reasoning would change the choice | Not supported, on one completed episode |
+| Gathered materials need a use before clearing has a purpose | Supported, with a condition. The use has to pay inside the stay under the goal the model adopts |
+| The farm alone has a low ceiling | Supported |
+| The objective leaves the goal to the model | Not supported. The model reads it as a task to earn money by Spring 6. Every other row depends on this one, and no episode since November 25 has varied the objective |
+
+**What this does not show.**
+
+- Whether a different objective would change play. Nothing here varied it.
+- Whether the money reading comes from the sentence about earning or from what the model already expects of a farming game.
+- Variance. There are two medium episodes with summaries and one completed high-effort episode.
+- The reasoning itself. A summary is the provider's account, and 20% to 30% of calls returned none.
+
+**The quest journal.** The game gives a new player a list of objectives in its journal from the first morning. The observation carries no quest data and the instructions state that the journal has no action, so the model has less than a player here. This was read in the config and the mod source and was not run.
+
+**A correction.** The [long-move series](#five-episodes-with-long-moves-december-7) shipped 14, 14, 14, 14 and 15 parsnips, which is 71 and not 70. Its results table and the roadmap gave 70, and both now read 71. `self_chosen_play.py` gives 71.
+
+Evidence: the response events of `runs/20261208-farm-viewport-summaries-1`, `runs/20261209-farm-viewport-summaries-2`, `runs/20261209-farm-viewport-high-1` and `runs/20261209-farm-viewport-high-2`. The readers worked from scratch transcripts of those events (turn, day, time, energy, summary, action, plan changes and step edits), which were not kept and can be rebuilt from the traces. The measure rows come from `self_chosen_play.py --series` over the five completed episodes of December 8 and 9. The survey that followed this audit is in [related_work.md](related_work.md#free-play-and-guidance-how-agents-are-kept-finding-goals-surveyed-december-9-2026).
+
+#### The opening decision under four objectives (December 9)
+
+**What was asked.** The [audit](#audit-of-november-27-to-december-9-with-the-summaries-read-in-full-december-9) found that the model reads the objective as a task to earn money by Spring 6 and writes its parsnip plan on the first turn. This replay asked whether the wording of the objective changes that first plan. The owner chose the wording of the third form and set a ceiling of $5.
+
+**Method.** The opening request of `runs/20261209-farm-viewport-summaries-2` was sent 80 times, 20 in each of four forms, interleaved. The script rebuilt the recorded request with the current code and checked that it matched before anything was sent, and a comparison of the four instruction texts showed that each form differs from the recorded one in its objective sentences alone. Reasoning summaries were requested. It cost $0.018499595, and all 80 replies completed with one action, a move toward the gift chest or the door.
+
+| Form | What changed in the objective |
+| --- | --- |
+| As recorded | Nothing |
+| No money sentence | "The farm earns money by selling what it grows." removed |
+| Money and order | That sentence replaced by "You have two aims for the farm. One is to earn money by selling what it grows. The other is to make the farm neat and organized, by clearing the overgrown ground and gathering the materials that clearing leaves." |
+| No stated end | "through the end of Spring 6" removed |
+
+**Results.** The measures were named before the run. Every plan and step was read, and a keyword count over the same text agrees with the read.
+
+| Of 20 replies | As recorded | No money sentence | Money and order | No stated end |
+| --- | ---: | ---: | ---: | ---: |
+| Plan names clearing or gathering apart from making room to plant | 0 | 0 | 20 | 0 |
+| A step for clearing or gathering | 0 | 0 | 20 | 0 |
+| Plan names some other use of time, such as exploring or "remaining time" | 0 | 7 | 10 | 0 |
+| Plan names selling, shipping or income | 19 | 3 | 19 | 18 |
+| Plan names Spring 6 | 18 | 18 | 19 | 0 |
+| Summaries that state a goal of money, of the 16 or 17 returned | 9 | 0 | 1 | 2 |
+| Summaries that call the goal unclear or unspecified | 0 | 3 | 0 | 0 |
+
+- **A stated aim of order put clearing into every opening plan.** All 20 replies wrote a step such as "Clear weeds and debris, gather materials, and ship valuable drops." Every one placed it after planting, in words such as "use remaining time" or "as energy allows".
+- **The model folds order into money.** Most of the 20 replies plan to sell the materials (two speak only of selling "harvests"), and one step names organizing. The guidance sentence that materials can be sold through the bin is the likely source.
+- **The money reading comes from the money sentence.** Without it no summary stated a goal of money and three called the goal unclear. Selling fell from 19 plans to 3.
+- **The parsnip plan does not come from the money sentence.** Without it all 20 replies still planned the parsnips first. Seven plans added a vague use of the rest of the time, such as "explore the farm" or "use remaining days productively", and none named clearing.
+- **Removing the end changed the horizon and nothing else.** No plan named Spring 6, and the plans read "then sell the harvest". None added an activity.
+
+**What this does not show.** This is the first turn of an episode and not play. The audit found that the model often reverses a mid-day intention on the next call, so whether a written clearing step is carried out is unknown. All 80 replies share one opening state. Twenty replies a form show a difference of 0 against 20 clearly and cannot rank 7 against 10. The third form changes two things at once, a second aim and the phrase "two aims", so the replay cannot say which wording did the work.
+
+Evidence: [runs/20261209-objective-replay](runs/20261209-objective-replay/design.json), with one row per reply in `responses.jsonl`, the budget in `result.json` and a copy of its script.
 
 ## Findings that changed the agent
 
