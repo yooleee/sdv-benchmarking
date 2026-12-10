@@ -112,9 +112,14 @@ TILE_FACTS = (
 # The order a day's entry is shown in, whatever order its counts first appeared.
 FACT_ORDER = ("day", "items", "money_change", *(name for name, _ in TILE_FACTS), "refills", "action_results")
 # Agreed with the owner on December 3, 2026. It names what changed and never what
-# remains, which would be the evaluator's measure of work left undone.
+# remains, which would be the evaluator's measure of work left undone. The item labels
+# were "gained" and "lost" until December 10, 2026. An episode read planted seeds and
+# shipped parsnips as losses ("I've lost 14 parsnips due to shipping issues"), so the
+# labels now say what was counted and the guide says that leaving is not losing.
 FACTS_GUIDE = ("The notebook includes observed, a count for each day of what the game runner saw change "
-               "after your actions. You cannot edit it. items counts each item gained and lost by name, "
+               "after your actions. You cannot edit it. items counts, by name, how many of each item entered "
+               "and left your inventory. An item leaves when it is planted, shipped, eaten or dropped, so a "
+               "count under left_inventory is not a loss. "
                "money_change is the change in money, tilled, planted, watered and crops_removed count "
                "tiles that changed in that way, refills counts the times an item's water_left rose, and "
                "action_results counts the game's own reports. It records what changed and says nothing "
@@ -218,7 +223,8 @@ def observation_guide(move_radius=MOVE_RADIUS, observation_mode=None):
         modes = COVERAGE_MODES[observation_mode]
     coverage = COVERAGE_GUIDE.format(modes=modes)
     if move_radius == MOVE_TO_VIEW:
-        return coverage + " A move can target any listed tile, including one far from the farmer."
+        return (coverage + " A move can target any listed tile, including one far from the farmer. "
+                "A place that is not listed is reached in several moves.")
     return (coverage + f" A move's dx and dy must each be within -{move_radius} to {move_radius} "
             "even when more distant tiles are visible.")
 
@@ -734,6 +740,10 @@ def view(raw):
         if item.get("WaterLeft") is not None:
             slot["water_left"] = item["WaterLeft"]
         inventory.append(slot)
+    # Counted here so the model need not count empty entries on every turn. A player sees
+    # the same thing at a glance on the toolbar. On December 9, 2026 an episode spent about
+    # 275 turns failing to harvest and pick up with every slot filled, and was told nothing.
+    free_slots = sum(1 for slot in inventory if slot["name"] is None)
     if coverage is not None:
         visible = dict(sorted(visible.items(), key=lambda entry: (entry[0][1], entry[0][0])))
     return {"year": game["Year"], "season": game["Season"], "day": game["DayOfMonth"],
@@ -741,7 +751,7 @@ def view(raw):
             "position": [x, y], "facing": DIRECTIONS[player["FacingDirection"]],
             "health": player["Health"], "energy": player["Stamina"], "money": player["Money"],
             "selected_slot": player["CurrentInventory"]["Index"],
-            "inventory": inventory,
+            "inventory": inventory, "free_slots": free_slots,
             "menu": {k: menu[k] for k in menu_fields if menu.get(k) is not None},
             "tiles": [{"position": list(pos), **data} for pos, data in visible.items()],
             **({"coverage": coverage} if coverage is not None else {})}
@@ -939,9 +949,13 @@ def validate(response, state, *, decision_world=None, schemas=SCHEMAS, allowed_a
             # "three" is spelled out because recorded episodes were sent that wording.
             limit = "three" if move_radius == MOVE_RADIUS else move_radius
             raise ValueError(f"Move offsets must each be within {limit} tiles.")
-        if (dx, dy) == (0, 0) or not any(
-                tile["position"] == [x + dx, y + dy] for tile in state["tiles"]):
-            raise ValueError("Move must target a different listed tile or exit.")
+        # Two messages since December 10, 2026. One message covered both cases, and an
+        # episode aimed 45 moves at the farmhouse from out of its view without learning why.
+        if (dx, dy) == (0, 0):
+            raise ValueError("A move must target a different tile.")
+        if not any(tile["position"] == [x + dx, y + dy] for tile in state["tiles"]):
+            raise ValueError("That tile is not in the current observation. A move can only target a "
+                             "listed tile, so a far place takes several moves.")
         if decision_world is not None and not any(
                 tile["position"] == [x + dx, y + dy] for tile in decision_world["tiles"]):
             raise ValueError("Move target was not listed in the decision observation.")
@@ -1487,7 +1501,7 @@ def add_facts(observed, line, before):
                  if isinstance(value, dict) else value) for key, value in entry.items()}
     for name, change in line.get("items", {}).items():
         counts = new.setdefault("items", {}).setdefault(name, {})
-        direction = "gained" if change > 0 else "lost"
+        direction = "entered_inventory" if change > 0 else "left_inventory"
         counts[direction] = counts.get(direction, 0) + abs(change)
     if "money" in line:
         new["money_change"] = new.get("money_change", 0) + line["money"] - before["money"]

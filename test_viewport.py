@@ -169,6 +169,19 @@ class MovementTests(unittest.TestCase):
             pilot.validate(response("move", dx=5, dy=0, current_plan=None), world,
                            move_radius=pilot.MOVE_TO_VIEW)
 
+    def test_a_refused_move_says_whether_the_tile_was_out_of_view_or_the_farmers_own(self):
+        # On December 9 and 10, 2026 an episode aimed 45 moves at the farmhouse from out of
+        # its view. One message covered that and a move to the farmer's own tile, and the
+        # model stated the rule one day and broke it 13 times the next. The refusal is what
+        # the model reads, so each cause now has its own words.
+        world = pilot.view(viewport_raw())
+        with self.assertRaisesRegex(ValueError, "not in the current observation.*several moves"):
+            pilot.validate(response("move", dx=5, dy=0, current_plan=None), world,
+                           move_radius=pilot.MOVE_TO_VIEW)
+        with self.assertRaisesRegex(ValueError, "^A move must target a different tile\\.$"):
+            pilot.validate(response("move", dx=0, dy=0, current_plan=None), world,
+                           move_radius=pilot.MOVE_TO_VIEW)
+
     def test_a_numeric_move_radius_is_enforced_and_named_in_the_refusal(self):
         # A number other than three is a per-axis limit of its own. The refusal the
         # model reads must state the limit actually in force.
@@ -224,7 +237,7 @@ class MovementTests(unittest.TestCase):
         self.assertTrue(default.endswith(
             "A move's dx and dy must each be within -3 to 3 even when more distant tiles are visible."))
         lifted = pilot.episode_instructions(features, "viewport", move_radius=pilot.MOVE_TO_VIEW)
-        self.assertTrue(lifted.endswith("A move can target any listed tile, including one far from the farmer."))
+        self.assertTrue(lifted.endswith("A move can target any listed tile, including one far from the farmer. A place that is not listed is reached in several moves."))
         self.assertNotIn("-3 to 3", lifted)
         # Apart from the move sentence, only the coverage sentence differs (next test).
         both = "viewport follows the camera, radius3 covers at most three tiles in each direction from the farmer."
@@ -887,7 +900,7 @@ class ConsumerTests(unittest.TestCase):
             start = json.loads(trace.read_text().splitlines()[0])
         self.assertEqual(start["move_radius"], "view")
         self.assertTrue(start["instructions"].endswith(
-            "A move can target any listed tile, including one far from the farmer."))
+            "A move can target any listed tile, including one far from the farmer. A place that is not listed is reached in several moves."))
 
     def test_the_request_asks_for_a_reasoning_summary_only_when_the_setting_is_given(self):
         # Scenario: the provider returns a summary of the model's reasoning only when the

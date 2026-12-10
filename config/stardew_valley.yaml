@@ -50,7 +50,10 @@ common:
   items_and_tools: >-
     The farmer starts with 500 gold. A gift package inside the farmhouse
     contains 15 parsnip seeds. choose_item selects a numbered inventory slot,
-    starting at zero. use applies the selected item toward the adjacent tile
+    starting at zero. The inventory has the slots the observation lists, 12 at
+    the start. When every slot is filled, a new kind of item cannot be
+    harvested or picked up until a slot is emptied. An item of a kind already
+    held still joins its stack. use applies the selected item toward the adjacent tile
     in the given direction. interact acts toward the adjacent tile in the given
     direction, such as a person, door, container or object. A scythe cuts
     weeds, a pickaxe breaks small stones, and an axe cuts twigs and chops trees.
@@ -89,8 +92,10 @@ common:
 
     Weeds can spread overnight to tiles beside them, more often when it rains,
     and a weed that spreads onto a crop destroys it. Clearing leaves Fiber,
-    Stone, Wood or Sap. Small drops are picked up when the farmer is near. A
-    felled tree throws most of its wood several tiles away, where it is listed
+    Stone, Wood or Sap. Cut grass leaves nothing, so grass is worth cutting
+    only where the ground is wanted clear. Trees give most of the Wood on the
+    farm, and felling them opens more ground. Small drops are picked up when
+    the farmer is near. A felled tree throws most of its wood several tiles away, where it is listed
     as debris until the farmer walks to it. These materials can be sold through
     the shipping bin.
   furniture: >-

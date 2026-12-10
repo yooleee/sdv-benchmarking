@@ -708,7 +708,7 @@ class PreflightTests(unittest.TestCase):
         directory = self.root / "preflight"
         opening = json.loads((directory / farm.OPENING).read_text())
         self.assertTrue(opening["instructions"].endswith(
-            "A move can target any listed tile, including one far from the farmer."))
+            "A move can target any listed tile, including one far from the farmer. A place that is not listed is reached in several moves."))
         # Nothing the model is sent may still state a three-tile move limit. The first
         # long-move episode carried one in the guidance text and never moved further.
         # This preflight observes in radius3 mode, whose view does reach three tiles, so

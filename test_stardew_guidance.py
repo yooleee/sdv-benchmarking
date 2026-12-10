@@ -123,6 +123,22 @@ class GuidanceObjectiveTests(unittest.TestCase):
         for word in ("should", "must be cleared", "need to", "remember"):
             self.assertNotIn(word, clearing)
 
+    def test_the_guidance_states_what_the_first_two_aim_episode_had_to_guess(self):
+        # The episode of December 9 and 10 lost about 275 turns to a full inventory it was
+        # never told about, and made 104 scythe swings on grass expecting hay. The owner
+        # added that grass leaves nothing and that trees give Wood and open ground. Each
+        # sentence states a fact a player learns from the screen, and none tells the
+        # model what to do.
+        common = StardewGuidance.load().common
+        for sentence in ("The inventory has the slots the observation lists, 12 at the start.",
+                         "When every slot is filled, a new kind of item cannot be harvested or picked up "
+                         "until a slot is emptied.",
+                         "An item of a kind already held still joins its stack.",
+                         "Cut grass leaves nothing, so grass is worth cutting only where the ground is wanted clear.",
+                         "Trees give most of the Wood on the farm, and felling them opens more ground."):
+            with self.subTest(sentence=sentence):
+                self.assertIn(sentence, common)
+
     def test_another_move_reach_cannot_be_requested_from_a_config_that_fixes_it(self):
         # A frozen YAML copy beside an older run states three tiles in its own words.
         # It still loads as recorded. Asking it for another reach must fail loudly,

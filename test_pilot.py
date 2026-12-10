@@ -414,8 +414,9 @@ class PilotTests(unittest.TestCase):
         self.assertNotIn("observed,", off)
         self.assertEqual(on, off + (
             " The notebook includes observed, a count for each day of what the game runner saw change after "
-            "your actions. You cannot edit it. items counts each item gained and lost by name, money_change is "
-            "the change in money, tilled, planted, watered and crops_removed count tiles that changed in that "
+            "your actions. You cannot edit it. items counts, by name, how many of each item entered and left "
+            "your inventory. An item leaves when it is planted, shipped, eaten or dropped, so a count under "
+            "left_inventory is not a loss. money_change is the change in money, tilled, planted, watered and crops_removed count tiles that changed in that "
             "way, refills counts the times an item's water_left rose, and action_results counts the game's own "
             "reports. It records what changed and says nothing about what is left to do."))
 
@@ -459,9 +460,9 @@ class PilotTests(unittest.TestCase):
             self.assertEqual(json.dumps(observed), earlier)
             observed = later
         self.assertEqual(observed, [
-            {"day": 1, "items": {"Parsnip Seeds": {"gained": 15, "lost": 2}}, "tilled": 1, "planted": 2, "watered": 2,
+            {"day": 1, "items": {"Parsnip Seeds": {"entered_inventory": 15, "left_inventory": 2}}, "tilled": 1, "planted": 2, "watered": 2,
              "refills": 1},
-            {"day": 5, "items": {"Parsnip": {"gained": 1, "lost": 1}}, "crops_removed": 1,
+            {"day": 5, "items": {"Parsnip": {"entered_inventory": 1, "left_inventory": 1}}, "crops_removed": 1,
              "action_results": {"shipped": 1}},
             {"day": 6, "money_change": 35}])
         # Keys are shown in one fixed order, whatever order the changes arrived in.
@@ -528,15 +529,15 @@ class PilotTests(unittest.TestCase):
             items = entry.get("items", {}).values()
             found = {**{name: entry.get(name, 0) for name in ("tilled", "planted", "watered", "crops_removed",
                                                               "money_change", "refills")},
-                     "gained": sum(item.get("gained", 0) for item in items),
-                     "lost": sum(item.get("lost", 0) for item in items),
+                     "gained": sum(item.get("entered_inventory", 0) for item in items),
+                     "lost": sum(item.get("left_inventory", 0) for item in items),
                      "reports": sum(entry.get("action_results", {}).values())}
             self.assertEqual(found, recount, f"day {day}")
         # Known from the episode: 15 seeds taken and 10 planted on Spring 1, 10 parsnips
         # harvested and shipped on Spring 5, and 350g paid on the morning of Spring 6.
-        self.assertEqual(by_day[1], {"day": 1, "items": {"Parsnip Seeds": {"gained": 15, "lost": 10}},
+        self.assertEqual(by_day[1], {"day": 1, "items": {"Parsnip Seeds": {"entered_inventory": 15, "left_inventory": 10}},
                                      "tilled": 10, "planted": 10, "watered": 10})
-        self.assertEqual(by_day[5], {"day": 5, "items": {"Parsnip": {"gained": 10, "lost": 10}}, "watered": 3,
+        self.assertEqual(by_day[5], {"day": 5, "items": {"Parsnip": {"entered_inventory": 10, "left_inventory": 10}}, "watered": 3,
                                      "crops_removed": 10, "action_results": {"shipped": 1}})
         self.assertEqual(by_day[6], {"day": 6, "money_change": 350, "watered": 3})
 
@@ -641,7 +642,7 @@ class PilotTests(unittest.TestCase):
         both = close(listed, [1, 2], 5, 1, upto=5)
         self.assertEqual(json.dumps(listed), seen)
         def day(number, count):
-            return {"day": number, "items": {"Parsnip Seeds": {"lost": count}}, "planted": count}
+            return {"day": number, "items": {"Parsnip Seeds": {"left_inventory": count}}, "planted": count}
         # Step 1 was open over turns 1 to 5 and step 2 over turns 3 to 5.
         self.assertEqual([step["observed_while_open"] for step in both["closed"]], [[day(1, 5)], [day(1, 3)]])
         # The stamp equals the day's facts counted over the same lines, by the same function.
@@ -902,6 +903,20 @@ class PilotTests(unittest.TestCase):
         self.assertEqual([e["turn"] for e in events if "map_image" in e], [2])
         self.assertEqual([e["rejected"] for e in events if e["event"] == "rejected"], ["A menu is open."])
         game.map_png.assert_called_once()
+
+    def test_the_observation_counts_the_empty_inventory_slots(self):
+        # On December 9, 2026 an episode filled all 12 slots, then spent about 275 turns
+        # failing to harvest and to pick up drops, with nothing to tell it why. A player
+        # sees the full toolbar at a glance. The count is of empty slots only: a filled
+        # slot can still take more of the item it holds.
+        raw = json.loads(Game().observe())
+        held = len(raw["Player"]["Inventory"])
+        self.assertEqual(pilot.view(raw)["free_slots"], 0)
+        raw["Player"]["Inventory"] += [{"Name": None, "Quantity": None}, {"Name": "Fiber", "Quantity": 9},
+                                       {"Name": None, "Quantity": None}]
+        world = pilot.view(raw)
+        self.assertEqual(world["free_slots"], 2)
+        self.assertEqual(len(world["inventory"]), held + 3)
 
     def test_can_level_survives_projection_even_when_unselected_and_empty(self):
         raw = json.loads(Game().observe())

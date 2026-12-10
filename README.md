@@ -14,7 +14,7 @@ This is a research harness for one model, not a benchmark. Training, a second mo
 
 Stardew Valley runs locally with [SMAPI](https://smapi.io/) and a patched build of the [StarDojo mod](https://weihaotan.github.io/StarDojo/docs/index.html). The mod exposes game state and accepts commands over a local TCP socket. One loop in [pilot.py](pilot.py) repeats five steps:
 
-1. **Observe.** Pause the game clock and read the state. The runner reduces it to nearby tiles, inventory, the open menu and status.
+1. **Observe.** Pause the game clock and read the state. The runner reduces it to nearby tiles, inventory, the open menu and status. The inventory comes with `free_slots`, the number of empty slots, because a full inventory blocks harvesting and picking up and the game's own message for it does not reach the runner.
 2. **Build the request.** The request holds the current world, a notebook, and any guidance hints that match what is visible. The notebook is the model's only memory, because each request is independent. It holds a plan, four findings, the last five action results and an optional map of tiles seen so far.
 3. **Decide.** The model must answer with exactly one of eight actions: `move`, `choose_item`, `use`, `interact`, `choose_option`, `open_map`, `close_menu` or `wait`.
 4. **Validate and execute.** The runner observes again and rejects the action if the state changed or the arguments are invalid. Otherwise it sends the command and waits for the game and camera to settle.
@@ -118,7 +118,7 @@ A paid run refuses to start unless the preflight passed under exactly the curren
 | `--tile-links` / `--no-tile-links` | Attach observed tiles and their later changes to findings | On when findings are enabled |
 | `--steps` / `--no-steps` | Keep a list of steps apart from the plan. A step can be added or closed, not reworded | Off |
 | `--step-log` / `--no-step-log` | Receive the runner's record of the last 100 actions, in place of the last five results | Off |
-| `--observed-facts` / `--no-observed-facts` | Receive the runner's count for each day of what changed after the model's actions | Off |
+| `--observed-facts` / `--no-observed-facts` | Receive the runner's count for each day of what changed after the model's actions. Items are counted as `entered_inventory` and `left_inventory` (named `gained` and `lost` before December 10, 2026) | Off |
 | `--close-facts` / `--no-close-facts` | Show on each closed step the runner's count of what changed while it was open | Off |
 | `--plan-interval` / `--no-plan-interval` | Let the plan be replaced only on a day's first turn or 25 turns after it was last replaced | Off |
 
