@@ -52,8 +52,7 @@ common:
     contains 15 parsnip seeds. choose_item selects a numbered inventory slot,
     starting at zero. The inventory has the slots the observation lists, 12 at
     the start. When every slot is filled, a new kind of item cannot be
-    harvested or picked up until a slot is emptied. An item of a kind already
-    held still joins its stack. use applies the selected item toward the adjacent tile
+    harvested or picked up until a slot is emptied. use applies the selected item toward the adjacent tile
     in the given direction. interact acts toward the adjacent tile in the given
     direction, such as a person, door, container or object. A scythe cuts
     weeds, a pickaxe breaks small stones, and an axe cuts twigs and chops trees.

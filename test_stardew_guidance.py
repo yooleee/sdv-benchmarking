@@ -133,11 +133,14 @@ class GuidanceObjectiveTests(unittest.TestCase):
         for sentence in ("The inventory has the slots the observation lists, 12 at the start.",
                          "When every slot is filled, a new kind of item cannot be harvested or picked up "
                          "until a slot is emptied.",
-                         "An item of a kind already held still joins its stack.",
                          "Cut grass leaves nothing, so grass is worth cutting only where the ground is wanted clear.",
                          "Trees give most of the Wood on the farm, and felling them opens more ground."):
             with self.subTest(sentence=sentence):
                 self.assertIn(sentence, common)
+        # Removed on December 10, 2026. With one Parsnip held and no slot free, 19 harvests
+        # did nothing, because a crop of another quality keeps a stack of its own. The
+        # model had reasoned from this sentence that the harvest should work.
+        self.assertNotIn("still joins its stack", common)
 
     def test_another_move_reach_cannot_be_requested_from_a_config_that_fixes_it(self):
         # A frozen YAML copy beside an older run states three tiles in its own words.
