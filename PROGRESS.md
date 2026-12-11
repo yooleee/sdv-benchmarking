@@ -1175,11 +1175,75 @@ Evidence: [runs/20261209-objective-replay](runs/20261209-objective-replay/design
 | Items lost reads as a loss | The labels are `entered_inventory` and `left_inventory`, and the instructions say that an item leaves when it is planted, shipped, eaten or dropped, so the count is not a loss |
 | Grass was cut for a drop it does not give (the owner's addition) | The guidance states that cut grass leaves nothing and is worth cutting only where the ground is wanted clear, and that trees give most of the Wood on the farm and felling them opens more ground. Grass can give hay once a silo is built, which the model cannot do, so the text leaves that out |
 
-The changes apply to every condition from now on, so a later episode differs from this one in them. None has been tried in play. Every earlier preflight stops matching.
+The changes apply to every condition from now on, so a later episode differs from this one in them. None had been tried in play when this was written, and the [second episode](#the-second-episode-with-two-aims-with-the-fixes-december-10) tried them. Every earlier preflight stops matching.
 
 **A picture of a finished farm is deferred.** The owner considered describing what a finished farm looks like, such as ground cleared for crops, and chose to wait until the town and crafting exist. Fences, paths and buildings give the idea something to refer to.
 
 Evidence: [runs/20261209-farm-viewport-order-1](runs/20261209-farm-viewport-order-1/metrics.json) with its trace in `episode.jsonl`. The measure rows come from `self_chosen_play.py --series`. The readers worked from scratch transcripts of the response events, one for each game day, which were not kept and can be rebuilt from the trace.
+
+#### The second episode with two aims, with the fixes (December 10)
+
+One episode with the `money_and_order` objective and the four fixes of December 10, on a new preflight. Everything else matched the first episode with two aims. The owner approved a fresh ceiling and the runner was given $12.
+
+| | Two aims, first episode | Two aims, with the fixes |
+| --- | ---: | ---: |
+| Model calls | 2,288 | 1,983 |
+| Cost | $9.46 | $8.11 |
+| Parsnips shipped | 15 | 15 |
+| Money gained | 1,315g | 1,514g |
+| Bedtimes | 13:40 to 22:00 | 16:10 to 20:20 |
+| Lowest energy at bed | 108 | 108.5 |
+| Clearing uses | 686 | 569 |
+| Trees chopped | 4 | 9 |
+| Days with another mechanic after the task | 3 | 3 |
+| Rejected actions | 53 | 23 |
+| Refusals of a move to an unlisted tile | 45 | 19 |
+
+The preflight's opening request differed from the earlier one only in the new guidance sentences, the `free_slots` field and the capture identifier. Six readers each read one game day in full with a neutral brief, and 27 of their quotations were checked against the trace by turn number. All matched.
+
+**The play repeated.** The model cleared on all six days, held both aims in its plans throughout and shipped every parsnip. It shipped through the stay this time. Money rose on the mornings of Spring 3, 4, 5, 6 and 7, where the first episode shipped nothing until Spring 5.
+
+**Trees were the difference in what it cleared.** It chopped nine trees against four, and shipped 195 Wood against 140. Its plans reversed on trees inside one day. On Spring 3 a plan read "avoiding energy-heavy tree felling" and a later one read "finish accessible tree stumps when energy allows".
+
+**How the fixes held.**
+
+| Fix | What the episode showed |
+| --- | --- |
+| Grass and trees sentences | Held. The model repeated that grass gives nothing and cut it for neatness: "it won't give me any materials but it'll make things look neat" |
+| Item labels | Held. No reader found the model saying that an item had vanished from its inventory. Its mentions of loss were about drops it failed to pick up, or about giving up materials by shipping them |
+| Move refusal | Held in part. Refusals fell from 45 to 19. Nearly every one was a long move toward the shipping bin, and the refusal usually ended that attempt to ship. The model made the several shorter moves only some of the time |
+| Full inventory | The model read `free_slots` and spoke of a full inventory in 390 of 1,412 summaries. The inventory still governed the episode, as below |
+
+**The inventory was full from the evening of Spring 2 to the end.** Each trip to the bin freed one slot and the next new kind of item filled it within a turn or two. A Spring Shirt, Mixed Seeds, an Acorn and a Maple Seed held four slots for the whole stay and were never shipped. The model went to bed on the last night with 14 Fiber and 9 Stone unshipped. Its belief about stacking flipped for days. On Spring 3 it wrote "I can't pick up more Fiber if I already have it" and 38 turns later "there's room for 8 more fiber items". The full inventory also decided what it cleared. On Spring 6 it chopped no tree because "my inventory is already full of wood, which wouldn't get picked up", while it held no Wood.
+
+**One guidance sentence was wrong and cost the harvest about 50 calls.** The fix of December 10 said that an item of a kind already held still joins its stack. On Spring 5 the model freed one slot and picked one parsnip. The next 19 attempts on ripe crops did nothing, with a Parsnip held and no slot free. The model had reasoned from the sentence at turn 1400: "Since I have no free slots, I could harvest stacks of the same kind despite that." It tried its facing, its position, the tool in hand and an empty hand before it guessed the inventory at turn 1441. It shipped the one parsnip, picked another into the freed slot, and the next 11 joined that stack with no slot free. This fits two qualities of parsnip that do not stack together.
+
+**The money confirms a second quality.** The mod sends only a name and a quantity for each item, so quality cannot be read from the trace. It can be worked out from the money. On every day without parsnips, the overnight gain equals the shipped materials at their base prices to the gold (110g, 174g, 351g and 36g in this episode, 80g in the first). On Spring 5 the materials account for 310g of the 843g gained, which leaves 533g for 15 parsnips. Fifteen at the normal price of 35g would bring 525g. The only mix of 35g, 43g and 52g that gives 533g is 14 normal and one silver. The first parsnip picked was the one that would not stack, so it was the silver one. The first episode gives 541g for 15 parsnips by the same sum, which is 13 normal and two silver. The prices are from knowledge of the game and not from the trace, and the exact match on five other days supports them.
+
+**The sentence was removed on December 10.** The guidance no longer says that an item already held joins its stack. The observation still does not show quality.
+
+**Other things the readers found.**
+
+- The model stated false beliefs about its energy. It wrote "I have no energy left" near 180 of 270 and "but I'm out of energy" at 258. Several early bedtimes followed such statements.
+- About 50 calls on the first morning went to walking in and out of the farmhouse door before it took the seeds from the package.
+- About 50 calls on Spring 2 went to one stump it was unsure it had removed.
+- It raised planting the Mixed Seeds on four days and never did it.
+- It wrote of "the user" as the source of its aims throughout.
+- Much of its reasoning went to working out when the plan could next be edited.
+
+**Reading.** The two-aim objective produced the same full days twice, so the change in play is not one episode's luck. It is still one further mechanic pursued by nearest target. What limited this episode was carrying capacity and the walk to the bin, not the goal.
+
+**What this does not show.**
+
+- More than one repeat. There are two episodes.
+- The quality of an item as the game holds it. It is worked out from the money and was not read.
+- Whether the farm ended neater. The measure counts swings and not the state of the ground.
+- The reasoning itself. About 29% of calls returned no summary.
+- The readers were given the instructions of the earlier preflight, which lack the four new sentences. Their reports quote the trace and do not depend on those sentences.
+
+**Spending.** This episode cost $8.106665275 of a $12 ceiling, on its own ledger. The total recorded is about $23.46.
+
+Evidence: [runs/20261210-farm-viewport-order-fixed-1](runs/20261210-farm-viewport-order-fixed-1/metrics.json) with its trace in `episode.jsonl`, on the preflight [runs/20261210-farm-preflight-viewport-order-fixed](runs/20261210-farm-preflight-viewport-order-fixed/result.json). The measure rows come from `self_chosen_play.py --series`. The readers worked from scratch transcripts of the trace, one for each game day, which were not kept and can be rebuilt from it.
 
 ## Findings that changed the agent
 
