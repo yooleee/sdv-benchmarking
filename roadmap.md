@@ -121,7 +121,38 @@ The owner made these decisions after an [audit](PROGRESS.md#audit-of-november-27
 
 *Run on December 9 and 10.* The replay put a clearing step into all 20 opening plans under the two-aim objective and into none under the recorded one ([results](PROGRESS.md#the-opening-decision-under-four-objectives-december-9)). One farm episode with that objective then cleared on every day, stayed up until evening, shipped 15 parsnips and 488 other items and earned 1,315g, for $9.46 and 2,288 calls ([results](PROGRESS.md#the-first-episode-with-two-aims-december-9-and-10)). It is one episode. It also exposed three faults, the largest being that a full inventory gives the model no sign ([issue](issues.md#observations-and-feedback)). Episodes with no stated aim were approved to follow and have not run. The three faults were fixed on December 10, with a sentence on grass and trees that the owner added. A second episode with the fixes repeated the play on December 10: clearing on every day, 15 parsnips, 1,514g, for $8.11 and 1,983 calls ([results](PROGRESS.md#the-second-episode-with-two-aims-with-the-fixes-december-10)). The grass, label and refusal fixes held. The inventory stayed full from Spring 2 and governed what was cleared and shipped, and one new guidance sentence on stacking was wrong in play.
 
-What follows the probe is not yet decided. The audit's recommendation is the town and shop with a longer stay, with the game's quest journal and a wider record of what the model has done considered there.
+What follows the probe was decided on December 10 and is set out in the next section.
+
+### Decided on December 10, 2026: fewer calls, then crafting, then the town
+
+The owner agreed this order on December 10. It is a plan. Each unit still needs its own plan and go-ahead, and each mod edit, game launch and paid call needs its own approval.
+
+**Why crafting comes before the town.** In the second two-aim episode the inventory was full from the evening of Spring 2 and decided what was cleared and shipped. A chest gives gathered Wood a use the model already has a reason for. Crafting on the farm is also one change against a baseline that exists, while the town changes the areas, the shop, the stay and the cost together. Faults in crafting are then met before the town adds its own. This reopens the crafting half of step 5, which the decision of December 9 had set aside, because it now adds a mechanic and is no longer a refinement of the parsnip task.
+
+**Mod changes are accepted in principle.** The owner expects each new mechanic to need them and reviews each edit before it is made.
+
+**Stage 0. Fewer model calls for the same play.** In both two-aim episodes 61% of calls were a move or an item selection made directly before an acting call (1,367 of 2,235 and 1,199 of 1,960, counted from the traces). The training track's document reaches the same figure and estimates a saving of 40% to 50%, which is not measured. The owner named a lower cost per decision as a condition for a longer stay. Two forms were compared. In the first the model writes several inputs in one reply and the runner carries them out in order, stopping at the first unexpected result. In the second the model names a tool and a target tile and the runner chooses where to stand. The first is recommended for this track because every choice stays with the model and the rule on help needs no new ruling. The second is the row already in the Deferred table. Path-finding is not part of either, since a long move has used the game's pathfinder since December 7. The stage starts with a read-only design check. It ends with one six-day episode with two aims and no crafting, which measures the saving and becomes the baseline for Stage A. On December 10 the owner chose the first form, as a list of up to 4 inputs in which a tool use may repeat. It is built behind the `--input-list` setting of `farm_episode.py` and has not yet been run in the game.
+
+**Stage A. Crafting on the farm.**
+
+1. A read-only check of the mod's craft, place and store routes, and of the recipes a new player knows, read from the game's own data.
+2. A mod change: repair `craft` (the [audit of December 1](PROGRESS.md#the-mod-audit-december-1) lists its faults), show the known recipes with their ingredients, and show item quality, which also closes the open [stacking issue](issues.md#observations-and-feedback). A player sees all three.
+3. A scripted session with no model call: craft a chest, place it, store a stack and take it back. None of these routes has ever been run.
+4. A craft action in the runner, and guidance that states facts only. Nothing tells the model what to make.
+5. Two episodes on the same six days and the two-aim objective.
+
+Measures, fixed before the first episode: items crafted and placed, stacks stored, turns with a full inventory (812 in the second two-aim episode), materials shipped against materials kept, and at least 12 parsnips shipped.
+
+**Stage B. The town.**
+
+1. A read-only check of the shop routine and the route from the farm to the seed shop.
+2. A scripted session: walk to the shop, buy one packet of seeds, walk back and plant it.
+3. The areas on that route opened, and no others. The repeated-answer risk accepted for the farm and farmhouse is reviewed.
+4. The stay. The first town episodes keep six days, since the model starts with 500g and can reach the shop on Spring 1. The owner proposed either four more days, which is the time a bought parsnip takes to grow, or 15 days. The choice is made once Stage 0 has measured what a day costs.
+5. The quest journal, which needs a field from the mod and a check that its first quests fit the open areas.
+6. New measures and a new baseline, since money has no ceiling once seeds can be bought.
+
+**Not verified.** The starting recipes, the shop's hours and its prices are from memory of the game and are checked in the first unit of each stage. A day of two-aim play costs about $1.35 to $1.60 and takes about 38 minutes, from two episodes.
 
 ## Deferred
 
