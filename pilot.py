@@ -2160,7 +2160,9 @@ def summarize(events, stop_day=STOP_DAY):
                 if "notebook" in event:
                     days[previous["day"]]["last_notebook"] = event["notebook"]
                     days[previous["day"]]["last_note"] = event["notebook"].get("current_plan")
-                else:
+                # A later input of a list carries neither field: the notebook edit belongs
+                # to the reply and is recorded on the list's first input alone.
+                elif "note" in event:
                     days[previous["day"]]["last_note"] = event["note"]
             continue
         else:

@@ -1379,6 +1379,11 @@ class PilotTests(unittest.TestCase):
         # The replay follows several outcomes in one turn and shows each as its own frame.
         frames = [frame for frame in replay(events)["frames"] if frame.get("action")]
         self.assertEqual([frame["action"]["name"] for frame in frames][:4], ["move", "choose_item", "use", "use"])
+        # The end-of-episode summary reads the same events. On December 12 it raised a
+        # KeyError on a list's later inputs, which carry no notebook, and that error replaced
+        # the real reason an episode had stopped. Each input is counted as its own action.
+        day = pilot.summarize(events)["days"][1]
+        self.assertEqual((day["actions"]["move"], day["actions"]["choose_item"], day["actions"]["use"]), (1, 1, 2))
 
     def test_a_list_stops_and_tells_the_model_what_was_not_sent(self):
         # Three ways a list ends early. In each the runner sends nothing further, records
