@@ -146,7 +146,8 @@ def scene_worlds(raw, *, menu=False, modes=MODES):
 
 
 def request_preview(world, mode, guidance=None, *, call_limit=pilot.CALL_LIMIT, features=FEATURES,
-                    move_radius=pilot.MOVE_RADIUS, reasoning_summary=None, reasoning_effort="medium"):
+                    move_radius=pilot.MOVE_RADIUS, reasoning_summary=None, reasoning_effort="medium",
+                    input_list=False):
     """Build an unsent API payload with fresh, coverage-specific episode memory.
 
     Args:
@@ -164,6 +165,8 @@ def request_preview(world, mode, guidance=None, *, call_limit=pilot.CALL_LIMIT, 
             None for the recorded request, which asks for none.
         reasoning_effort: The reasoning effort the episode asks for. The default is the
             medium of the recorded comparisons.
+        input_list: Whether the episode offers do_in_order, which adds one tool and its
+            guide. The default is the recorded comparisons, which had neither.
     Returns:
         The actual text-only Responses request shape. No preview labels enter it.
     Why:
@@ -192,8 +195,9 @@ def request_preview(world, mode, guidance=None, *, call_limit=pilot.CALL_LIMIT, 
     inputs = {"turn": 1, "call_limit": call_limit, "world": deepcopy(world), "notebook": memory}
     if guidance is not None:
         pilot.apply_guidance(inputs, guidance)
-    return {**action_payload(inputs, instructions=pilot.episode_instructions(features, mode, guidance, move_radius),
-                            tools=pilot.model_tools(features), reasoning_effort=reasoning_effort,
+    return {**action_payload(inputs, instructions=pilot.episode_instructions(features, mode, guidance, move_radius,
+                                                                               input_list),
+                            tools=pilot.model_tools(features, input_list), reasoning_effort=reasoning_effort,
                             max_output_tokens=OUTPUT_LIMIT, reasoning_summary=reasoning_summary),
             "service_tier": "default"}
 

@@ -474,7 +474,8 @@ class TrialGuard:
 
 
 def prepare_arm(client, guard, directory, guidance, *, call_limit=pilot.CALL_LIMIT, features=FEATURES,
-                move_radius=pilot.MOVE_RADIUS, reasoning_summary=None, reasoning_effort="medium"):
+                move_radius=pilot.MOVE_RADIUS, reasoning_summary=None, reasoning_effort="medium",
+                input_list=False):
     """Capture an actual paused opening and real map request without model calls.
 
     Args:
@@ -489,6 +490,8 @@ def prepare_arm(client, guard, directory, guidance, *, call_limit=pilot.CALL_LIM
         move_radius: The move limit of that episode, which its instructions state.
         reasoning_summary: The reasoning summary that episode asks the provider for, or None.
         reasoning_effort: The reasoning effort that episode asks for.
+        input_list: Whether that episode offers do_in_order, so the saved opening request
+            has the tool and the guide its first turn will send.
     Returns:
         The opening request, plus local map-image evidence stored on disk.
     Why:
@@ -504,7 +507,7 @@ def prepare_arm(client, guard, directory, guidance, *, call_limit=pilot.CALL_LIM
         opening = comparison.request_preview(world, client.observation_mode, guidance, call_limit=call_limit,
                                              features=features, move_radius=move_radius,
                                              reasoning_summary=reasoning_summary,
-                                             reasoning_effort=reasoning_effort)
+                                             reasoning_effort=reasoning_effort, input_list=input_list)
         write_json(directory / "opening-raw.json", raw)
         write_json(directory / "opening.request.json", opening)
     client.open_map()

@@ -331,6 +331,19 @@ class ProtocolTests(unittest.TestCase):
             with self.assertRaisesRegex(TrialError, "different protocol"):
                 farm.verified_preflight(recorded, order)
 
+    def test_the_input_list_is_a_recorded_setting_and_needs_its_own_preflight(self):
+        # Scenario: the list of inputs (December 11, 2026) adds a tool and a guide to the
+        # request. The default must stay one input a reply, the protocol must name the
+        # setting, and a preflight made without the list must not start an episode with it.
+        default, listed = farm.protocol(), farm.protocol(input_list=True)
+        self.assertEqual((default["input_list"], listed["input_list"]), (False, True))
+        self.assertEqual({k: v for k, v in listed.items() if k != "input_list"},
+                         {k: v for k, v in default.items() if k != "input_list"})
+        with TemporaryDirectory() as tmp:
+            recorded = make_preflight(Path(tmp) / "recorded")
+            with self.assertRaisesRegex(TrialError, "different protocol"):
+                farm.verified_preflight(recorded, listed)
+
     def test_no_participant_text_states_three_tiles_when_the_limit_is_lifted(self):
         # The situational hints reach the model on later turns, so the opening request
         # cannot show them. Every piece of participant text is read here instead.
@@ -819,6 +832,35 @@ class PreflightTests(unittest.TestCase):
         self.assertEqual(start["protocol"]["farm_aim"], "money_and_order")
         self.assertIn("You have two aims for the farm.", start["instructions"])
 
+    def test_a_preflight_with_the_input_list_saves_the_opening_its_episode_sends(self):
+        # Scenario: the preflight and the live runner each build the opening request. Both
+        # must offer do_in_order and carry its guide, or an episode would be reviewed
+        # with one set of tools and played with another. Without the flag neither appears.
+        self.assertTrue(self.preflight(MapGame(), input_list=True)[0])
+        directory = self.root / "preflight"
+        opening = json.loads((directory / farm.OPENING).read_text())
+        self.assertEqual(opening["tools"][0]["name"], pilot.LIST_ACTION)
+        self.assertTrue(opening["instructions"].endswith(pilot.LIST_GUIDE))
+        self.assertEqual(farm.check(directory, input_list=True)["preflight"], "matches the current protocol")
+        with self.assertRaisesRegex(TrialError, "different protocol"):
+            farm.check(directory)
+        plain = farm.opening_request(json.loads(opening["input"]), pilot.episode_instructions(farm.FEATURES, farm.MODE))
+        self.assertNotIn(pilot.LIST_ACTION, [tool["name"] for tool in plain["tools"]])
+        self.assertNotIn("do_in_order", plain["instructions"])
+        sent = []
+        def reply(request):
+            sent.append(json.loads(request.content))
+            return httpx2.Response(401, json={"error": {"message": "offline", "type": "invalid_request_error"}})
+        with patch.object(httpx2.HTTPTransport, "handle_request", side_effect=reply), \
+                redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            farm.run_episode(self.root / "episode", directory, "5", input_list=True,
+                             runtime=FakeRuntime(self.profile, game=MapGame()), key="offline-not-a-key")
+        self.assertEqual(len(sent), 1)
+        self.assertEqual((sent[0]["instructions"], sent[0]["tools"]), (opening["instructions"], opening["tools"]))
+        start = json.loads((self.root / "episode/episode.jsonl").read_text().splitlines()[0])
+        self.assertTrue(start["input_list"])
+        self.assertTrue(start["protocol"]["input_list"])
+
     def test_an_exit_that_validation_accepts_fails_the_preflight_without_being_taken(self):
         # If the boundary rule were broken, the preflight must report it and must not walk the
         # farmer off the farm to find out.
@@ -923,6 +965,15 @@ class CommandTests(unittest.TestCase):
         with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as stop:
             farm.main(["check", "--objective", "fun"])
         self.assertEqual(stop.exception.code, 2)
+
+    def test_the_input_list_flag_is_off_unless_given_and_the_check_names_it(self):
+        # Scenario: the owner reads the check before approving a paid run, so it must say
+        # whether the model may send several inputs in one reply.
+        for flags, expected in (([], False), (["--input-list"], True)):
+            output = io.StringIO()
+            with self.subTest(flags=flags), redirect_stdout(output):
+                self.assertEqual(farm.main(["check", *flags]), 0)
+                self.assertIs(json.loads(output.getvalue())["input_list"], expected)
 
     def test_a_paid_run_cannot_start_without_a_ceiling_a_preflight_and_an_output(self):
         # argparse exits with status 2 when a required argument is missing. No default may

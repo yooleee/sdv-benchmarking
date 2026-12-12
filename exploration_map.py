@@ -259,7 +259,10 @@ def replay(events):
                 movement = memory.record_outcome(action["name"], action["args"], e["state"], turn)
             frame(e["state"], turn, "After" if kind == "observed" else "Rejected", movement)
             frames[-1]["action"] = action
-            pending, action = None, None
+            # A reply can hold a list of inputs since December 11, 2026, each with its own
+            # dispatch and outcome under one turn. The turn stays open after an outcome so
+            # the next input can follow. A rejection always ends its turn.
+            pending, action = (turn if kind == "observed" else None), None
         elif kind == "finish":
             frame(e["state"], frames[-1]["turn"] if frames else 0, "Finish")
     if not frames:

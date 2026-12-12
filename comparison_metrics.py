@@ -109,11 +109,18 @@ def measure(events):
     events = list(events)
     requests = {e["turn"]: e for e in events if e["event"] == "request"}
     responses = {e["turn"]: e for e in events if e["event"] == "response"}
-    dispatched = {e["turn"]: e for e in events if e["event"] == "dispatch"}
-    observed = {e["turn"]: e for e in events if e["event"] == "observed"}
+    # An action is keyed by (turn, input). Since December 11, 2026 one reply can hold a
+    # list of inputs, each recorded under the reply's turn with "input" counting from 1.
+    # An event without that field is a single action and takes input 1, so every earlier
+    # trace keeps the keys, and the results, it had when a turn held one action.
+    def action_key(event):
+        return event["turn"], event.get("input", 1)
+
+    dispatched = {action_key(e): e for e in events if e["event"] == "dispatch"}
+    observed = {action_key(e): e for e in events if e["event"] == "observed"}
     complete = sum(e.get("status") == "completed" for e in responses.values())
-    moves = {t: e for t, e in dispatched.items() if e["action"] == "move"}
-    resolved = set(moves) & set(observed) & set(requests)
+    moves = {k: e for k, e in dispatched.items() if e["action"] == "move"}
+    resolved = {k for k in set(moves) & set(observed) if k[0] in requests}
     no_displacement, loops, crossings = 0, 0, 0
     path = []
     planted, watered = set(), set()
@@ -132,11 +139,21 @@ def measure(events):
             positions.add((state["location"], *state["position"]))
         if kind == "rejected" or (kind == "dispatch" and event["action"] != "move"):
             path = []
-        if kind != "observed" or turn not in requests or turn not in dispatched:
+        if kind != "observed" or turn not in requests or action_key(event) not in dispatched:
             continue
-        before, after = requests[turn]["input"]["world"], event["state"]
+        acted = action_key(event)
+        # A list's first input starts from the observation the model saw. Each later one
+        # starts from where the input before it ended. A missing earlier outcome leaves
+        # nothing to compare with, so that input is skipped and not guessed at.
+        if acted[1] == 1:
+            before = requests[turn]["input"]["world"]
+        elif (turn, acted[1] - 1) in observed:
+            before = observed[turn, acted[1] - 1]["state"]
+        else:
+            continue
+        after = event["state"]
         crossings += before["location"] != after["location"]
-        if turn in resolved:
+        if acted in resolved:
             a = (before["day"], before["location"], *before["position"])
             b = (after["day"], after["location"], *after["position"])
             no_displacement += a[1:] == b[1:]
@@ -146,7 +163,7 @@ def measure(events):
                     and path[0] != path[1] and path[0][:2] == path[1][:2]):
                 loops += 1
                 path = [b]
-        if dispatched[turn]["action"] == "use" and (before["day"], before["location"]) == (after["day"], after["location"]):
+        if dispatched[acted]["action"] == "use" and (before["day"], before["location"]) == (after["day"], after["location"]):
             old_tiles = {tuple(t["position"]): t for t in before["tiles"]}
             for tile in after["tiles"]:
                 xy = tuple(tile["position"])

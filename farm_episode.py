@@ -149,7 +149,7 @@ def guidance(move_radius=pilot.MOVE_RADIUS, farm_aim=RECORDED_FARM_AIM):
 
 
 def protocol(mode=MODE, features=FEATURES, move_radius=pilot.MOVE_RADIUS, reasoning_summary=None,
-             reasoning_effort=REASONING, farm_aim=RECORDED_FARM_AIM):
+             reasoning_effort=REASONING, farm_aim=RECORDED_FARM_AIM, input_list=False):
     """
     Return the farm-stage settings together with fingerprints of every input file.
 
@@ -168,6 +168,9 @@ def protocol(mode=MODE, features=FEATURES, move_radius=pilot.MOVE_RADIUS, reason
         farm_aim: One of FARM_AIMS. Names the objective's sentence on what the farm is
             for. It changes the instructions, so it is part of the protocol. The default
             is the sentence of every farm-stage episode through December 9, 2026.
+        input_list: Whether the model may send several inputs in one reply with
+            do_in_order. It adds a tool and a guide to the request, so it is part of
+            the protocol. Off in every episode through December 10, 2026.
 
     Returns:
         A JSON-safe dict. Raises TrialError if the mode is unknown, or if the mod build
@@ -195,7 +198,8 @@ def protocol(mode=MODE, features=FEATURES, move_radius=pilot.MOVE_RADIUS, reason
     return {"stage": "farm", "model": MODEL, "observation_mode": mode, "reasoning": reasoning_effort,
             "reasoning_summary": reasoning_summary,
             "max_output_tokens": OUTPUT_LIMIT, "stop_day": STOP_DAY, "end_day": END_DAY,
-            "allowed_areas": list(AREAS), "move_radius": move_radius, "call_limit": CAP, "seconds": SECONDS,
+            "allowed_areas": list(AREAS), "move_radius": move_radius, "input_list": input_list,
+            "call_limit": CAP, "seconds": SECONDS,
             "audit_seconds": AUDIT_SECONDS, "memory": asdict(features), "display": comparison.DISPLAY,
             "guidance": "yaml_farm_only", "farm_aim": farm_aim, "config_sha256": file_hash(CONFIG), "pyyaml": yaml.__version__,
             "pricing": {"checked_date": "2026-11-17", "usd_per_million": RATES, "context_limit": CONTEXT_LIMIT},
@@ -205,7 +209,8 @@ def protocol(mode=MODE, features=FEATURES, move_radius=pilot.MOVE_RADIUS, reason
             "source_sha256": {name: file_hash(PROJECT / name) for name in SOURCES}}
 
 
-def opening_request(inputs, instructions, features=FEATURES, reasoning_summary=None, reasoning_effort=REASONING):
+def opening_request(inputs, instructions, features=FEATURES, reasoning_summary=None, reasoning_effort=REASONING,
+                    input_list=False):
     """
     Build the request body the episode sends for a given model input.
 
@@ -215,6 +220,7 @@ def opening_request(inputs, instructions, features=FEATURES, reasoning_summary=N
         features: Memory settings of the episode, which decide the tools' memory fields.
         reasoning_summary: The reasoning summary the episode asks for, or None.
         reasoning_effort: The reasoning effort the episode asks for.
+        input_list: Whether the episode offers do_in_order among its tools.
 
     Returns:
         The Responses API body as a dict, including the service tier.
@@ -224,7 +230,7 @@ def opening_request(inputs, instructions, features=FEATURES, reasoning_summary=N
         it with the one saved by the preflight. Building it in one function means they
         compare like with like.
     """
-    return {**action_payload(inputs, instructions=instructions, tools=pilot.model_tools(features),
+    return {**action_payload(inputs, instructions=instructions, tools=pilot.model_tools(features, input_list),
                              reasoning_effort=reasoning_effort, max_output_tokens=OUTPUT_LIMIT,
                              reasoning_summary=reasoning_summary),
             "service_tier": "default"}
@@ -264,7 +270,7 @@ def verified_preflight(directory, settings):
 
 
 def opening_check(reference, directory, instructions, features=FEATURES, reasoning_summary=None,
-                  reasoning_effort=REASONING):
+                  reasoning_effort=REASONING, input_list=False):
     """
     Return a check that the episode's first request equals the preflight's.
 
@@ -285,7 +291,7 @@ def opening_check(reference, directory, instructions, features=FEATURES, reasoni
         costs nothing.
     """
     def check(inputs):
-        actual = opening_request(inputs, instructions, features, reasoning_summary, reasoning_effort)
+        actual = opening_request(inputs, instructions, features, reasoning_summary, reasoning_effort, input_list)
         write_json(directory / "opening.request.json", actual)
         compared = []
         for body in (reference, actual):
@@ -331,7 +337,7 @@ def carried_spending(path, ceiling):
 
 def run_episode(output, preflight, ceiling_usd, *, mode=MODE, features=FEATURES, carry_in=None, runtime=None,
                 key=None, move_radius=pilot.MOVE_RADIUS, reasoning_summary=None, reasoning_effort=REASONING,
-                farm_aim=RECORDED_FARM_AIM):
+                farm_aim=RECORDED_FARM_AIM, input_list=False):
     """
     Launch the game, play one paid farm-stage episode and write its evidence.
 
@@ -366,7 +372,7 @@ def run_episode(output, preflight, ceiling_usd, *, mode=MODE, features=FEATURES,
         open, result.json and metrics.json are written on every exit path, because an
         interrupted episode is evidence too and its spending must be carried forward.
     """
-    settings = protocol(mode, features, move_radius, reasoning_summary, reasoning_effort, farm_aim)
+    settings = protocol(mode, features, move_radius, reasoning_summary, reasoning_effort, farm_aim, input_list)
     text = guidance(move_radius, farm_aim)
     reference = verified_preflight(preflight, settings)
     try:
@@ -391,7 +397,7 @@ def run_episode(output, preflight, ceiling_usd, *, mode=MODE, features=FEATURES,
     write_json(output / "protocol.json", {"protocol": settings, "ceiling_usd": str(ceiling),
                "carry_in_usd": str(carry), "carry_in_source": None if carry_in is None else str(carry_in),
                "preflight": str(preflight)})
-    instructions = pilot.episode_instructions(features, mode, text, move_radius)
+    instructions = pilot.episode_instructions(features, mode, text, move_radius, input_list)
     trace = output / "episode.jsonl"
     started, outcome, reason = stamp(), "interrupted", None
     try:
@@ -406,8 +412,8 @@ def run_episode(output, preflight, ceiling_usd, *, mode=MODE, features=FEATURES,
                     reasoning_effort=reasoning_effort, max_output_tokens=OUTPUT_LIMIT, budget=budget,
                     check_state=guard,
                     check_opening=opening_check(reference, output, instructions, features, reasoning_summary,
-                                                reasoning_effort),
-                    stop_day=STOP_DAY, allowed_areas=AREAS, move_radius=move_radius,
+                                                reasoning_effort, input_list),
+                    stop_day=STOP_DAY, allowed_areas=AREAS, move_radius=move_radius, input_list=input_list,
                     reasoning_summary=reasoning_summary,
                     metadata={"protocol": settings})
             finally:
@@ -629,7 +635,7 @@ def boundary_fixture(client, guard, move_radius=pilot.MOVE_RADIUS):
 
 
 def run_preflight(output, *, mode=MODE, features=FEATURES, runtime=None, move_radius=pilot.MOVE_RADIUS,
-                  reasoning_summary=None, reasoning_effort=REASONING, farm_aim=RECORDED_FARM_AIM):
+                  reasoning_summary=None, reasoning_effort=REASONING, farm_aim=RECORDED_FARM_AIM, input_list=False):
     """
     Launch the game without any model call and record whether the protocol's setup works.
 
@@ -654,7 +660,7 @@ def run_preflight(output, *, mode=MODE, features=FEATURES, runtime=None, move_ra
         actions dispatch, that a declined dialogue is reported as it settles, that the
         area boundary holds on the real map and that the profile is restored afterwards.
     """
-    settings = protocol(mode, features, move_radius, reasoning_summary, reasoning_effort, farm_aim)
+    settings = protocol(mode, features, move_radius, reasoning_summary, reasoning_effort, farm_aim, input_list)
     text = guidance(move_radius, farm_aim)
     output.mkdir(parents=True, exist_ok=False)
     if runtime is None:
@@ -669,7 +675,7 @@ def run_preflight(output, *, mode=MODE, features=FEATURES, runtime=None, move_ra
                 guard = TrialGuard(client, runtime.check_focus, seconds=PREFLIGHT_SECONDS)
                 prepare_arm(client, guard, output / "opening", text, call_limit=CAP, features=features,
                             move_radius=move_radius, reasoning_summary=reasoning_summary,
-                            reasoning_effort=reasoning_effort)
+                            reasoning_effort=reasoning_effort, input_list=input_list)
                 write_json(output / "dialogue.json", dialogue_fixture(client, guard))
                 write_json(output / "boundary.json", boundary_fixture(client, guard, move_radius))
                 passed = True
@@ -691,7 +697,7 @@ def run_preflight(output, *, mode=MODE, features=FEATURES, runtime=None, move_ra
 
 
 def check(preflight=None, *, mode=MODE, features=FEATURES, move_radius=pilot.MOVE_RADIUS, reasoning_summary=None,
-          reasoning_effort=REASONING, farm_aim=RECORDED_FARM_AIM):
+          reasoning_effort=REASONING, farm_aim=RECORDED_FARM_AIM, input_list=False):
     """
     Verify the protocol's inputs offline and return a summary, with no game or model.
 
@@ -714,11 +720,12 @@ def check(preflight=None, *, mode=MODE, features=FEATURES, move_radius=pilot.MOV
         answers whether the pinned build is in place and whether an existing preflight
         still matches the code.
     """
-    settings = protocol(mode, features, move_radius, reasoning_summary, reasoning_effort, farm_aim)
+    settings = protocol(mode, features, move_radius, reasoning_summary, reasoning_effort, farm_aim, input_list)
     text = guidance(move_radius, farm_aim)
     summary = {"check": "passed", "paid_calls": 0, "observation_mode": mode, "call_limit": CAP, "stop_day": STOP_DAY,
                "reasoning_effort": reasoning_effort, "reasoning_summary": reasoning_summary,
-               "allowed_areas": list(AREAS), "move_radius": move_radius, "hours_limit": SECONDS / 3600,
+               "allowed_areas": list(AREAS), "move_radius": move_radius, "input_list": input_list,
+               "hours_limit": SECONDS / 3600,
                "farm_aim": farm_aim, "objective": text.objective,
                "memory": [name for name, on in asdict(features).items() if on],
                "estimate_at_cap_usd": str((ESTIMATE_USD_PER_CALL[mode] * CAP).quantize(Decimal("0.01"))),
@@ -727,8 +734,8 @@ def check(preflight=None, *, mode=MODE, features=FEATURES, move_radius=pilot.MOV
     if preflight is not None:
         reference = verified_preflight(preflight, settings)
         rebuilt = opening_request(json.loads(reference["input"]),
-                                  pilot.episode_instructions(features, mode, text, move_radius), features,
-                                  reasoning_summary, reasoning_effort)
+                                  pilot.episode_instructions(features, mode, text, move_radius, input_list),
+                                  features, reasoning_summary, reasoning_effort, input_list)
         if rebuilt != reference:
             raise TrialError("The preflight's opening request cannot be rebuilt from the current code.")
         summary["preflight"] = "matches the current protocol"
@@ -807,6 +814,10 @@ def main(argv=None):
                              help="which sentence on what the farm is for the objective carries "
                                   f"(default {RECORDED_FARM_AIM}, the wording through December 9, 2026). "
                                   "A run needs a preflight with the same value")
+        command.add_argument("--input-list", action="store_true",
+                             help=f"let the model send up to {pilot.INPUT_LIST_LIMIT} inputs in one reply, carried "
+                                  "out in order until something unexpected happens (default: one input a "
+                                  "reply). A run needs a preflight with the same value")
     args = parser.parse_args(argv)
     features = resolve_memory(args, parser, grid_default=True)
     try:
@@ -814,20 +825,23 @@ def main(argv=None):
             print(json.dumps(check(None if args.preflight is None else args.preflight.resolve(),
                                    mode=args.mode, features=features, move_radius=args.move_radius,
                                    reasoning_summary=args.reasoning_summary,
-                                   reasoning_effort=args.reasoning_effort, farm_aim=args.farm_aim), indent=2))
+                                   reasoning_effort=args.reasoning_effort, farm_aim=args.farm_aim,
+                                   input_list=args.input_list), indent=2))
             return 0
         if sys.platform != "darwin":
             parser.error("The game launch supports macOS only.")
         if args.command == "preflight":
             passed = run_preflight(args.output.resolve(), mode=args.mode, features=features,
                                    move_radius=args.move_radius, reasoning_summary=args.reasoning_summary,
-                                   reasoning_effort=args.reasoning_effort, farm_aim=args.farm_aim)
+                                   reasoning_effort=args.reasoning_effort, farm_aim=args.farm_aim,
+                                   input_list=args.input_list)
             print(f"Preflight {'passed' if passed else 'FAILED'}. Evidence: {args.output.resolve()}")
             return 0 if passed else 1
         outcome = run_episode(args.output.resolve(), args.preflight.resolve(), args.ceiling_usd, mode=args.mode,
                               features=features, move_radius=args.move_radius,
                               reasoning_summary=args.reasoning_summary,
                               reasoning_effort=args.reasoning_effort, farm_aim=args.farm_aim,
+                              input_list=args.input_list,
                               carry_in=None if args.carry_in is None else args.carry_in.resolve())
     except (TrialError, FileExistsError) as exc:
         print(f"Refused: {exc}", file=sys.stderr)

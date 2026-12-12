@@ -15,6 +15,8 @@ import unittest
 from unittest.mock import MagicMock, Mock, patch
 
 import pilot
+from comparison_metrics import measure
+from exploration_map import replay
 from baseline import request_action
 from parsnip import TrialError
 from pilot import run_pilot
@@ -69,6 +71,48 @@ class Game:
     def get_tile_info(self, x, y):
         assert not self.paused
         return json.dumps({"position": [x, y]})
+
+
+class FarmGame(Game):
+    """A strip of ground for lists of inputs: the farmer at 5,5, open ground east, a fixture at 7,5.
+
+    It stays in the farmhouse by name, because an episode must start there.
+
+    A move succeeds unless it targets a tile in blocked. A use costs 2 energy and changes
+    no tile, as a swing at a standing tree does. The tile at 7,5 holds a fixture, so a use
+    toward it is a swing at something. Every other tile is bare.
+    """
+
+    def __init__(self, blocked=()):
+        super().__init__()
+        self.position, self.slot, self.energy = [5, 5], 0, 270
+        self.blocked = [list(tile) for tile in blocked]
+
+    def observe(self):
+        raw = json.loads(super().observe())
+        raw["Player"].update(Position={"X": self.position[0], "Y": self.position[1]}, Stamina=self.energy,
+                             Inventory=[{"Name": "Hoe", "Quantity": 1}, {"Name": "Axe", "Quantity": 1}],
+                             CurrentInventory={"Index": self.slot})
+        raw["SurroundingsData"] = [{"position": [5, 5]}, {"position": [6, 5]}, {"position": [5, 6]},
+                                   {"position": [7, 5], "tile_properties": "", "furniture_at_tile": "Post"}]
+        return json.dumps(raw)
+
+    def move_offset(self, dx, dy):
+        assert not self.paused
+        self.actions.append(("move", dx, dy))
+        target = [self.position[0] + dx, self.position[1] + dy]
+        if target not in self.blocked:
+            self.position = target
+
+    def choose_item(self, slot):
+        assert not self.paused
+        self.actions.append(("choose_item", slot))
+        self.slot = slot
+
+    def use(self, direction):
+        assert not self.paused
+        self.actions.append(("use", direction))
+        self.energy -= 2
 
 
 def response(name, **args):
@@ -1191,6 +1235,183 @@ class PilotTests(unittest.TestCase):
                 for unseen in (1, 4):
                     with self.assertRaises(ValueError):
                         pilot.validate(response("move", dx=unseen, dy=0, current_plan=None), state)
+
+    def list_state(self):
+        """A farm observation with the farmer at 5,5 and the tiles east and south listed."""
+        raw = json.loads(Game().observe())
+        raw["Player"].update(Location="Farm", Position={"X": 5, "Y": 5})
+        raw["SurroundingsData"] = [{"position": [5, 5]}, {"position": [6, 5]}, {"position": [5, 6]}]
+        return pilot.view(raw)
+
+    def test_the_list_action_is_offered_only_when_asked_for(self):
+        # Every recorded condition must be sent the tools it was sent before, so the list
+        # is an addition behind a setting and changes nothing when the setting is off.
+        features = MemoryFeatures()
+        self.assertEqual(pilot.model_tools(features), pilot.TOOLS)
+        with_list = pilot.model_tools(features, input_list=True)
+        self.assertEqual(with_list[1:], pilot.TOOLS)
+        listed = with_list[0]
+        self.assertEqual(listed["name"], pilot.LIST_ACTION)
+        # One strict shape for each input, so a move without offsets cannot be written.
+        shapes = listed["parameters"]["properties"]["inputs"]["items"]["anyOf"]
+        self.assertEqual([shape["properties"]["action"]["enum"] for shape in shapes],
+                         [["move"], ["choose_item"], ["use"], ["interact"]])
+        for shape in shapes:
+            self.assertEqual(shape["required"], list(shape["properties"]))
+            self.assertFalse(shape["additionalProperties"])
+
+    def test_a_list_is_accepted_whole_and_its_first_input_is_checked_like_a_single_action(self):
+        # The first input is sent from the observation the model saw, so it meets the same
+        # rules as a single action. Later inputs cannot be judged yet and pass through.
+        state = self.list_state()
+        schemas = {t["name"]: t["parameters"]["properties"]
+                   for t in pilot.model_tools(MemoryFeatures(), input_list=True)}
+        inputs = [{"action": "move", "dx": 1, "dy": 0}, {"action": "choose_item", "slot_index": 0},
+                  {"action": "use", "direction": "right"}, {"action": "use", "direction": "right"}]
+        name, args, edit, dropped = pilot.validate(
+            response(pilot.LIST_ACTION, inputs=inputs, current_plan="Clear east."), state, schemas=schemas)
+        self.assertEqual((name, args, dropped), (pilot.LIST_ACTION, {"inputs": inputs}, []))
+        # The notebook fields are sent once for the whole list.
+        self.assertEqual(edit[0], "Clear east.")
+        self.assertEqual(pilot.split_input(inputs[0]), ("move", {"dx": 1, "dy": 0}))
+        # A later move to a tile that is not listed now is not refused here: by the time it
+        # is sent the farmer stands elsewhere and other tiles are listed.
+        later = [{"action": "move", "dx": 1, "dy": 0}, {"action": "move", "dx": 9, "dy": 0}]
+        pilot.validate(response(pilot.LIST_ACTION, inputs=later, current_plan=None), state, schemas=schemas)
+        for bad, reason in (
+                ([{"action": "move", "dx": 2, "dy": 0}], "not in the current observation"),
+                ([{"action": "choose_item", "slot_index": 40}], "Unknown inventory slot"),
+                ([], "1 to 4 inputs"),
+                (inputs + inputs[:1], "1 to 4 inputs"),
+                ([{"action": "close_menu"}], "only move, choose_item, use and interact"),
+                ([{"action": "move", "dx": 1}], "Wrong arguments for an input"),
+                ([{"action": "use", "direction": "north"}], "Unknown direction")):
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, reason):
+                pilot.validate(response(pilot.LIST_ACTION, inputs=bad, current_plan=None), state, schemas=schemas)
+
+    def test_a_later_input_is_checked_against_the_game_as_it_then_stands(self):
+        # check_action with no decision observation is what the turn loop calls for the
+        # second and later inputs. It applies the listed-tile and closed-exit rules to the
+        # live state alone.
+        state = self.list_state()
+        fields = pilot.LIST_INPUTS["move"]
+        pilot.check_action("move", {"dx": 0, "dy": 1}, fields, state)
+        with self.assertRaisesRegex(ValueError, "not in the current observation"):
+            pilot.check_action("move", {"dx": 3, "dy": 0}, fields, state)
+        state["tiles"].append({"position": [4, 5], "exit": "BusStop"})
+        with self.assertRaisesRegex(ValueError, "The exit to BusStop is closed"):
+            pilot.check_action("move", {"dx": -1, "dy": 0}, fields, state, allowed_areas=("Farm", "FarmHouse"))
+
+    def test_a_list_stops_only_on_a_result_the_model_could_not_have_counted_on(self):
+        # Each stop hands the choice back to the model. The cases come from recorded play:
+        # a swing at bare ground costs energy, so "nothing changed" alone misses it, and a
+        # swing at a standing tree leaves its tile unchanged and must be allowed to repeat.
+        before = {"day": 2, "location": "Farm", "position": [5, 5], "menu": {"type": "No Menu"}}
+
+        def after(**changed):
+            return {**before, **changed}
+
+        def use(facts, changed, **effects):
+            return {**effects, "target": {"position": [6, 5], "facts": facts, "changed": changed}}
+
+        move = {"dx": 1, "dy": 0}
+        tree = {"terrain": "StardewValley.TerrainFeatures.Tree", "tree": "grown", "static_passable": False}
+        bare = {"static_passable": True, "diggable": True}
+        for name, args, later, effects, expected in (
+                ("move", move, after(position=[6, 5]), {}, None),
+                ("move", move, after(), {}, "The move did not end on its target."),
+                ("move", move, after(position=[6, 6]), {}, "The move did not end on its target."),
+                ("move", move, after(position=[3, 9], location="FarmHouse"), {}, "The area changed."),
+                ("interact", {"direction": "right"}, after(day=3), use(bare, True), "The day changed."),
+                ("interact", {"direction": "right"}, after(menu={"type": "DialogueBox"}), use(bare, False),
+                 "A menu opened."),
+                ("choose_item", {"slot_index": 1}, after(), {"selected_slot": 1}, None),
+                ("use", {"direction": "right"}, after(), use(tree, False, energy=268), None),
+                ("use", {"direction": "right"}, after(), use(bare, True, energy=268), None),
+                ("use", {"direction": "right"}, after(), use(bare, False, energy=268),
+                 "The use met a tile with nothing on it and left it unchanged."),
+                ("use", {"direction": "right"}, after(), use(None, False, energy=268),
+                 "The use met a tile with nothing on it and left it unchanged."),
+                ("use", {"direction": "right"}, after(), use(tree, False, no_observed_change=True),
+                 "The use changed nothing.")):
+            with self.subTest(name=name, expected=expected):
+                self.assertEqual(pilot.list_stop(name, args, before, later, effects), expected)
+
+    def run_list(self, game, inputs, turns=2):
+        """Send one list on turn 1, then waits, and return the recorded events."""
+        events = []
+        decisions = [response(pilot.LIST_ACTION, inputs=inputs, current_plan="Clear east.")]
+        decisions += [response("wait", seconds=1, current_plan=None)] * (turns - 1)
+        run_pilot(game, Mock(side_effect=decisions), events.append, limit=turns, delay=lambda _: None,
+                  features=LOG_ON, input_list=True)
+        return events
+
+    def test_a_list_is_carried_out_in_order_under_one_turn(self):
+        # One model call, four inputs. Each input is its own dispatch and observed event
+        # so the readers of a trace still see single inputs. The notebook edit belongs to
+        # the reply, so only the first input carries it.
+        game = FarmGame()
+        inputs = [{"action": "move", "dx": 1, "dy": 0}, {"action": "choose_item", "slot_index": 1},
+                  {"action": "use", "direction": "right"}, {"action": "use", "direction": "right"}]
+        events = self.run_list(game, inputs)
+        self.assertEqual(game.actions, [("move", 1, 0), ("choose_item", 1), ("use", 1), ("use", 1)])
+        first_turn = [e for e in events if e.get("turn") == 1]
+        self.assertEqual([e["event"] for e in first_turn if e["event"] in ("request", "dispatch", "observed")],
+                         ["request"] + ["dispatch", "observed"] * 4)
+        sent = [e for e in first_turn if e["event"] == "dispatch"]
+        self.assertEqual([(e["action"], e["input"], e["inputs"]) for e in sent],
+                         [("move", 1, 4), ("choose_item", 2, 4), ("use", 3, 4), ("use", 4, 4)])
+        self.assertEqual(["notebook" in e for e in sent], [True, False, False, False])
+        self.assertEqual([e["input"] for e in first_turn if e["event"] == "observed"], [1, 2, 3, 4])
+        # The second swing at the post was allowed: its tile holds something.
+        self.assertFalse([e for e in events if e["event"] == "list_stopped"])
+        second = next(e for e in events if e["event"] == "request" and e["turn"] == 2)["input"]
+        self.assertEqual((second["world"]["position"], second["world"]["selected_slot"], second["world"]["energy"]),
+                         ([6, 5], 1, 266))
+        self.assertEqual([(line["turn"], line["action"]) for line in second["notebook"]["step_log"]],
+                         [(1, "move"), (1, "choose_item"), (1, "use"), (1, "use")])
+        # The two readers that once assumed one action for each turn. The metrics key an
+        # action by turn and input, so the move and both swings are each counted once.
+        measured = measure(events)
+        self.assertEqual((measured["request_attempts"], measured["moves_dispatched"], measured["moves_resolved"],
+                          measured["no_displacement"]), (2, 1, 1, 0))
+        self.assertEqual((measured["mechanics"]["use"]["dispatched"], measured["mechanics"]["use"]["resolved"]), (2, 2))
+        # The replay follows several outcomes in one turn and shows each as its own frame.
+        frames = [frame for frame in replay(events)["frames"] if frame.get("action")]
+        self.assertEqual([frame["action"]["name"] for frame in frames][:4], ["move", "choose_item", "use", "use"])
+
+    def test_a_list_stops_and_tells_the_model_what_was_not_sent(self):
+        # Three ways a list ends early. In each the runner sends nothing further, records
+        # why, and shows the model the unsent inputs in the words it wrote.
+        swing = {"action": "use", "direction": "right"}
+        for label, game, inputs, sent, reason in (
+                ("a move that went nowhere", FarmGame(blocked=[(6, 5)]),
+                 [{"action": "move", "dx": 1, "dy": 0}, swing, swing], 1, "The move did not end on its target."),
+                ("a later input the game no longer allows", FarmGame(),
+                 [{"action": "move", "dx": 1, "dy": 0}, {"action": "move", "dx": 3, "dy": 0}, swing], 1,
+                 "Input 2 was refused. That tile is not in the current observation. A move can only target "
+                 "a listed tile, so a far place takes several moves."),
+                ("a swing at bare ground", FarmGame(),
+                 [{"action": "use", "direction": "down"}, {"action": "use", "direction": "down"}], 1,
+                 "The use met a tile with nothing on it and left it unchanged.")):
+            with self.subTest(label):
+                events = self.run_list(game, inputs)
+                self.assertEqual(len(game.actions), sent)
+                stopped = [e for e in events if e["event"] == "list_stopped"]
+                self.assertEqual(stopped, [{"event": "list_stopped", "turn": 1, "reason": reason, "sent": sent,
+                                            "not_sent": inputs[sent:]}])
+                log = next(e for e in events if e["event"] == "request" and e["turn"] == 2)["input"]["notebook"]["step_log"]
+                self.assertEqual(log[-1], {"turn": 1, "day": 1, "time": 600, "list_stopped": reason,
+                                           "not_sent": inputs[sent:]})
+
+    def test_a_list_is_refused_unless_the_episode_offers_it(self):
+        # With the setting off the tool is not registered, so a reply that names it is an
+        # unknown action and costs one rejected turn, as any other would.
+        game, events = FarmGame(), []
+        decisions = [response(pilot.LIST_ACTION, inputs=[{"action": "use", "direction": "right"}], current_plan=None)]
+        run_pilot(game, Mock(side_effect=decisions), events.append, limit=1, delay=lambda _: None, features=LOG_ON)
+        self.assertEqual(game.actions, [])
+        self.assertEqual([e["rejected"] for e in events if e["event"] == "rejected"], ["Expected one registered action."])
 
     def test_area_boundary_refuses_only_exits_that_leave_the_allowed_areas(self):
         # The farm stage keeps the farmer on Farm and FarmHouse. The crossing between those two

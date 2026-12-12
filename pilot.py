@@ -96,6 +96,19 @@ LOG_GUIDE = ("The notebook includes step_log, a record of your last 100 actions 
              "the action was aimed at. no_observed_change means nothing visible changed, and target_facts "
              "then describes that tile. action_result, when present, is the game's own report of the "
              "outcome. A line with rejected is an action that was refused, with the reason.")
+# The name of the list action and the most inputs one list may hold (see LIST_INPUTS).
+LIST_ACTION = "do_in_order"
+INPUT_LIST_LIMIT = 4
+# Shown only when the episode offers do_in_order. The tool's own description states the
+# rules. This says how its results appear in the record the model reads, which the tool
+# description has no place for.
+LIST_GUIDE = (f"do_in_order carries out up to {INPUT_LIST_LIMIT} inputs from one reply, in the order given, "
+              "with no new observation between them. It suits inputs you can settle from the present "
+              "observation, such as walking to a tile, selecting a tool and using it, or several uses on "
+              "something that takes several hits. It counts as one turn. Your record of past actions shows "
+              "each input as its own entry under that turn. When a list stops early, an entry with "
+              "list_stopped gives the reason and not_sent lists the inputs that were not carried out. "
+              "Nothing in not_sent happens later unless you send it again.")
 # What happened is taken from game state and not from the model's notes. The survey of
 # December 2 found this the common guard in the harnesses that got furthest. The four
 # named tile changes are read from a step-log line's tile, which holds only the fields
@@ -316,7 +329,8 @@ def free_play_instructions(features, guidance=None):
     return model_instructions(guidance.objective, features, mechanics=guidance.common)
 
 
-def episode_instructions(features, observation_mode="legacy", guidance=None, move_radius=MOVE_RADIUS):
+def episode_instructions(features, observation_mode="legacy", guidance=None, move_radius=MOVE_RADIUS,
+                         input_list=False):
     """Build the same mode-specific instructions for previews and live episodes.
 
     Args:
@@ -325,6 +339,8 @@ def episode_instructions(features, observation_mode="legacy", guidance=None, mov
         guidance: Optional existing YAML treatment, separate from coverage mode.
         move_radius: The move limit the episode enforces (see observation_guide). The
             Legacy prompt never stated a limit and still does not.
+        input_list: Whether the episode offers do_in_order. Its guide is added last, so
+            the text before it is what an episode without the list is sent.
     Returns:
         The free-play prompt, with the coverage guide only for version three.
     Why:
@@ -344,6 +360,8 @@ def episode_instructions(features, observation_mode="legacy", guidance=None, mov
         instructions = instructions.replace("effects.target names the tile acted on",
                                             "effects.target names the intended adjacent tile")
         instructions += "\n\n" + observation_guide(move_radius, observation_mode)
+    if input_list:
+        instructions += "\n\n" + LIST_GUIDE
     return instructions
 
 
@@ -395,6 +413,33 @@ INTEGER = {"type": "integer"}
 DIR = {"type": "string", "enum": list(DIRECTIONS)}
 
 
+# Several inputs in one reply, since December 11, 2026. In the two episodes with two aims,
+# 61% of calls were a move or an item selection made directly before a tool use, and each
+# was a full model call. The list holds only inputs a player presses in a row without
+# reading the screen again. Menu actions are left out: a menu has to be read first.
+LIST_INPUTS = {"move": {"dx": INTEGER, "dy": INTEGER}, "choose_item": {"slot_index": INTEGER},
+               "use": {"direction": DIR}, "interact": {"direction": DIR}}
+# A tile with only these facts holds nothing a tool could act on.
+BARE_TILE_FACTS = frozenset({"static_passable", "diggable"})
+
+
+def list_input_schema():
+    """Return the schema of one entry of a do_in_order list: one shape for each allowed input.
+
+    Returns:
+        An anyOf of four strict object schemas. Each names its input in "action" and
+        carries exactly that input's own arguments.
+    Why:
+        One shape per input lets the provider's strict mode refuse a move without offsets
+        or a use without a direction before the reply reaches the runner. A single shape
+        with every argument nullable would accept both.
+    """
+    return {"anyOf": [
+        {"type": "object", "properties": {"action": {"type": "string", "enum": [name]}, **fields},
+         "required": ["action", *fields], "additionalProperties": False}
+        for name, fields in LIST_INPUTS.items()]}
+
+
 def tool(name, description, features=MemoryFeatures(), **fields):
     """Return a strict action schema with named game arguments and a nullable memory update."""
     if features.current_plan:
@@ -423,10 +468,22 @@ def tool(name, description, features=MemoryFeatures(), **fields):
                            "additionalProperties": False}}
 
 
-def model_tools(features):
-    """Return the game actions with only the writable memory fields of this condition."""
+def model_tools(features, input_list=False):
+    """Return the game actions with only the writable memory fields of this condition.
+
+    input_list adds do_in_order, which carries up to INPUT_LIST_LIMIT inputs in one reply.
+    It is off by default, so every recorded condition is offered the tools it was sent.
+    """
     action = partial(tool, features=features)
-    return [
+    listed = [action(
+        LIST_ACTION,
+        f"Carry out 1 to {INPUT_LIST_LIMIT} inputs in the order given, without a new observation between them. "
+        "Each entry is a move, choose_item, use or interact with that action's own arguments. "
+        "A move's offsets count from where you stand when that move begins. The list stops early, "
+        "and the rest is not sent, when an input is refused, a move does not end on its target, "
+        "a menu opens, the area or the day changes, or a use or interact changes nothing.",
+        inputs={"type": "array", "items": list_input_schema()})] if input_list else []
+    return listed + [
         action("move", "Walk to a listed tile, including an exit, using offsets dx,dy from your position.", dx=INTEGER, dy=INTEGER),
         action("choose_item", "Select a zero-based inventory slot.", slot_index=INTEGER),
         action("use", "Use the selected tool or item toward the adjacent tile.", direction=DIR),
@@ -934,14 +991,77 @@ def validate(response, state, *, decision_world=None, schemas=SCHEMAS, allowed_a
         except ValueError as exc:
             dropped.append({"field": "step_updates", "reason": str(exc), "proposed": step_edit})
             step_edit = None
+    menu = state["menu"]
+    if menu["type"] != "No Menu" and name not in ("choose_option", "close_menu", "wait"):
+        raise ValueError("A menu is open.")
+    if name == LIST_ACTION:
+        # Only the first input can be judged now. Each later one is judged by check_action
+        # against the game as it stands when its turn comes, which this state cannot show.
+        args = {"inputs": checked_inputs(args["inputs"])}
+        first, first_args = split_input(args["inputs"][0])
+        check_action(first, first_args, LIST_INPUTS[first], state, decision_world=decision_world,
+                     allowed_areas=allowed_areas, move_radius=move_radius)
+    else:
+        check_action(name, args, fields, state, decision_world=decision_world,
+                     allowed_areas=allowed_areas, move_radius=move_radius)
+    edit = None if plan is None and finding is None and step_edit is None else (plan, finding, step_edit)
+    return name, args, edit, dropped
+
+
+def checked_inputs(inputs):
+    """Check the shape of a do_in_order list and return it unchanged.
+
+    Args:
+        inputs: The model's list. Each entry should be {"action": name, ...that input's arguments}.
+    Returns:
+        The same list, once every entry names an allowed input with exactly its arguments.
+    Raises:
+        ValueError: When the list is empty, too long, or holds a malformed entry.
+    Why:
+        The provider's strict mode should already refuse these. The runner checks again
+        because a refused reply costs one turn, while a malformed input sent to the game
+        could do something the model did not ask for.
+    """
+    if not isinstance(inputs, list) or not 1 <= len(inputs) <= INPUT_LIST_LIMIT:
+        raise ValueError(f"A list holds 1 to {INPUT_LIST_LIMIT} inputs.")
+    for item in inputs:
+        if not isinstance(item, dict) or item.get("action") not in LIST_INPUTS:
+            raise ValueError("A list holds only move, choose_item, use and interact.")
+        if item.keys() != {"action", *LIST_INPUTS[item["action"]]}:
+            raise ValueError("Wrong arguments for an input in the list.")
+    return inputs
+
+
+def split_input(item):
+    """Return (action name, arguments) for one checked entry of a do_in_order list."""
+    return item["action"], {key: value for key, value in item.items() if key != "action"}
+
+
+def check_action(name, args, fields, state, *, decision_world=None, allowed_areas=None, move_radius=MOVE_RADIUS):
+    """Check one game action's arguments against the observed world, or raise ValueError.
+
+    Args:
+        name: The action, for example "move".
+        args: Its game arguments only, with any notebook fields already removed.
+        fields: The schema properties of those arguments.
+        state: The live observation the action would be sent from.
+        decision_world: The observation the model decided from, or None when the action
+            is a later input of a list and the model saw no observation of this moment.
+        allowed_areas: The only areas the episode may enter, or None for no limit.
+        move_radius: The most tiles a move may cover on each axis, or MOVE_TO_VIEW.
+    Returns:
+        None. The action is acceptable when nothing is raised.
+    Why:
+        These checks were the second half of validate. A list sends inputs the game has
+        changed under since the reply was written, so each must be checked again at the
+        moment it is sent, and one function keeps both moments to the same rules.
+    """
+    menu = state["menu"]
     for k, value in args.items():
         if fields[k] == INTEGER and type(value) is not int:
             raise ValueError("Expected an integer.")
         if fields[k] == DIR and value not in DIRECTIONS:
             raise ValueError("Unknown direction.")
-    menu = state["menu"]
-    if menu["type"] != "No Menu" and name not in ("choose_option", "close_menu", "wait"):
-        raise ValueError("A menu is open.")
     if name == "move":
         x, y = state["position"]
         dx, dy = args["dx"], args["dy"]
@@ -977,8 +1097,50 @@ def validate(response, state, *, decision_world=None, schemas=SCHEMAS, allowed_a
         entries = menu.get(options.get(menu["type"]), [])
         if not 1 <= args["index"] <= len(entries):
             raise ValueError("Choose a listed one-based option.")
-    edit = None if plan is None and finding is None and step_edit is None else (plan, finding, step_edit)
-    return name, args, edit, dropped
+
+
+def list_stop(name, args, before, after, effects):
+    """Say why a do_in_order list must end after this input, or return None to go on.
+
+    Args:
+        name: The input just carried out.
+        args: Its arguments.
+        before: The observation it was sent from.
+        after: The observation after it.
+        effects: Its observed effects, with the target described for a use or interact.
+    Returns:
+        A sentence for the model's log, or None when the next input may be sent.
+    Why:
+        The model wrote the list from one observation. Each rule names a result it could
+        not have counted on, so the choice of what to do next goes back to the model.
+        The runner only stops. It never corrects an input or picks another.
+
+        Recorded tool uses show why the last rule looks at the target tile. In the
+        episode of December 10 a swing at bare ground still cost energy, so only 9 of 654
+        uses were flagged as changing nothing, while 27 more hit an empty tile. A swing
+        at a tree that is not yet felled also leaves its tile unchanged, and that one
+        must be allowed to repeat. The two differ only in whether the tile holds anything.
+        A tool that cannot break what it hits is not caught, and the list's length bounds
+        that waste.
+    """
+    if after["day"] != before["day"]:
+        return "The day changed."
+    if after["location"] != before["location"]:
+        return "The area changed."
+    if after["menu"]["type"] != "No Menu":
+        return "A menu opened."
+    if name == "move":
+        x, y = before["position"]
+        if after["position"] != [x + args["dx"], y + args["dy"]]:
+            return "The move did not end on its target."
+    if name in ("use", "interact"):
+        if effects.get("no_observed_change"):
+            return f"The {name} changed nothing."
+        target = effects["target"]
+        bare = target["facts"] is None or set(target["facts"]) <= BARE_TILE_FACTS
+        if bare and target.get("changed") is False:
+            return f"The {name} met a tile with nothing on it and left it unchanged."
+    return None
 
 
 def empty_steps():
@@ -1715,7 +1877,7 @@ def paused_observation(client, turn, record, delay, *, timeout=30):
 
 def run_pilot(client, decide, record, *, limit=CALL_LIMIT, delay=time.sleep, map_archive=None, features=MemoryFeatures(),
               spend_limit=None, check_opening=None, guidance=None, check_state=None, stop_day=STOP_DAY,
-              allowed_areas=None, move_radius=MOVE_RADIUS):
+              allowed_areas=None, move_radius=MOVE_RADIUS, input_list=False):
     """Run one bounded free-play episode and return completed or budget_exhausted.
 
     client reads and acts on the game; decide makes one model request; record writes a trace
@@ -1724,6 +1886,7 @@ def run_pilot(client, decide, record, *, limit=CALL_LIMIT, delay=time.sleep, map
     allowed_areas limits the episode to the named areas (see validate and require_area).
     move_radius is the move limit validate enforces. The caller builds the instructions
     and must give episode_instructions the same value.
+    input_list accepts do_in_order (see run_agent). The caller must offer that tool.
     """
     # Spring has 28 days and the start check requires day 1, so the first possible stop is day 2.
     if type(stop_day) is not int or not 2 <= stop_day <= 28:
@@ -1732,18 +1895,23 @@ def run_pilot(client, decide, record, *, limit=CALL_LIMIT, delay=time.sleep, map
                      reached_goal=partial(calendar, stop_day=stop_day),
                      confirm_goal=partial(finish_morning, stop_day=stop_day), map_archive=map_archive, features=features,
                      spend_limit=spend_limit, check_opening=check_opening, guidance=guidance, check_state=check_state,
-                     allowed_areas=allowed_areas, move_radius=move_radius)
+                     allowed_areas=allowed_areas, move_radius=move_radius, input_list=input_list)
 
 
 def run_agent(client, decide, record, *, limit, delay, start_check, reached_goal, confirm_goal,
               gameplay_capture=None, map_archive=None, exploration=None, features=None, archive_gameplay=False,
               spend_limit=None, check_opening=None, guidance=None, check_state=None, allowed_areas=None,
-              move_radius=MOVE_RADIUS):
+              move_radius=MOVE_RADIUS, input_list=False):
     """Run one fresh decision history using the supplied start and completion checks.
 
     Both experiments share one paused observe/decide/validate/dispatch cycle.
     An optional capture returns a fresh PNG on the same paused observation.
     The evaluator never participates in action selection.
+
+    input_list accepts do_in_order, one reply that holds several inputs. They are carried
+    out in order under the reply's turn, each as its own dispatch and observed event. The
+    game runs between them, since no model call separates them. A turn stays one model
+    call, so the call limit, the plan interval and the step stamps count as before.
     """
     if not 1 <= limit <= MAX_CALL_LIMIT:
         raise ValueError(f"Call limit must be between 1 and {MAX_CALL_LIMIT}.")
@@ -1758,7 +1926,7 @@ def run_agent(client, decide, record, *, limit, delay, start_check, reached_goal
         exploration = ExplorationMap()
     elif not features.exploration_grid and exploration is not None:
         raise ValueError("Cannot supply an exploration map with exploration_grid disabled.")
-    schemas = {t["name"]: t["parameters"]["properties"] for t in model_tools(features)}
+    schemas = {t["name"]: t["parameters"]["properties"] for t in model_tools(features, input_list)}
     state = observe_ready(client, delay=delay)
     start_check(state)
     has_collision = any("static_passable" in tile for tile in state["tiles"])
@@ -1883,52 +2051,84 @@ def run_agent(client, decide, record, *, limit, delay, start_check, reached_goal
         # Read after the edit, from the runner's own stamps, so the trace holds each step whole.
         step_edits = step_changes(notebook, turn) if edit is not None and edit[2] else None
         notebook = observe_findings(notebook, state, turn)
-        action = {"turn": turn, "action": name, "args": args}
         written_memory = {key: value for key, value in notebook.items() if getattr(features, key)}
-        # Present only when an edit was dropped, so other traces keep their recorded shape.
-        # The trace keeps the proposed value. The model is told the field and reason only.
-        record({"event": "dispatch", **action, "notebook": written_memory,
-                **({"step_edits": step_edits} if step_edits else {}),
-                **({"dropped_edits": dropped} if dropped else {})})
-        action_started = time.monotonic()
-        after, details = dispatch(client, name, args, state, delay)
-        notebook = observe_findings(notebook, after, turn, before=state, action=name)
-        if exploration is not None:
-            exploration.record_outcome(name, args, after, turn)
-            exploration.observe(after, turn)
-        map_requested = name == "open_map"
-        effects = changes(state, after)
-        if name in ("use", "interact"):
-            effects = describe_target(effects, state, after, args["direction"])
-        record({"event": "observed", "turn": turn, "state": after, "effects": effects,
-                "action_ms": (time.monotonic() - action_started) * 1000, **details})
-        # After the observed event is written, so the trace shows where the farmer ended up.
-        require_area(after, allowed_areas)
-        if check_state is not None:
-            check_state(after, "after_dispatch")
-        # One line serves both the log and the facts, so the facts cannot count anything
-        # a log line would not show. The line is built even when the log itself is off.
-        line = (log_line(action, state, after, effects, details, dropped)
-                if features.step_log or features.observed_facts or features.close_facts else None)
-        if lines is not None:
-            # Not the whole observation: a Viewport world lists hundreds of tiles a turn.
-            lines.append((line, {"money": state["money"], "inventory": state["inventory"]}))
-            # After the action, so a step closed with the action that finished it shows that action.
-            notebook = {**notebook, "steps": stamp_closed_steps(notebook["steps"], lines, turn)}
-        if features.observed_facts:
-            observed = add_facts(observed, line, state)
-        if features.step_log:
-            history.append(line)
-        else:
-            # Settling is runner timing evidence, not model-facing action feedback.
-            history.append({**action, "effects": effects,
-                            **{key: value for key, value in details.items()
-                               if key not in ("camera_settle", "menu_settle")},
-                            **({"notebook_edit_dropped": [{"field": d["field"], "reason": d["reason"]} for d in dropped]}
-                               if dropped else {})})
-        if reached_goal(after, state["day"]):
-            return confirm_goal(client, after, record)
-        state = after
+        # A single action is a sequence of one, so both forms take the same path below.
+        listed = name == LIST_ACTION
+        sequence = [split_input(item) for item in args["inputs"]] if listed else [(name, args)]
+        # Why the list ended early, and how many of its inputs were sent before it did.
+        stopped, sent = None, 0
+        for index, (name, args) in enumerate(sequence):
+            if index:
+                # The first input was checked by validate against the observation the model
+                # saw. A later one is checked against the game as the earlier inputs left it.
+                try:
+                    check_action(name, args, LIST_INPUTS[name], state, allowed_areas=allowed_areas,
+                                 move_radius=move_radius)
+                except ValueError as exc:
+                    stopped = f"Input {index + 1} was refused. {exc}"
+                    break
+            action = {"turn": turn, "action": name, "args": args}
+            # The notebook was edited once, by the reply, so only its first input carries it.
+            # "input" is present only for a list, so other traces keep their recorded shape.
+            # Dropped edits are present only when an edit was dropped. The trace keeps the
+            # proposed value. The model is told the field and reason only.
+            record({"event": "dispatch", **action,
+                    **({"input": index + 1, "inputs": len(sequence)} if listed else {}),
+                    **({"notebook": written_memory,
+                        **({"step_edits": step_edits} if step_edits else {}),
+                        **({"dropped_edits": dropped} if dropped else {})} if index == 0 else {})})
+            action_started = time.monotonic()
+            after, details = dispatch(client, name, args, state, delay)
+            sent = index + 1
+            notebook = observe_findings(notebook, after, turn, before=state, action=name)
+            if exploration is not None:
+                exploration.record_outcome(name, args, after, turn)
+                exploration.observe(after, turn)
+            map_requested = name == "open_map"
+            effects = changes(state, after)
+            if name in ("use", "interact"):
+                effects = describe_target(effects, state, after, args["direction"])
+            record({"event": "observed", "turn": turn, **({"input": index + 1} if listed else {}),
+                    "state": after, "effects": effects,
+                    "action_ms": (time.monotonic() - action_started) * 1000, **details})
+            # After the observed event is written, so the trace shows where the farmer ended up.
+            require_area(after, allowed_areas)
+            if check_state is not None:
+                check_state(after, "after_dispatch")
+            # One line serves both the log and the facts, so the facts cannot count anything
+            # a log line would not show. The line is built even when the log itself is off.
+            line = (log_line(action, state, after, effects, details, dropped if index == 0 else [])
+                    if features.step_log or features.observed_facts or features.close_facts else None)
+            if lines is not None:
+                # Not the whole observation: a Viewport world lists hundreds of tiles a turn.
+                lines.append((line, {"money": state["money"], "inventory": state["inventory"]}))
+                # After the action, so a step closed with the action that finished it shows that action.
+                notebook = {**notebook, "steps": stamp_closed_steps(notebook["steps"], lines, turn)}
+            if features.observed_facts:
+                observed = add_facts(observed, line, state)
+            if features.step_log:
+                history.append(line)
+            else:
+                # Settling is runner timing evidence, not model-facing action feedback.
+                history.append({**action, "effects": effects,
+                                **{key: value for key, value in details.items()
+                                   if key not in ("camera_settle", "menu_settle")},
+                                **({"notebook_edit_dropped": [{"field": d["field"], "reason": d["reason"]}
+                                                              for d in dropped]} if dropped and index == 0 else {})})
+            if reached_goal(after, state["day"]):
+                return confirm_goal(client, after, record)
+            sent_from, state = state, after
+            if index + 1 < len(sequence):
+                stopped = list_stop(name, args, sent_from, after, effects)
+                if stopped:
+                    break
+        if stopped:
+            # The model is told what was not sent, in the words it wrote, so it can decide
+            # again from the next observation. The runner sends none of it later.
+            not_sent = [{"action": n, **a} for n, a in sequence[sent:]]
+            history.append({"turn": turn, **({"day": state["day"], "time": state["time"]} if features.step_log else {}),
+                            "list_stopped": stopped, "not_sent": not_sent})
+            record({"event": "list_stopped", "turn": turn, "reason": stopped, "sent": sent, "not_sent": not_sent})
     return "budget_exhausted"
 
 
@@ -2024,8 +2224,11 @@ def reasoning_summaries(response):
 def trace_episode(client, key, trace, *, features, horizon, spend_limit=None, check_opening=None,
                   reasoning_effort=REASONING_EFFORT, max_output_tokens=MAX_OUTPUT_TOKENS, metadata=None,
                   guidance=None, budget=None, check_state=None, stop_day=STOP_DAY, allowed_areas=None,
-                  move_radius=MOVE_RADIUS, reasoning_summary=None):
+                  move_radius=MOVE_RADIUS, reasoning_summary=None, input_list=False):
     """Play from the loaded save and return the outcome after flushing a new JSONL trace.
+
+    input_list offers do_in_order and accepts it (see run_agent). It is recorded in the
+    start event.
 
     The horizon goes into model inputs. A separate spending limit can end an experiment
     earlier. An optional opening check runs on the first paused input before inference.
@@ -2051,13 +2254,14 @@ def trace_episode(client, key, trace, *, features, horizon, spend_limit=None, ch
                       f"{s['location']} {s['position']}", flush=True)
         print(f"Trace: {trace}", flush=True)
         observation_mode = getattr(client, "observation_mode", "legacy")
-        instructions = episode_instructions(features, observation_mode, guidance, move_radius)
-        tools = model_tools(features)
+        instructions = episode_instructions(features, observation_mode, guidance, move_radius, input_list)
+        tools = model_tools(features, input_list)
         record({"event": "start", "memory_features": asdict(features), "model": MODEL, "limit": horizon, "instructions": instructions,
                 "tools": tools, "provider_transport": "openai_sdk_pooled",
                 "reasoning_effort": reasoning_effort, "reasoning_summary": reasoning_summary,
                 "max_output_tokens": max_output_tokens,
-                "observation_mode": observation_mode, "move_radius": move_radius, "stop_day": stop_day,
+                "observation_mode": observation_mode, "move_radius": move_radius, "input_list": input_list,
+                "stop_day": stop_day,
                 "allowed_areas": None if allowed_areas is None else list(allowed_areas),
                 **(metadata or {})})
         reason = None
@@ -2069,7 +2273,8 @@ def trace_episode(client, key, trace, *, features, horizon, spend_limit=None, ch
                 outcome = run_pilot(client, decide, record, limit=horizon, features=features,
                                     map_archive=trace.with_suffix(".map-images"), spend_limit=spend_limit,
                                     check_opening=check_opening, guidance=guidance, check_state=check_state,
-                                    stop_day=stop_day, allowed_areas=allowed_areas, move_radius=move_radius)
+                                    stop_day=stop_day, allowed_areas=allowed_areas, move_radius=move_radius,
+                                    input_list=input_list)
         except INTERRUPTIONS as exc:
             outcome = "interrupted"
             if not failure_recorded:
