@@ -1360,11 +1360,14 @@ def settle_menu(client, state, delay=time.sleep, *, stable_for=.3, timeout=2.0):
         state: Fresh observation from that barrier.
         delay: Waiting function, injectable with the clock for offline checks.
         stable_for: Seconds the reported menu must stay the same before returning.
-        timeout: Settling budget in seconds. Expiry raises TrialError.
+        timeout: Settling budget in seconds for a menu that keeps changing. Expiry
+            raises TrialError. Time in which no observation is available, such as a
+            fade or a scene playing on, is not part of it: observe_ready bounds that.
 
     Returns:
         (latest world, trace diagnostics). The world may still show the dialogue: some
         dialogues need a second press, and that is for the model to see and decide.
+        The diagnostics count the transitions waited through.
 
     Why:
         The game can keep reporting a dialogue for a moment after it was answered or
@@ -1380,10 +1383,12 @@ def settle_menu(client, state, delay=time.sleep, *, stable_for=.3, timeout=2.0):
     deadline = started + timeout
     unchanged_since = started
     observations = 1
+    transitions = 0
     while True:
         now = time.monotonic()
         diagnostics = {"wait_ms": round((now - started) * 1000, 2),
-                       "stable_interval_ms": stable_for * 1000, "observations": observations}
+                       "stable_interval_ms": stable_for * 1000, "observations": observations,
+                       "transitions": transitions}
         if now - unchanged_since >= stable_for:
             return state, {"status": "stable", **diagnostics}
         if now >= deadline:
@@ -1395,9 +1400,15 @@ def settle_menu(client, state, delay=time.sleep, *, stable_for=.3, timeout=2.0):
         try:
             fresh = observe(client)
         except ObservationUnavailable:
-            # A fade is a change in progress. Let it run and restart the stable interval.
-            client.resume_game()
+            # A fade, or a scene playing on, is not a menu that will not settle. It is
+            # waited out under observe_ready's own limit, and the budget for the menu
+            # starts again from the state that follows. Until December 2026 the time
+            # counted against this budget, which a scene of more than two seconds spent.
+            fresh = observe_ready(client, delay=delay)
+            transitions += 1
+            state = fresh
             unchanged_since = time.monotonic()
+            deadline = unchanged_since + timeout
             continue
         if fresh["menu"] != state["menu"]:
             unchanged_since = time.monotonic()

@@ -606,6 +606,29 @@ class DialogueGame(CameraGame):
         return json.dumps(raw)
 
 
+class SceneGame(DialogueGame):
+    """A dialogue whose dismissal is followed by a stretch with no observation, then `then`.
+
+    After the dialogue closes the game reports a transition for `quiet` seconds of the
+    fake clock, as the mod does while a scene plays on or a fade runs, and then shows
+    the menu `then`.
+    """
+
+    def __init__(self, menu, *, quiet, then, reason="event_in_progress"):
+        super().__init__(menu, linger=.1)
+        self.quiet, self.then, self.reason = quiet, then, reason
+
+    def observe(self):
+        if self.closes_at is not None and self.now >= self.closes_at:
+            if self.now < self.closes_at + self.quiet:
+                self.reads += 1
+                return json.dumps({"Observation": {
+                    "version": 3, "mode": self.mode, "status": "transition", "reason": self.reason,
+                    "capture_id": f"capture-{self.reads}", "capture_phase": "update"}})
+            self.menu, self.closes_at = self.then, None
+        return super().observe()
+
+
 class DialogueSettlingTests(unittest.TestCase):
     """A dismissed dialogue must be observed in its final state before the next decision.
 
@@ -684,6 +707,37 @@ class DialogueSettlingTests(unittest.TestCase):
             with self.assertRaisesRegex(pilot.TrialError, "Menu settling deadline") as caught:
                 self.dispatch(game, "close_menu", {})
         self.assertEqual(pilot.failure_event(caught.exception, 1)["menu_settle"]["status"], "timeout")
+
+    def test_a_scene_that_plays_on_after_a_dismissed_line_is_waited_for(self):
+        # The scripted pet scene of 2026-12-13: a line was dismissed, the scene played
+        # on with nothing to observe, and the next line appeared. The settling budget
+        # of two seconds expired during that stretch and would have ended an episode.
+        # A transition is not a menu that will not settle. It has its own, longer limit.
+        line = {"type": "DialogueBox", "dialogues": [], "chats": ["You see this cat here?"], "responses": []}
+        after = {"type": "DialogueBox", "dialogues": [], "chats": ["I found it outside your farm!"], "responses": []}
+        game = SceneGame(line, quiet=3, then=after)
+        world, details = self.dispatch(game, "close_menu", {})
+        self.assertEqual(world["menu"]["chats"], ["I found it outside your farm!"])
+        self.assertEqual((details["menu_settle"]["status"], details["menu_settle"]["transitions"]), ("stable", 1))
+        self.assertEqual(game.actions, ["close_menu"])
+
+    def test_a_closing_fade_after_the_last_line_is_waited_for(self):
+        # The third failure of that run came under another reason: the fade that ends
+        # the scene. The wait must not depend on the reason the mod gives.
+        line = {"type": "DialogueBox", "dialogues": [], "chats": ["No? Okay..."], "responses": []}
+        game = SceneGame(line, quiet=3, then={"type": "No Menu"}, reason="fade_or_action_in_progress")
+        world, details = self.dispatch(game, "close_menu", {})
+        self.assertEqual(world["menu"], {"type": "No Menu"})
+        self.assertEqual(details["menu_settle"]["status"], "stable")
+
+    def test_a_transition_that_never_ends_stops_the_episode_and_names_its_reason(self):
+        # The longer limit is still a limit. Past it the episode stops, and the trace
+        # says what the mod reported, as for any other action.
+        line = {"type": "DialogueBox", "dialogues": [], "chats": ["Hello."], "responses": []}
+        game = SceneGame(line, quiet=40, then={"type": "No Menu"})
+        with self.assertRaisesRegex(pilot.TrialError, "Observation readiness deadline") as caught:
+            self.dispatch(game, "close_menu", {})
+        self.assertEqual(pilot.failure_event(caught.exception, 1)["last_unavailable"]["reason"], "event_in_progress")
 
     def test_wait_diagnostics_are_traced_but_not_added_to_model_history(self):
         # Like the camera wait, this is runner timing evidence. The model's record of
