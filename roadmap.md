@@ -8,6 +8,8 @@ Work so far has addressed only the first part. No training has been done, and th
 
 Results are in [PROGRESS.md](PROGRESS.md), known problems in [issues.md](issues.md), setup in [README.md](README.md), and other projects in [related_work.md](related_work.md).
 
+Links into `runs/` refer to local experiment records. These files are excluded from Git and cannot be opened on GitHub.
+
 ## Where things stand
 
 Under the three-day protocol the best runs planted and watered the 15 gift parsnips and slept each night through Spring 4. That protocol ended one day before parsnips mature. On November 24 the first six-day baseline episode harvested 12 parsnips, shipped 9 and earned 323g, the first harvest and the first crop income in the project. No run has bought anything.
@@ -29,7 +31,7 @@ On November 27, with the whole screen in view, four of five farm episodes shippe
 - Fresh Spring 1 save, starting in the farmhouse.
 - Farm and FarmHouse only. The runner refuses exits to other areas and the instructions say so.
 - The episode ends on the morning of Spring 7, after 7,200 decisions, or after 9.5 hours. The cap allows 1,200 decisions for each of six days. Archived runs took 30 to 60 decisions per game hour, so a model that stays awake for a whole day needs 600 to 1,200. The cap is set at the top of that range so that an episode is not cut short on a late day. A typical day has been far shorter: the median finished day at medium effort with the YAML guidance took about 100 decisions, because the model went to bed by mid-afternoon. Parsnips planted on Spring 1 mature on Spring 5 and are paid for on Spring 6. The extra day allows for late planting.
-- Radius3 observations, medium reasoning effort, a 4,096-token output cap, the YAML guidance and the seated mod build.
+- The original protocol used Radius3 observations, medium reasoning effort, a 4,096-token output cap, YAML guidance and the seated mod build. Later series used [different mod builds](STARDOJO_MOD_CHANGES.md#source-and-build-history). The current farm runner pins the December 7 tile-label build.
 - The existing eight actions, unchanged.
 
 Radius3 is a working default chosen on cost. Four paid rounds with one run per mode did not show that Viewport plays better, and it costs three to four times as much. This is not an established ranking.
@@ -41,7 +43,7 @@ These are for the evaluator only and never reach the model.
 - **Primary:** parsnips harvested and shipped, from 0 to 15. Money at the end of the episode corroborates it, since 12 parsnips bring at least 420g.
 - **Secondary:** crop-days watered out of those required, decisions per game day, rejected actions, plans that return to a goal already completed, and interruptions.
 
-The reference for a full result is all 15 gift parsnips shipped. The baseline is the current agent under this protocol, which has never been measured.
+The reference for a full result is all 15 gift parsnips shipped. In the [November 24–25 baseline](PROGRESS.md#farm-stage-baseline-from-november-24), none of the five counted episodes met the threshold of 12 shipped. Episode 2 was excluded because a harness fault interrupted it.
 
 ### Acceptance
 
@@ -194,6 +196,6 @@ These were open when the stage above was chosen. The evidence for each is in [PR
 
 - **Does the order of choices in the action schema bias the model?** One replay suggested it might.
 - **Do the notebook's memory features help?** Batches of five navigation trials could not separate them.
-- **Can execution be scored automatically against the model's stated intent?** A prototype and a labelling packet were built and are retired at tag `pre-cleanup-2026-11-21`. Three trial labels showed that a labeller needs to know what the model could see, should judge actions and not plans, and should record whether a bad stretch had a harness cause.
+- **Can execution be scored automatically against the model's stated intent?** The retired prototype and labelling packet are available at the local tag `pre-cleanup-2026-11-21` (commit `48e2691`). Three trial labels showed that a labeller needs to know what the model could see, should judge actions and not plans, and should record whether a bad stretch had a harness cause.
 - **What causes the readiness hang after some walk-on exits?** It was not reproduced in 39 scripted crossings. The farm stage still crosses between Farm and FarmHouse, so it can recur.
 - **How much run-to-run variance is there?** Most configurations have one episode.

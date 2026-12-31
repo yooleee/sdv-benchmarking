@@ -166,9 +166,13 @@ Free-play runs share one provider client across decisions. A new TLS handshake w
 
 Two macOS helpers support these checks. Build the ACK observer with `clang -O2 -dynamiclib tcp_ack.c -o .venv/lib/sdv_tcp_ack.dylib`. Build the foreground observer with `swiftc -swift-version 6 focus_audit.swift -o .venv/bin/focus_audit`. The game launch code in `comparison_runtime.py` requires the foreground observer.
 
-## Third-party license: StarDojo
+## License
 
-The [observation patch](patches/stardojo-observations.patch) contains code from [StarDojo](https://github.com/WeihaoTan/StarDojo). The following notice applies to the StarDojo portions. This project has not yet selected a license for its original code.
+The original code and documentation in this repository are available under the [MIT License](LICENSE).
+
+### Third-party license: StarDojo
+
+The [observation patch](patches/stardojo-observations.patch) contains code from [StarDojo](https://github.com/WeihaoTan/StarDojo). The following notice applies to the StarDojo portions.
 
 ```text
 MIT License

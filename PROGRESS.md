@@ -1,6 +1,6 @@
 # Project progress
 
-This file records what the project has established, organised by finding. It was condensed on November 21, 2026 from a chronological log. The full log, with per-run procedure, remains in Git at tag `pre-cleanup-2026-11-21`. The current plan is in [roadmap.md](roadmap.md) and known problems are in [issues.md](issues.md).
+This file records what the project has established, organised by finding. It was condensed on November 21, 2026 from a chronological log. The full log, with per-run procedure, remains in Git at the local tag `pre-cleanup-2026-11-21` (commit `48e2691`). The current plan is in [roadmap.md](roadmap.md) and known problems are in [issues.md](issues.md).
 
 All evidence paths point into `runs/`, which is local and not in Git. Costs are estimates from recorded token usage at the pricing assumptions of November 17, 2026. They are not reconciled invoices.
 

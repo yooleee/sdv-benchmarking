@@ -2,6 +2,8 @@
 
 This document distinguishes the local SDV-run mod from the upstream StarDojo source at commit `f36b55a6be5678692daab14773554b46a31b90a3`. It describes the cumulative patch, not every release of StarDojo. The local checkout is under `StarDojo/`. The durable source changes are in [patches/stardojo-observations.patch](patches/stardojo-observations.patch).
 
+Links into `runs/` refer to local experiment records. These files are excluded from Git and cannot be opened on GitHub.
+
 ## Source and build history
 
 The patch captures the December 22 naming source. The farm protocol still selects the December 7 build in [observation_comparison.py](observation_comparison.py) and checks its DLL hash in [farm_episode.py](farm_episode.py). Keep that build for historical comparisons. The patch is also an input to the observation comparison fingerprint, so generate a fresh offline preview before the next observation comparison. Earlier previews retain their original fingerprints.
