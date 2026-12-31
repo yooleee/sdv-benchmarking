@@ -27,6 +27,14 @@ In [two December episodes](PROGRESS.md#the-second-episode-with-two-aims-with-the
 
 See the [experiment log](PROGRESS.md), [known issues](issues.md), [roadmap](roadmap.md) and [related work](related_work.md). The log includes summary tables and failures. Its links into `runs/` refer to local evidence that is excluded from Git.
 
+### Open-weight training research
+
+A separate investigation considered what it would take to train an open-weight model to play Stardew Valley. It examines available gameplay data, training approaches, evaluation design, compute requirements and a proposed first experiment.
+
+The investigation is a feasibility study. No model was trained or evaluated as part of this work.
+
+See the [training research](training_research.md) for the analysis and its limitations.
+
 ## How it works
 
 Stardew Valley runs locally with [SMAPI](https://smapi.io/) and a patched build of the [StarDojo mod](https://weihaotan.github.io/StarDojo/docs/index.html). The mod exposes game state and accepts commands over a local TCP socket. One loop in [pilot.py](pilot.py) repeats five steps:
