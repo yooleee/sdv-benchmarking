@@ -77,7 +77,7 @@ index c4cafc2..cf92b57 100644
 \ No newline at end of file
 +}
 diff --git a/StardojoMod/actions/Actions.cs b/StardojoMod/actions/Actions.cs
-index f1d6de6..6c09e4f 100644
+index f1d6de6..b7b8b9d 100644
 --- a/StardojoMod/actions/Actions.cs
 +++ b/StardojoMod/actions/Actions.cs
 @@ -81,6 +81,7 @@ namespace ActionSpace.actions
@@ -247,7 +247,7 @@ index f1d6de6..6c09e4f 100644
          }
  
          public class CallBackData
-@@ -2063,7 +2070,80 @@ namespace ActionSpace.actions
+@@ -2063,7 +2070,87 @@ namespace ActionSpace.actions
              return j_info;
          }
  
@@ -273,8 +273,15 @@ index f1d6de6..6c09e4f 100644
 +                return Unavailable("unsupported", "unknown_mode");
 +            if (!Context.IsWorldReady || Game1.currentLocation?.Map == null)
 +                return Unavailable("transition", "world_not_ready");
-+            if (Context.IsSplitScreen || Game1.eventUp || Game1.currentMinigame != null)
-+                return Unavailable("unsupported", "split_screen_event_or_minigame");
++            if (Context.IsSplitScreen || Game1.currentMinigame != null)
++                return Unavailable("unsupported", "split_screen_or_minigame");
++            // A festival leaves the farmer free to walk inside an event, which this observation does not describe.
++            if (Game1.eventUp && Game1.isFestival())
++                return Unavailable("unsupported", "festival");
++            // A scene with nothing to press is waited out, as a player watches it. A scene that shows a
++            // dialogue or a question falls through and is reported as a menu, like any other dialogue.
++            if (Game1.eventUp && Game1.activeClickableMenu == null)
++                return Unavailable("transition", "event_in_progress");
 +            if (Game1.currentLocation != Game1.player.currentLocation || Game1.IsFading() || Game1.fadeToBlack ||
 +                Game1.activeClickableMenu is SaveGameMenu || Game1.player.UsingTool || Game1.player.isEating ||
 +                Game1.player.FarmerSprite.isUsingWeapon() || Game1.player.FarmerSprite.isOnToolAnimation() ||
@@ -329,7 +336,7 @@ index f1d6de6..6c09e4f 100644
          {
              Console.WriteLine("time_point_0: "+ DateTime.Now.ToString("HH:mm:ss.fff"));
              var playerData = GetPlayerData();
-@@ -2080,7 +2160,7 @@ namespace ActionSpace.actions
+@@ -2080,7 +2167,7 @@ namespace ActionSpace.actions
              Console.WriteLine("time_point_6: " + DateTime.Now.ToString("HH:mm:ss.fff"));
              var gameMetaData = GetGameMetaData();
              Console.WriteLine("time_point_7: " + DateTime.Now.ToString("HH:mm:ss.fff"));
@@ -338,7 +345,7 @@ index f1d6de6..6c09e4f 100644
              Console.WriteLine("time_point_8: " + DateTime.Now.ToString("HH:mm:ss.fff"));
  
  
-@@ -2094,10 +2174,14 @@ namespace ActionSpace.actions
+@@ -2094,10 +2181,14 @@ namespace ActionSpace.actions
                  {
                      name = building.buildingType.Value,
                  };
@@ -357,7 +364,7 @@ index f1d6de6..6c09e4f 100644
                      if (doorCoordinates.Keys.Contains(building.buildingType.Value))
                      {
                          continue;
-@@ -2152,6 +2236,13 @@ namespace ActionSpace.actions
+@@ -2152,6 +2243,13 @@ namespace ActionSpace.actions
                          isDead = crop.dead.Value,
                          forage_crop = crop.forageCrop.Value,
                          current_phase = crop.currentPhase.Value,
@@ -371,7 +378,7 @@ index f1d6de6..6c09e4f 100644
                      }) ;
                  }
              }
-@@ -2277,6 +2368,8 @@ namespace ActionSpace.actions
+@@ -2277,6 +2375,8 @@ namespace ActionSpace.actions
              public bool isDead { get; set; }
              public bool forage_crop { get; set; }
              public int current_phase { get; set; }
@@ -380,7 +387,7 @@ index f1d6de6..6c09e4f 100644
          }
  
          public class BuildingInfo
-@@ -2352,7 +2445,8 @@ namespace ActionSpace.actions
+@@ -2352,7 +2452,8 @@ namespace ActionSpace.actions
                  FacingDirection = Game1.player.facingDirection.Value,
                  Inventory = Game1.player.Items.Select(item => new InventoryItem {
                      Name = item?.Name,
@@ -390,7 +397,7 @@ index f1d6de6..6c09e4f 100644
                  }).ToList(),
                  CurrentInventory = new CurrentInventoryData
                  {
-@@ -2682,6 +2776,12 @@ namespace ActionSpace.actions
+@@ -2682,6 +2783,12 @@ namespace ActionSpace.actions
              public List<int>? position { get; set; }
              public string? object_at_tile { get; set; }
              public string? terrain_at_tile { get; set; }
@@ -403,7 +410,7 @@ index f1d6de6..6c09e4f 100644
              public string? building_info { get; set; }
              public string? tile_properties { get; set; }
              public CropInfoInSurroundings? crop_at_tile { get; set; }
-@@ -2690,6 +2790,24 @@ namespace ActionSpace.actions
+@@ -2690,6 +2797,24 @@ namespace ActionSpace.actions
              public string? exit_info { get; set; }
              public string? npc_info { get; set; }
              public bool? placeable { get; set; }
@@ -428,7 +435,7 @@ index f1d6de6..6c09e4f 100644
          }
  
          public static TileInfo GetTileInfo(string x, string y)
-@@ -2699,6 +2817,8 @@ namespace ActionSpace.actions
+@@ -2699,6 +2824,8 @@ namespace ActionSpace.actions
              var key = new Vector2(xI, yI);
              string? object_info = "";
              string? terrain_info = "";
@@ -437,7 +444,7 @@ index f1d6de6..6c09e4f 100644
              string? builing_info = "";
              CropInfoInSurroundings? crop_info = null;
              string? debris_info = "";
-@@ -2732,6 +2852,21 @@ namespace ActionSpace.actions
+@@ -2732,6 +2859,21 @@ namespace ActionSpace.actions
              if (Game1.currentLocation.terrainFeatures.ContainsKey(key))
              {
                  terrain_info = Game1.currentLocation.terrainFeatures[key].GetType().ToString();
@@ -459,7 +466,7 @@ index f1d6de6..6c09e4f 100644
              }
              if (Game1.currentLocation.buildings is not null)
              {
-@@ -2759,7 +2894,10 @@ namespace ActionSpace.actions
+@@ -2759,7 +2901,10 @@ namespace ActionSpace.actions
                          debris_info = debris?.item?.BaseName;
                          if (debris_info is null)
                          {
@@ -471,7 +478,7 @@ index f1d6de6..6c09e4f 100644
                          }
                      }
                  }
-@@ -2812,11 +2950,32 @@ namespace ActionSpace.actions
+@@ -2812,11 +2957,32 @@ namespace ActionSpace.actions
                  }
              }
  
@@ -504,7 +511,7 @@ index f1d6de6..6c09e4f 100644
                  building_info = builing_info,
                  crop_at_tile = crop_info,
                  debris_at_tile = debris_info,
-@@ -2830,7 +2989,12 @@ namespace ActionSpace.actions
+@@ -2830,7 +2996,12 @@ namespace ActionSpace.actions
              return tile_info;
          }
  
@@ -518,7 +525,7 @@ index f1d6de6..6c09e4f 100644
          {
              var playPoint = Game1.player.TilePoint;
              int xI = playPoint.X;
-@@ -2844,6 +3008,11 @@ namespace ActionSpace.actions
+@@ -2844,6 +3015,11 @@ namespace ActionSpace.actions
              int maxX = Math.Min(mapWidth - 1, xI + size);
              int minY = Math.Max(0, yI - size);
              int maxY = Math.Min(mapHeight - 1, yI + size);
@@ -530,7 +537,7 @@ index f1d6de6..6c09e4f 100644
  
              var tileInfoList = new List<TileInfo>();
  
-@@ -2920,6 +3089,8 @@ namespace ActionSpace.actions
+@@ -2920,6 +3096,8 @@ namespace ActionSpace.actions
          private static CurrentMenuData? GetCurrentMenuData()
          {
              var menu = Game1.activeClickableMenu;
@@ -539,7 +546,26 @@ index f1d6de6..6c09e4f 100644
              List<SaleItemInfo> shopMenuData = new List<SaleItemInfo>();
              if (menu is ShopMenu shopMenu)
              {
-@@ -3035,9 +3206,50 @@ namespace ActionSpace.actions
+@@ -3029,15 +3207,69 @@ namespace ActionSpace.actions
+                     message = message
+                 };
+             }
++            else if (menu is NamingMenu namingMenu)
++            {
++                // A player sees the title, a suggested name and an OK button. The one choice
++                // offered is to keep that name. Typing another is not offered.
++                return new CurrentMenuData
++                {
++                    type = "NamingMenu",
++                    message = namingMenu.title,
++                    responses = new List<ResponseInfo> {
++                        new ResponseInfo { responseKey = "OK", responseText = "Keep the name " + namingMenu.textBox.Text }
++                    }
++                };
++            }
+             else
+             {
+                 return null;
              }
          }
  
@@ -592,7 +618,7 @@ index f1d6de6..6c09e4f 100644
          }
  
          public static void initSampleRate(int rate)
-@@ -3047,6 +3259,7 @@ namespace ActionSpace.actions
+@@ -3047,6 +3279,7 @@ namespace ActionSpace.actions
  
          public static void updatePixelData(Mod mod)
          {
@@ -601,7 +627,7 @@ index f1d6de6..6c09e4f 100644
              {
                  var random = new Random();
 diff --git a/StardojoMod/actions/ActionsAPI.cs b/StardojoMod/actions/ActionsAPI.cs
-index bfc3478..c7e118b 100644
+index bfc3478..2902e74 100644
 --- a/StardojoMod/actions/ActionsAPI.cs
 +++ b/StardojoMod/actions/ActionsAPI.cs
 @@ -17,6 +17,56 @@ using StardewValley.Objects;
@@ -688,7 +714,19 @@ index bfc3478..c7e118b 100644
          }
  
          public static void craft(string item, Mod mod)
-@@ -257,6 +310,19 @@ namespace ActionSpace.actions
+@@ -182,6 +235,11 @@ namespace ActionSpace.actions
+                     put_to_chest(index, quality, mod);
+                 }
+             }
++            else if (Game1.activeClickableMenu is NamingMenu namingMenu)
++            {
++                // The screen's own confirm path, so the game's callback names the pet and the scene goes on.
++                namingMenu.textBoxEnter(namingMenu.textBox);
++            }
+             else
+             {
+                 Actions.exit_menu();
+@@ -257,6 +315,19 @@ namespace ActionSpace.actions
              return data;
          }
  
@@ -708,7 +746,7 @@ index bfc3478..c7e118b 100644
          public static byte[]? observe(string sizeS, Mod mod)
          {
              var size = int.Parse(sizeS);
-@@ -360,13 +426,160 @@ namespace ActionSpace.actions
+@@ -360,13 +431,160 @@ namespace ActionSpace.actions
  
          public static void open_map(Mod mod)
          {
@@ -771,8 +809,7 @@ index bfc3478..c7e118b 100644
 +        {
 +            var result = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
 +            void Capture(object? sender, RenderedEventArgs e)
-             {
--                newMenu.currentTab = 3;
++            {
 +                mod.Helper.Events.Display.Rendered -= Capture;
 +                try
 +                {
@@ -798,18 +835,19 @@ index bfc3478..c7e118b 100644
 +                    mod.Monitor.Log($"Gameplay capture failed: {exc.GetType().Name}", LogLevel.Error);
 +                    result.SetResult("capture_failed");
 +                }
-             }
++            }
 +            mod.Helper.Events.Display.Rendered += Capture;
 +            return result.Task;
-         }
- 
++        }
++
 +        // One local render for the exploration condition. Pixel coordinates are world
 +        // coordinates minus the camera origin only at 1:1 zoom in single-screen play.
 +        public static Task<string> get_local_gameplay_png(Mod mod)
 +        {
 +            var result = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
 +            void Capture(object? sender, RenderedEventArgs e)
-+            {
+             {
+-                newMenu.currentTab = 3;
 +                mod.Helper.Events.Display.Rendered -= Capture;
 +                try
 +                {
@@ -851,11 +889,11 @@ index bfc3478..c7e118b 100644
 +                    mod.Monitor.Log($"Local capture failed: {exc.Message}", LogLevel.Error);
 +                    result.SetResult("local_capture_failed");
 +                }
-+            }
+             }
 +            mod.Helper.Events.Display.Rendered += Capture;
 +            return result.Task;
-+        }
-+
+         }
+
 +        public static string get_map_png(Mod mod) => Actions.CaptureMapPng();
 +
 +        // Test client control. Return the previous mode so a comparison can restore it.
@@ -872,7 +910,27 @@ index bfc3478..c7e118b 100644
          public static async Task<bool> navigate(string name, Mod mod)
          {
              foreach (Warp warp in Game1.currentLocation.warps.ToList())
-@@ -522,6 +735,7 @@ namespace ActionSpace.actions
+@@ -397,6 +615,19 @@ namespace ActionSpace.actions
+             Game1.paused = false;
+         }
+
++        /// <summary>For check scripts only: set the farmer's lifetime earnings.</summary>
++        /// <param name="amountS">Earnings in gold, as text, like the other command arguments.</param>
++        /// <returns>The value the game now holds.</returns>
++        /// <remarks>
++        /// Some scenes start only after a sum has been earned. This lets a scripted check reach
++        /// such a scene without a paid episode. It is never listed among the model's actions.
++        /// </remarks>
++        public static string set_total_money_earned(string amountS, Mod mod)
++        {
++            Game1.player.totalMoneyEarned = uint.Parse(amountS);
++            return Game1.player.totalMoneyEarned.ToString();
++        }
++
+         public static string get_surroundings(string sizeS, Mod mod)
+         {
+             int size = int.Parse(sizeS);
+@@ -522,6 +753,7 @@ namespace ActionSpace.actions
              var tile_info = new
              {
                  position = position,

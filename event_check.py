@@ -123,6 +123,7 @@ def press_for(found, answer):
     Why:
         The check must use only actions the model has. A dialogue is dismissed with
         close_menu and a question answered with choose_option, as elsewhere in play.
+        A naming screen that offers its one choice is confirmed with choose_option.
         Any other screen gets close_menu so its reply is on record.
     """
     responses = found.get("responses")
@@ -133,6 +134,10 @@ def press_for(found, answer):
                 return "choose_option", {"index": index}, None
         # The scene's keys are not known in advance, so fall back to the usual order.
         return "choose_option", {"index": min(position, len(responses))}, "no yes or no key, chosen by position"
+    if found.get("menu") == "NamingMenu" and responses:
+        # The naming build reports one choice, to keep the suggested name. An earlier
+        # build reports no choice, and the screen then gets close_menu like any other.
+        return "choose_option", {"index": 1}, None
     return "close_menu", {}, None
 
 

@@ -1093,7 +1093,10 @@ def check_action(name, args, fields, state, *, decision_world=None, allowed_area
     if name == "wait" and not 1 <= args["seconds"] <= 20:
         raise ValueError("Wait duration must be 1 to 20 seconds.")
     if name == "choose_option":
-        options = {"DialogueBox": "responses", "ShopMenu": "shopMenuData", "Chest": "ItemsInChest"}
+        # A naming screen offers one choice, to keep the suggested name. The mod reports it
+        # under responses, as it does a question's answers.
+        options = {"DialogueBox": "responses", "NamingMenu": "responses",
+                   "ShopMenu": "shopMenuData", "Chest": "ItemsInChest"}
         entries = menu.get(options.get(menu["type"]), [])
         if not 1 <= args["index"] <= len(entries):
             raise ValueError("Choose a listed one-based option.")

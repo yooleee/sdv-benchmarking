@@ -149,6 +149,27 @@ class ProjectionTests(unittest.TestCase):
         self.assertEqual([t["position"] for t in world["tiles"] if "exit" in t], [[-1, 10]])
 
 
+class NamingScreenTests(unittest.TestCase):
+    def test_the_one_choice_on_a_naming_screen_is_accepted_and_no_other(self):
+        # The pet scene ends in a naming screen whose one choice keeps the suggested
+        # name. On December 13 the runner refused that choice before it reached the mod,
+        # which left close_menu as the only press, and that returns to the question.
+        raw = viewport_raw(status="menu")
+        # A menu covers the world, so the mod sends empty tile bounds and no tiles.
+        raw["Observation"]["tile_bounds"] = [0, 0, 0, 0]
+        raw["SurroundingsData"] = []
+        raw["CurrentMenuData"] = {"type": "NamingMenu", "message": "Name your pet",
+                                  "responses": [{"responseKey": "OK", "responseText": "Keep the name Tabby"}]}
+        world = pilot.view(raw)
+        self.assertEqual(world["menu"]["responses"][0]["responseText"], "Keep the name Tabby")
+        name, args, _, _ = pilot.validate(response("choose_option", index=1, current_plan=None), world)
+        self.assertEqual((name, args), ("choose_option", {"index": 1}))
+        with self.assertRaisesRegex(ValueError, "listed"):
+            pilot.validate(response("choose_option", index=2, current_plan=None), world)
+        # Backing out stays possible, as it was before.
+        self.assertEqual(pilot.validate(response("close_menu", current_plan=None), world)[0], "close_menu")
+
+
 class MovementTests(unittest.TestCase):
     def test_wider_visibility_does_not_allow_longer_moves(self):
         # [9,5] is onscreen but four tiles east of the farmer. [8,5] is legal.

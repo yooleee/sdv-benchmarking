@@ -84,8 +84,16 @@ class PressTests(unittest.TestCase):
         self.assertIn("position", note)
 
     def test_an_unknown_screen_gets_close_menu_so_its_reply_is_on_record(self):
-        # The naming screen is the case in question: nothing is known about it yet.
+        # A build before the naming build reports the naming screen by type alone.
         self.assertEqual(press_for({"status": "menu", "menu": "NamingMenu"}, "adopt"), ("close_menu", {}, None))
+
+    def test_a_naming_screen_that_offers_its_choice_is_confirmed(self):
+        # The naming build reports one choice, to keep the suggested name. Pressing
+        # close_menu there returned to the adoption question on December 13, so the
+        # check must take the choice or adoption can never complete.
+        naming = {"status": "menu", "menu": "NamingMenu", "message": "Name your pet",
+                  "responses": [{"responseKey": "OK", "responseText": "Keep the name Tabby"}]}
+        self.assertEqual(press_for(naming, "adopt"), ("choose_option", {"index": 1}, None))
 
 
 class FakeScene:
